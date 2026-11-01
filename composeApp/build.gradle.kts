@@ -1386,15 +1386,13 @@ compose.desktop {
             // The player bridge, JNA and Skiko load native libraries with System.load. JDK 25
             // warns about it at startup and later JDKs will block it unless this is set.
             "--enable-native-access=ALL-UNNAMED",
-            // Without these the JVM sizes the heap from the machine's RAM (about
-            // 1 GB initial and a quarter of RAM as maximum) and G1 keeps hundreds
-            // of MB committed for a live set of roughly 100 MB.
-            "-Xms256m",
-            "-Xmx2g",
-            "-XX:MinHeapFreeRatio=15",
-            "-XX:MaxHeapFreeRatio=50",
-            // Lets an idle app hand unused heap back to the system.
-            "-XX:G1PeriodicGCInterval=15000",
+            // Keep JVM heap tight and hand unused heap back to the system when idle.
+            "-XX:+UseG1GC",
+            "-Xms64m",
+            "-Xmx512m",
+            "-XX:MinHeapFreeRatio=20",
+            "-XX:MaxHeapFreeRatio=40",
+            "-XX:G1PeriodicGCInterval=10000",
             // Skiko's FrameWatcher calls System.gc() every 30 s while frames are
             // being rendered; as a full collection that is a 40-50 ms pause.
             "-XX:+ExplicitGCInvokesConcurrent",
