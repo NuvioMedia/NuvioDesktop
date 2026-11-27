@@ -31,6 +31,7 @@ data class CachedStreamLink(
     /** The season and episode the kept release was searched by, when the episode's own numbering differs. */
     val usenetSeason: Int? = null,
     val usenetEpisode: Int? = null,
+    val clearKeys: String? = null,
 )
 
 internal expect fun epochMs(): Long
@@ -77,6 +78,7 @@ object StreamLinkCacheRepository {
         publishedAt: Long? = null,
         usenetSeason: Int? = null,
         usenetEpisode: Int? = null,
+        clearKeys: String? = null,
     ) {
         val entry = CachedStreamLink(
             url = url,
@@ -102,6 +104,7 @@ object StreamLinkCacheRepository {
             publishedAt = publishedAt,
             usenetSeason = usenetSeason,
             usenetEpisode = usenetEpisode,
+            clearKeys = clearKeys,
         )
         val payload = json.encodeToString(CachedStreamLink.serializer(), entry)
         StreamLinkCacheStorage.saveEntry(hashedKey(contentKey), payload)
