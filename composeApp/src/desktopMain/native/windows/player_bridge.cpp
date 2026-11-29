@@ -49,6 +49,7 @@ typedef enum mpv_format {
 typedef enum mpv_event_id {
     MPV_EVENT_NONE = 0,
     MPV_EVENT_SHUTDOWN = 1,
+    MPV_EVENT_COMMAND_REPLY = 5,
     MPV_EVENT_END_FILE = 7,
     MPV_EVENT_VIDEO_RECONFIG = 17,
 } mpv_event_id;
@@ -75,6 +76,7 @@ namespace {
 HMODULE gModule = nullptr;
 constexpr UINT WM_NUVIO_TASK = WM_APP + 0x4E50;
 constexpr UINT_PTR NUVIO_TIMER_ID = 0x4E50;
+constexpr uint64_t kSubtitleLoadReply = 1;
 
 // Caps on waiting for the player's own UI thread during teardown. Exceeding these means that
 // thread is wedged; shutdown gives up rather than blocking the caller forever.
@@ -535,6 +537,8 @@ struct MpvApi {
     using mpv_set_property_string_fn = int (*)(mpv_handle *, const char *, const char *);
     using mpv_get_property_fn = int (*)(mpv_handle *, const char *, mpv_format, void *);
     using mpv_command_fn = int (*)(mpv_handle *, const char **);
+    using mpv_command_async_fn = int (*)(mpv_handle *, uint64_t, const char **);
+    using mpv_abort_async_command_fn = void (*)(mpv_handle *, uint64_t);
     using mpv_error_string_fn = const char *(*)(int);
     using mpv_free_fn = void (*)(void *);
     using mpv_wait_event_fn = mpv_event *(*)(mpv_handle *, double);
@@ -553,6 +557,8 @@ struct MpvApi {
     mpv_set_property_string_fn setPropertyString = nullptr;
     mpv_get_property_fn getProperty = nullptr;
     mpv_command_fn command = nullptr;
+    mpv_command_async_fn commandAsync = nullptr;
+    mpv_abort_async_command_fn abortAsyncCommand = nullptr;
     mpv_error_string_fn errorString = nullptr;
     mpv_free_fn freeValue = nullptr;
     mpv_wait_event_fn waitEvent = nullptr;
@@ -612,6 +618,8 @@ struct MpvApi {
         setPropertyString = loadSymbol<mpv_set_property_string_fn>("mpv_set_property_string");
         getProperty = loadSymbol<mpv_get_property_fn>("mpv_get_property");
         command = loadSymbol<mpv_command_fn>("mpv_command");
+        commandAsync = loadSymbol<mpv_command_async_fn>("mpv_command_async");
+        abortAsyncCommand = loadSymbol<mpv_abort_async_command_fn>("mpv_abort_async_command");
         errorString = loadSymbol<mpv_error_string_fn>("mpv_error_string");
         freeValue = loadSymbol<mpv_free_fn>("mpv_free");
         waitEvent = loadSymbol<mpv_wait_event_fn>("mpv_wait_event");
@@ -1250,33 +1258,28 @@ public:
     }
 
     void selectSubtitleTrackId(int trackId) {
-        std::lock_guard<std::mutex> lock(mpvMutex);
-        if (!mpv) return;
-        if (trackId < 0) {
-            mpvApi().setPropertyString(mpv, "sid", "no");
-            return;
-        }
-        int64_t id = trackId;
-        mpvApi().setProperty(mpv, "sid", MPV_FORMAT_INT64, &id);
+        std::lock_guard<std::mutex> lock(subtitleLoadMutex);
+        cancelSubtitleLoadLocked();
+        setSubtitleTrackId(trackId);
     }
 
     void addSubtitleUrl(const std::string &url) {
         if (url.empty()) return;
-        command({"sub-add", url, "select"});
+        std::lock_guard<std::mutex> lock(subtitleLoadMutex);
+        cancelSubtitleLoadLocked();
+        pendingSubtitleUrl = url;
+        startSubtitleLoadLocked();
     }
 
     void removeExternalSubtitles() {
-        removeExternalSubtitleTracks();
-        setStringProperty("sid", "no");
+        removeExternalSubtitlesAndSelect(-1);
     }
 
     void removeExternalSubtitlesAndSelect(int trackId) {
+        std::lock_guard<std::mutex> lock(subtitleLoadMutex);
+        cancelSubtitleLoadLocked();
         removeExternalSubtitleTracks();
-        if (trackId >= 0) {
-            selectSubtitleTrackId(trackId);
-        } else {
-            setStringProperty("sid", "no");
-        }
+        setSubtitleTrackId(trackId);
     }
 
     void setSubtitleVisible(bool visible) {
@@ -1470,6 +1473,11 @@ private:
     std::string appliedVideoFilter;
     std::atomic_bool shuttingDown = false;
     std::atomic_bool hwdecLogged = false;  // one-shot log for hwdec-current
+
+    enum class SubtitleLoadState { Idle, Loading, Cancelling };
+    std::mutex subtitleLoadMutex;
+    SubtitleLoadState subtitleLoadState = SubtitleLoadState::Idle;
+    std::string pendingSubtitleUrl;
 
     std::mutex subtitleStyleMutex;
     bool hasAppliedSubtitleStyle = false;
@@ -2145,6 +2153,9 @@ private:
             if (event->event_id == MPV_EVENT_SHUTDOWN) {
                 return;
             }
+            if (event->event_id == MPV_EVENT_COMMAND_REPLY && event->reply_userdata == kSubtitleLoadReply) {
+                finishSubtitleLoad(event->error);
+            }
             if (event->event_id == MPV_EVENT_VIDEO_RECONFIG) {
                 updateRtxVideoFilter();
             }
@@ -2290,19 +2301,74 @@ private:
         return 0.0;
     }
 
-    void removeExternalSubtitleTracks() {
-        long long count = int64Property("track-list/count", 0);
-        if (count <= 0) return;
-        for (long long index = count - 1; index >= 0; index--) {
+    void setSubtitleTrackId(int64_t trackId) {
+        std::lock_guard<std::mutex> lock(mpvMutex);
+        if (!mpv) return;
+        if (trackId < 0) {
+            mpvApi().setPropertyString(mpv, "sid", "no");
+        } else {
+            mpvApi().setProperty(mpv, "sid", MPV_FORMAT_INT64, &trackId);
+        }
+    }
+
+    void startSubtitleLoadLocked() {
+        if (subtitleLoadState != SubtitleLoadState::Idle || pendingSubtitleUrl.empty() || shuttingDown.load()) return;
+        std::lock_guard<std::mutex> lock(mpvMutex);
+        if (!mpv) return;
+        // mpv can wait on the network in sub-add. Submit it asynchronously so the
+        // controls can keep querying and updating mpv while the subtitle loads.
+        const char *args[] = {"sub-add", pendingSubtitleUrl.c_str(), "auto", nullptr};
+        if (mpvApi().commandAsync(mpv, kSubtitleLoadReply, args) >= 0) {
+            subtitleLoadState = SubtitleLoadState::Loading;
+        }
+        pendingSubtitleUrl.clear();
+    }
+
+    void cancelSubtitleLoadLocked() {
+        pendingSubtitleUrl.clear();
+        if (subtitleLoadState != SubtitleLoadState::Loading) return;
+        subtitleLoadState = SubtitleLoadState::Cancelling;
+        std::lock_guard<std::mutex> lock(mpvMutex);
+        if (mpv) mpvApi().abortAsyncCommand(mpv, kSubtitleLoadReply);
+    }
+
+    void finishSubtitleLoad(int error) {
+        std::lock_guard<std::mutex> lock(subtitleLoadMutex);
+        if (shuttingDown.load()) return;
+        const bool cancelled = subtitleLoadState == SubtitleLoadState::Cancelling;
+        subtitleLoadState = SubtitleLoadState::Idle;
+        if (error >= 0) {
+            // An abort can race with completion. Select only the current request
+            // and discard stale tracks before starting any replacement.
+            if (cancelled) {
+                removeExternalSubtitleTracks();
+            } else {
+                const auto trackIds = externalSubtitleTrackIds();
+                if (!trackIds.empty()) setSubtitleTrackId(trackIds.front());
+            }
+        }
+        startSubtitleLoadLocked();
+    }
+
+    std::vector<int64_t> externalSubtitleTrackIds() {
+        std::vector<int64_t> trackIds;
+        int64_t count = int64Property("track-list/count", 0);
+        for (int64_t index = 0; index < count; index++) {
             std::string prefix = "track-list/" + std::to_string(index);
             std::string type = stringProperty((prefix + "/type").c_str(), "");
             bool external = flagProperty((prefix + "/external").c_str(), false);
             if (type == "sub" && external) {
-                long long trackId = int64Property((prefix + "/id").c_str(), -1);
-                if (trackId >= 0) {
-                    command({"sub-remove", std::to_string(trackId)});
-                }
+                int64_t trackId = int64Property((prefix + "/id").c_str(), -1);
+                if (trackId >= 0) trackIds.push_back(trackId);
             }
+        }
+        return trackIds;
+    }
+
+    void removeExternalSubtitleTracks() {
+        const auto trackIds = externalSubtitleTrackIds();
+        for (auto trackId = trackIds.rbegin(); trackId != trackIds.rend(); ++trackId) {
+            command({"sub-remove", std::to_string(*trackId)});
         }
     }
 
