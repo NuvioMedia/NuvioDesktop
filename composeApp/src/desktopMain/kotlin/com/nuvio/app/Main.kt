@@ -48,14 +48,17 @@ import com.nuvio.app.features.settings.applyDesktopRendererPreference
 import com.nuvio.app.features.settings.transparentPreviewResource
 import java.awt.Desktop
 import javax.imageio.ImageIO
+import kotlinx.coroutines.flow.MutableSharedFlow
 import java.awt.Color as AwtColor
 import javax.swing.JComponent
 
 private val NuvioDesktopNativeBackground = AwtColor(0x0D, 0x0D, 0x0D)
+private val bringToFrontRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 private const val MacosDarkAquaAppearance = "NSAppearanceNameDarkAqua"
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
+    if (DesktopSingleInstance.forwardToRunningInstance(args)) return
     // On Linux, initialize GTK BEFORE AWT/Compose/Skia to prevent GdkDisplayManager
     // type registration conflict (Skiko partially loads GDK without full GTK init).
     if (System.getProperty("os.name", "").lowercase().contains("linux")) {
@@ -68,6 +71,10 @@ fun main(args: Array<String>) {
     configureLinuxSwingGlobalsBeforeAwt()
     installDesktopOpenUriHandler()
     handleDesktopLaunchArgs(args)
+    DesktopSingleInstance.listen { launchArgs ->
+        handleDesktopLaunchArgs(launchArgs.toTypedArray())
+        bringToFrontRequests.tryEmit(Unit)
+    }
     preloadNativePlayerBridgeAsync()
     // Load cached profile data synchronously so the profile color is available
     // on the very first Compose frame (matching Android's SharedPreferences behavior).
@@ -167,6 +174,13 @@ fun main(args: Array<String>) {
                 // Windows fullscreen is emulated natively and isn't reflected by
                 // WindowPlacement, so it must be re-applied once the window peer exists.
                 fullscreenController.applyRestoredFullscreenState(window, windowState, wasFullscreenOnLastExit)
+            }
+            LaunchedEffect(window) {
+                bringToFrontRequests.collect {
+                    windowState.isMinimized = false
+                    window.toFront()
+                    window.requestFocus()
+                }
             }
             LaunchedEffect(windowState) {
                 // Covers OS-driven placement changes too (e.g. the native macOS
