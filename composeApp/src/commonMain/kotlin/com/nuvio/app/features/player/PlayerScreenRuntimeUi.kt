@@ -52,16 +52,19 @@ import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.isSelectableForPlayback
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
 import com.nuvio.app.features.watching.application.WatchingState
+import com.nuvio.app.features.autosync.AutoSyncState
 import com.nuvio.app.features.autosync.AutoSyncSyncedSubtitle
 import com.nuvio.app.isDesktop
 import com.nuvio.app.features.player.skip.internalSkipAction
 import com.nuvio.app.features.servers.ServerStreams
 import com.nuvio.app.features.streams.streamAddonInstanceId
+import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.isIos
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import nuvio.composeapp.generated.resources.*
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
 private val playerControlsLog = Logger.withTag("PlayerControls")
@@ -311,6 +314,8 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         chaptersPanelTitle = stringResource(Res.string.compose_player_panel_chapters, chapters.size),
         chapterRemainingTemplate = stringResource(Res.string.compose_player_chapter_remaining, "{time}"),
         autoSyncedLabel = stringResource(Res.string.autosync_label_synced),
+        subtitleSyncState = playerControlSubtitleSelection.syncState,
+        subtitleSyncStateLabel = playerControlSubtitleSelection.syncStateLabel,
         streamInfoLabel = stringResource(Res.string.cd_stream_info),
         streamInfoSections = streamInfoSections,
         title = title,
@@ -660,6 +665,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     if (!updatePlaybackSnapshot(snapshot)) return@PlatformPlayerSurface
                     refreshAudioTracksIfChanged()
                     if (!snapshot.isLoading) initialLoadCompleted = true
+                    if (snapshot.isPlaying && !snapshot.isLoading) UsenetPlayback.onFirstFrame(activeSourceUrl)
                     if (snapshot.isEnded) {
                         shouldPlay = false
                         controlsVisible = !playerControlsLocked
@@ -667,6 +673,9 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 },
                 onError = { message ->
                     if (message != null && tryRefreshExpiredLinkAfterError(message)) {
+                        return@PlatformPlayerSurface
+                    }
+                    if (message != null && tryNextUsenetReleaseAfterError(message)) {
                         return@PlatformPlayerSurface
                     }
                     if (message != null && tryFallbackToNextSourceAfterError(message)) {
@@ -1757,12 +1766,25 @@ private data class PlayerControlSubtitleSelection(
     val options: List<PlayerControlSubtitleOptionItem>,
     val selectedLanguageKey: String,
     val selectedOptionId: String,
+    val syncState: String,
+    val syncStateLabel: String,
 )
+
+private fun autoSyncStatusLabel(state: AutoSyncState): StringResource = when (state) {
+    AutoSyncState.SYNCED -> Res.string.autosync_status_synced
+    AutoSyncState.NOT_NEEDED -> Res.string.autosync_status_not_needed
+    AutoSyncState.IN_PROGRESS -> Res.string.autosync_status_in_progress
+    AutoSyncState.NO_FIT -> Res.string.autosync_status_no_fit
+    AutoSyncState.NO_REFERENCE -> Res.string.autosync_status_no_reference
+    AutoSyncState.FAILED -> Res.string.autosync_status_failed
+}
 
 @Composable
 private fun PlayerScreenRuntime.buildPlayerControlSubtitleSelection(): PlayerControlSubtitleSelection {
-    val autoSyncedUrl by AutoSyncSyncedSubtitle.url.collectAsState()
+    val autoSync by AutoSyncSyncedSubtitle.status.collectAsState()
     val selectedAddon = selectedAddonSubtitle
+    val syncState = autoSync?.takeIf { it.url == selectedAddon?.url }?.state
+    val syncStateLabel = syncState?.let { stringResource(autoSyncStatusLabel(it)) }.orEmpty()
     var selectedLanguageKey = "__off__"
     var selectedOptionId = ""
     if (selectedAddon != null || selectedSubtitleIndex != -1) {
@@ -1839,7 +1861,7 @@ private fun PlayerScreenRuntime.buildPlayerControlSubtitleSelection(): PlayerCon
                         }.orEmpty(),
                         formatBadge = option.subtitle.formatBadge?.label.orEmpty(),
                         isSelected = option.id == selectedOptionId,
-                        isAutoSynced = option.id == selectedOptionId && option.subtitle.url == autoSyncedUrl,
+                        isAutoSynced = option.id == selectedOptionId && syncState == AutoSyncState.SYNCED,
                     )
                 }
             }
@@ -1850,6 +1872,8 @@ private fun PlayerScreenRuntime.buildPlayerControlSubtitleSelection(): PlayerCon
         options = options,
         selectedLanguageKey = selectedLanguageKey,
         selectedOptionId = selectedOptionId,
+        syncState = syncState?.name?.lowercase().orEmpty(),
+        syncStateLabel = syncStateLabel,
     )
 }
 
@@ -2081,6 +2105,9 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
         showCenterMix = centerMixAvailable,
         centerMixLevelDb = centerMixLevelDb,
         onCenterMixLevelChanged = { db -> setCenterMixLevel(db) },
+        showNightMode = playerController?.supportsNightMode == true,
+        nightMode = playerSettingsUiState.nightMode,
+        onNightModeChanged = { mode -> setNightMode(mode) },
         showSubtitleModal = showSubtitleModal,
         subtitleTracks = serverSubtitleTracks.ifEmpty { subtitleTracks },
         selectedSubtitleIndex = if (serverSubtitleTracks.isEmpty()) {
@@ -2164,6 +2191,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
             if (vid != null) {
                 PlayerStreamsRepository.loadSources(
                     type = contentType ?: parentMetaType,
+                    parentMetaId = parentMetaId,
                     videoId = vid,
                     season = activeSeasonNumber,
                     episode = activeEpisodeNumber,
@@ -2198,6 +2226,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
         onEpisodeStreamsRequested = { episode ->
             PlayerStreamsRepository.loadEpisodeStreams(
                 type = contentType ?: parentMetaType,
+                parentMetaId = parentMetaId,
                 videoId = episode.id,
                 season = episode.season,
                 episode = episode.episode,
@@ -2215,6 +2244,7 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
             if (episode != null) {
                 PlayerStreamsRepository.loadEpisodeStreams(
                     type = contentType ?: parentMetaType,
+                    parentMetaId = parentMetaId,
                     videoId = episode.id,
                     season = episode.season,
                     episode = episode.episode,

@@ -80,6 +80,7 @@ internal actual object PlayerSettingsStorage {
     private const val audioOutputChannelsKey = "audio_output_channels"
     private const val maintainOriginalAudioOnDownmixKey = "maintain_original_audio_on_downmix"
     private const val centerMixLevelDbKey = "center_mix_level_db"
+    private const val nightModeKey = "night_mode"
     private const val decoderPriorityKey = "decoder_priority"
     private const val mapDV7ToHevcKey = "map_dv7_to_hevc"
     private const val tunnelingEnabledKey = "tunneling_enabled"
@@ -175,6 +176,7 @@ internal actual object PlayerSettingsStorage {
         audioOutputChannelsKey,
         maintainOriginalAudioOnDownmixKey,
         centerMixLevelDbKey,
+        nightModeKey,
         decoderPriorityKey,
         mapDV7ToHevcKey,
         tunnelingEnabledKey,
@@ -362,6 +364,8 @@ internal actual object PlayerSettingsStorage {
     actual fun saveMaintainOriginalAudioOnDownmix(enabled: Boolean) = saveBoolean(maintainOriginalAudioOnDownmixKey, enabled)
     actual fun loadCenterMixLevelDb(): Int? = loadInt(centerMixLevelDbKey)
     actual fun saveCenterMixLevelDb(db: Int) = saveInt(centerMixLevelDbKey, db)
+    actual fun loadNightMode(): String? = loadString(nightModeKey)
+    actual fun saveNightMode(value: String) = saveString(nightModeKey, value)
     actual fun loadDecoderPriority(): Int? = loadInt(decoderPriorityKey)
     actual fun saveDecoderPriority(priority: Int) = saveInt(decoderPriorityKey, priority)
     actual fun loadMapDV7ToHevc(): Boolean? = loadBoolean(mapDV7ToHevcKey)
@@ -520,6 +524,7 @@ internal actual object PlayerSettingsStorage {
         loadAudioOutputChannels()?.let { put(audioOutputChannelsKey, encodeSyncString(it)) }
         loadMaintainOriginalAudioOnDownmix()?.let { put(maintainOriginalAudioOnDownmixKey, encodeSyncBoolean(it)) }
         loadCenterMixLevelDb()?.let { put(centerMixLevelDbKey, encodeSyncInt(it)) }
+        loadNightMode()?.let { put(nightModeKey, encodeSyncString(it)) }
         loadDecoderPriority()?.let { put(decoderPriorityKey, encodeSyncInt(it)) }
         loadMapDV7ToHevc()?.let { put(mapDV7ToHevcKey, encodeSyncBoolean(it)) }
         loadTunnelingEnabled()?.let { put(tunnelingEnabledKey, encodeSyncBoolean(it)) }
@@ -620,6 +625,7 @@ internal actual object PlayerSettingsStorage {
         payload.decodeSyncString(audioOutputChannelsKey)?.let(::saveAudioOutputChannels)
         payload.decodeSyncBoolean(maintainOriginalAudioOnDownmixKey)?.let(::saveMaintainOriginalAudioOnDownmix)
         payload.decodeSyncInt(centerMixLevelDbKey)?.let(::saveCenterMixLevelDb)
+        payload.decodeSyncString(nightModeKey)?.let(::saveNightMode)
         payload.decodeSyncInt(decoderPriorityKey)?.let(::saveDecoderPriority)
         payload.decodeSyncBoolean(mapDV7ToHevcKey)?.let(::saveMapDV7ToHevc)
         payload.decodeSyncBoolean(tunnelingEnabledKey)?.let(::saveTunnelingEnabled)

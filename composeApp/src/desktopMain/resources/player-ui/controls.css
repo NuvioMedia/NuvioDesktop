@@ -2443,6 +2443,44 @@ button:disabled {
   display: none;
 }
 
+.subtitle-sync-status {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  color: var(--theme-text-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.subtitle-sync-status[hidden] {
+  display: none;
+}
+
+.subtitle-sync-status::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.subtitle-sync-status[data-state="synced"]::before {
+  background: #4caf50;
+}
+
+.subtitle-sync-status[data-state="in_progress"]::before {
+  background: #ffb300;
+}
+
+.subtitle-sync-status[data-state="no_fit"]::before {
+  background: #ab47bc;
+}
+
+.subtitle-sync-status[data-state="failed"]::before {
+  background: #ef5350;
+}
+
 .subtitle-rail-title {
   flex-shrink: 0;
   overflow: hidden;
