@@ -142,11 +142,13 @@ class HomeCatalogDefinitionTest {
             )
         }
         val hidden = addon.copy(
-            manifest = addon.manifest?.copy(
-                catalogs = addon.manifest.catalogs.map { catalog ->
-                    if (catalog.id == "popular") catalog.copy(showInHome = false) else catalog
-                },
-            ),
+            manifest = addon.manifest?.let { manifest ->
+                manifest.copy(
+                    catalogs = manifest.catalogs.map { catalog ->
+                        if (catalog.id == "popular") catalog.copy(showInHome = false) else catalog
+                    },
+                )
+            },
         )
 
         assertNotEquals(
