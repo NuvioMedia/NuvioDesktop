@@ -37,7 +37,10 @@ fun buildAddonCatalogRefreshSignature(addons: List<ManagedAddon>): List<String> 
         signature.addAddon(addon)
         addon.manifest?.let { manifest ->
             signature.addManifest(manifest)
-            manifest.catalogs.forEach(signature::addCatalog)
+            manifest.catalogs.forEach { catalog ->
+                signature.addCatalog(catalog)
+                signature.add(catalog.showInHome)
+            }
         }
         signature.value()
     }.sorted()
