@@ -1657,15 +1657,44 @@ const setFontPickerOpen = open => {
   setModalVisibility(subtitleFontModal, open);
 };
 
+const subtitleSyncStatusIcons = {
+  synced: "icon-check",
+  not_needed: "icon-sync-status-arrow",
+  in_progress: "icon-sync",
+  no_fit: "icon-sync-status-priority",
+  no_reference: "icon-sync-status-minus",
+  failed: "icon-sync-status-close",
+};
+
+const renderSubtitleSyncStatus = () => {
+  const syncState = state.subtitleSyncState || "";
+  subtitleSyncStatus.hidden = !syncState;
+  subtitleModal.classList.toggle("has-sync-status", Boolean(syncState));
+  subtitleSyncStatus.dataset.state = syncState;
+  subtitleSyncStatus.textContent = "";
+  if (!syncState) return;
+  const icon = document.createElement("span");
+  icon.className = "subtitle-sync-status-icon";
+  icon.innerHTML = `<svg aria-hidden="true"><use href="#${subtitleSyncStatusIcons[syncState] || "icon-sync"}"></use></svg>`;
+  const text = document.createElement("span");
+  text.className = "subtitle-sync-status-text";
+  const title = document.createElement("span");
+  title.className = "subtitle-sync-status-title";
+  title.textContent = state.subtitleSyncStatusTitle || "Auto sync status";
+  const label = document.createElement("span");
+  label.className = "subtitle-sync-status-label";
+  label.textContent = state.subtitleSyncStateLabel || "";
+  text.append(title, label);
+  subtitleSyncStatus.append(icon, text);
+};
+
 const renderSubtitleModal = () => {
   subtitlePanelTitle.textContent = state.subtitlesPanelTitle || "Subtitles";
   subtitleLanguageRailTitle.textContent = state.subtitleLanguagesLabel || "Languages";
   subtitleOptionsRailTitle.textContent = state.subtitlesPanelTitle || "Subtitles";
   subtitleStyleRailTitle.textContent = state.subtitleStyleTabLabel || "Style";
   renderSubtitleSelectionRails();
-  subtitleSyncStatus.hidden = !state.subtitleSyncState;
-  subtitleSyncStatus.dataset.state = state.subtitleSyncState || "";
-  subtitleSyncStatus.textContent = state.subtitleSyncStateLabel || "";
+  renderSubtitleSyncStatus();
 };
 
 const filterRows = document.querySelectorAll(".filter-row");

@@ -334,6 +334,7 @@ data class PlayerControlsState(
     val autoSyncedLabel: String = "Auto synced",
     val subtitleSyncState: String = "",
     val subtitleSyncStateLabel: String = "",
+    val subtitleSyncStatusTitle: String = "Auto sync status",
     val streamInfoLabel: String = "Stream info",
     val streamInfoSections: List<PlayerControlInfoSection> = emptyList(),
 )
