@@ -126,4 +126,26 @@ class HomeCatalogDefinitionTest {
         assertEquals(listOf("visible-movies", "visible-series"), buildHomeCatalogDefinitions(listOf(addon)).map { it.catalogId })
     }
 
+
+    @Test
+    fun `addon refresh signature tracks showInHome changes without changing visible catalog cache keys`() {
+        val addon = catalogAddon()
+        val hidden = addon.copy(
+            manifest = addon.manifest?.copy(
+                catalogs = addon.manifest.catalogs.map { catalog ->
+                    if (catalog.id == "popular") catalog.copy(showInHome = false) else catalog
+                },
+            ),
+        )
+
+        assertNotEquals(
+            buildAddonCatalogRefreshSignature(listOf(addon)),
+            buildAddonCatalogRefreshSignature(listOf(hidden)),
+        )
+        assertEquals(
+            buildHomeCatalogDefinitions(listOf(addon)).map(HomeCatalogDefinition::cacheKey),
+            buildHomeCatalogDefinitions(listOf(hidden)).map(HomeCatalogDefinition::cacheKey),
+        )
+    }
+
 }
