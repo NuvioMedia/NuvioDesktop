@@ -309,7 +309,7 @@ fun NuvioPosterZoomActionOverlay(
             ?.takeIf { it.height > 0f }
             ?.let { it.width / it.height }
             ?: 0.675f
-        val aspect = anchorAspect.coerceIn(0.35f, 2.4f)
+        val aspect = if (source != null) anchorAspect else anchorAspect.coerceIn(0.35f, 2.4f)
         val maxPosterWidth = if (aspect >= 1f) maxWidth * 0.8f else maxWidth * 0.6f
         val posterHeight = min(maxPosterWidth / aspect, maxHeight * 0.44f)
         val posterWidth = posterHeight * aspect
