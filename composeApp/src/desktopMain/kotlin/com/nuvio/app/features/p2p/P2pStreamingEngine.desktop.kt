@@ -9,7 +9,9 @@ import com.nuvio.engine.NuvioEngineStats
 import com.nuvio.engine.NuvioEventType
 import com.nuvio.engine.NuvioStream
 import com.nuvio.engine.NuvioStreamStats
+import com.sun.management.OperatingSystemMXBean
 import java.io.File
+import java.lang.management.ManagementFactory
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -36,7 +38,7 @@ actual object P2pStreamingEngine {
     private data class EngineConfigurationKey(
         val uploadEnabled: Boolean,
         val torrentProfile: P2pTorrentProfile,
-        val diskCacheCapacityBytes: Long,
+        val cacheSize: P2pCacheSize,
     )
 
     private data class DetachedStream(
@@ -300,7 +302,7 @@ actual object P2pStreamingEngine {
         val configurationKey = EngineConfigurationKey(
             uploadEnabled = settings.enableUpload,
             torrentProfile = settings.torrentProfile,
-            diskCacheCapacityBytes = settings.cacheSize.bytes,
+            cacheSize = settings.cacheSize,
         )
         engine?.takeIf { engineConfigurationKey == configurationKey }?.let { return it }
 
@@ -323,7 +325,8 @@ actual object P2pStreamingEngine {
                 cacheDirectory = cacheDirectory,
                 uploadEnabled = configurationKey.uploadEnabled,
                 torrentProfile = configurationKey.torrentProfile,
-                diskCacheCapacityBytes = configurationKey.diskCacheCapacityBytes,
+                cacheSize = configurationKey.cacheSize,
+                memoryStorageCapacityBytes = memoryStorageCapacityBytes(),
             ),
         ).also { created ->
             engine = created
@@ -331,6 +334,13 @@ actual object P2pStreamingEngine {
             observeEngineEvents(created)
             log.i { "Using Nuvio Engine ${activeRuntime.version} (${activeRuntime.protocolBackendVersion})" }
         }
+    }
+
+    private fun memoryStorageCapacityBytes(): Long {
+        val totalMemoryBytes = (ManagementFactory.getOperatingSystemMXBean() as? OperatingSystemMXBean)
+            ?.totalMemorySize
+            ?: 0L
+        return desktopP2pMemoryStorageCapacityBytes(totalMemoryBytes)
     }
 
     private suspend fun closeEngine(target: NuvioEngine?) {

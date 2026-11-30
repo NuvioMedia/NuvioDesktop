@@ -1370,6 +1370,7 @@ compose.desktop {
                 "java.net.http",
                 "jdk.accessibility",
                 "jdk.httpserver",
+                "jdk.management",
                 "jdk.unsupported",
             )
             macOS {
