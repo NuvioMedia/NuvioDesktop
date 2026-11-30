@@ -6,7 +6,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -127,6 +126,29 @@ private class GifCodecHolder(
     val targetHeight: Int,
     val needsScale: Boolean,
 )
+
+private fun GifCodecHolder.decodeFrame(index: Int, target: Bitmap, fullBitmap: Bitmap?) {
+    if (fullBitmap == null) {
+        synchronized(codec) { codec.readPixels(target, index) }
+        return
+    }
+    synchronized(codec) { codec.readPixels(fullBitmap, index) }
+    val image = Image.makeFromBitmap(fullBitmap)
+    try {
+        Canvas(target).use { canvas ->
+            canvas.drawImageRect(
+                image,
+                Rect.makeWH(width.toFloat(), height.toFloat()),
+                Rect.makeWH(targetWidth.toFloat(), targetHeight.toFloat()),
+                SamplingMode.LINEAR,
+                null,
+                true,
+            )
+        }
+    } finally {
+        image.close()
+    }
+}
 
 // LRU Cache holding raw GIF Codecs (max 15 items in memory, tiny compressed bytes ~10-20MB total)
 private val gifCodecCache = object : LinkedHashMap<String, GifCodecHolder?>(16, 0.75f, true) {
@@ -253,94 +275,36 @@ internal actual fun CollectionCardRemoteImage(
 
         val currentHolder = codecHolder
         if (currentHolder != null && currentHolder.frameDelaysMs.isNotEmpty()) {
-            var frameIndex by remember(imageUrl) { mutableStateOf(0) }
-
-            // Double-buffer decoded frames so background writes never mutate the bitmap Compose is drawing.
-            val bitmapA = remember(imageUrl, currentHolder) {
+            LaunchedEffect(imageUrl, currentHolder) {
+                val buffers = listOf(Bitmap(), Bitmap())
+                val fullBitmap = if (currentHolder.needsScale) Bitmap() else null
                 try {
-                    Bitmap().apply {
-                        allocPixels(ImageInfo.makeN32Premul(currentHolder.targetWidth, currentHolder.targetHeight))
-                    }
-                } catch (_: Exception) {
-                    null
-                }
-            }
-            val bitmapB = remember(imageUrl, currentHolder) {
-                try {
-                    Bitmap().apply {
-                        allocPixels(ImageInfo.makeN32Premul(currentHolder.targetWidth, currentHolder.targetHeight))
-                    }
-                } catch (_: Exception) {
-                    null
-                }
-            }
+                    val target = ImageInfo.makeN32Premul(currentHolder.targetWidth, currentHolder.targetHeight)
+                    if (!buffers.all { it.allocPixels(target) }) return@LaunchedEffect
+                    val source = ImageInfo.makeN32Premul(currentHolder.width, currentHolder.height)
+                    if (fullBitmap?.allocPixels(source) == false) return@LaunchedEffect
 
-            // Full-res buffer if downscaling is required
-            val fullBitmap = remember(imageUrl, currentHolder) {
-                if (currentHolder.needsScale) {
-                    try {
-                        Bitmap().apply {
-                            allocPixels(ImageInfo.makeN32Premul(currentHolder.width, currentHolder.height))
-                        }
-                    } catch (_: Exception) {
-                        null
-                    }
-                } else null
-            }
-
-            DisposableEffect(bitmapA, bitmapB, fullBitmap) {
-                onDispose {
-                    try {
-                        bitmapA?.close()
-                    } catch (_: Exception) {}
-                    try {
-                        bitmapB?.close()
-                    } catch (_: Exception) {}
-                    try {
-                        fullBitmap?.close()
-                    } catch (_: Exception) {}
-                }
-            }
-
-            if (bitmapA != null && bitmapB != null) {
-                LaunchedEffect(imageUrl, currentHolder, bitmapA, bitmapB, fullBitmap) {
-                    var useA = true
+                    var frameIndex = 0
+                    var back = 0
                     while (true) {
-                        val backBitmap = if (useA) bitmapA else bitmapB
                         val decodedFrame = withContext(Dispatchers.Default) {
                             runCatching {
-                                if (currentHolder.needsScale && fullBitmap != null) {
-                                    currentHolder.codec.readPixels(fullBitmap, frameIndex)
-                                    val skiaImg = Image.makeFromBitmap(fullBitmap)
-                                    try {
-                                        Canvas(backBitmap).use { canvas ->
-                                            canvas.drawImageRect(
-                                                skiaImg,
-                                                Rect.makeWH(currentHolder.width.toFloat(), currentHolder.height.toFloat()),
-                                                Rect.makeWH(currentHolder.targetWidth.toFloat(), currentHolder.targetHeight.toFloat()),
-                                                SamplingMode.LINEAR,
-                                                null,
-                                                true,
-                                            )
-                                        }
-                                    } finally {
-                                        skiaImg.close()
-                                    }
-                                } else {
-                                    currentHolder.codec.readPixels(backBitmap, frameIndex)
-                                }
-                                backBitmap.asComposeImageBitmap()
+                                currentHolder.decodeFrame(frameIndex, buffers[back], fullBitmap)
+                                buffers[back].asComposeImageBitmap()
                             }.getOrNull()
                         }
                         if (decodedFrame != null) {
                             composeBitmap = decodedFrame
-                            useA = !useA
+                            back = 1 - back
                         }
 
-                        val delayMs = currentHolder.frameDelaysMs.getOrElse(frameIndex) { 100L }
-                        delay(delayMs)
+                        delay(currentHolder.frameDelaysMs.getOrElse(frameIndex) { 100L })
                         frameIndex = (frameIndex + 1) % currentHolder.frameDelaysMs.size
                     }
+                } finally {
+                    composeBitmap = null
+                    buffers.forEach(Bitmap::close)
+                    fullBitmap?.close()
                 }
             }
         }
