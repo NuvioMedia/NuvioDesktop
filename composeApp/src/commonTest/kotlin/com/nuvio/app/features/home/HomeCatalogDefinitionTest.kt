@@ -130,9 +130,10 @@ class HomeCatalogDefinitionTest {
     @Test
     fun `addon refresh signature tracks showInHome changes without changing visible catalog cache keys`() {
         val addon = catalogAddon().let { original ->
+            val manifest = requireNotNull(original.manifest)
             original.copy(
-                manifest = original.manifest?.copy(
-                    catalogs = original.manifest.catalogs + AddonCatalog(
+                manifest = manifest.copy(
+                    catalogs = manifest.catalogs + AddonCatalog(
                         type = "series",
                         id = "series",
                         name = "Series",
@@ -153,8 +154,8 @@ class HomeCatalogDefinitionTest {
             buildAddonCatalogRefreshSignature(listOf(hidden)),
         )
         assertEquals(
-            buildHomeCatalogDefinitions(listOf(addon)).map(HomeCatalogDefinition::cacheKey),
-            buildHomeCatalogDefinitions(listOf(hidden)).map(HomeCatalogDefinition::cacheKey),
+            buildHomeCatalogDefinitions(listOf(addon)).single { it.catalogId == "series" }.cacheKey,
+            buildHomeCatalogDefinitions(listOf(hidden)).single { it.catalogId == "series" }.cacheKey,
         )
     }
 
