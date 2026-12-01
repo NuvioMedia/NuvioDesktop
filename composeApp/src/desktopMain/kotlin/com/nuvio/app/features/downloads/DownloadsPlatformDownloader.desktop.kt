@@ -137,18 +137,21 @@ internal actual object DownloadsPlatformDownloader {
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
     ): Long? {
         var resumeFromBytes = tempFile.partialLength()
-        var attemptedRangeRequest = resumeFromBytes > 0L
-        var response = sendDownloadRequest(request, if (attemptedRangeRequest) resumeFromBytes else null)
+        var response = sendDownloadRequest(request, resumeFromBytes.takeIf { it > 0L })
 
-        if (attemptedRangeRequest && response.statusCode() == 416) {
+        if (resumeFromBytes > 0L && (response.statusCode() == 416 ||
+                response.statusCode() == 206 && response.contentRangeStart() != resumeFromBytes)
+        ) {
             response.body().close()
-            tempFile.delete()
             resumeFromBytes = 0L
-            attemptedRangeRequest = false
             response = sendDownloadRequest(request, null)
         }
 
         val statusCode = response.statusCode()
+        if (statusCode == 206 && resumeFromBytes == 0L) {
+            response.body().close()
+            error("Download server returned a partial response to a full request")
+        }
         if (statusCode !in 200..299) {
             response.body().close()
             if (statusCode == 408 || statusCode == 429 || statusCode in 500..599) {
@@ -157,7 +160,7 @@ internal actual object DownloadsPlatformDownloader {
             error("Download failed with HTTP $statusCode")
         }
 
-        val isPartialResume = attemptedRangeRequest && statusCode == 206 && resumeFromBytes > 0L
+        val isPartialResume = statusCode == 206
         val appendToTemp = isPartialResume
         val startingBytes = if (appendToTemp) resumeFromBytes else 0L
         if (!appendToTemp && tempFile.exists()) {
@@ -273,6 +276,12 @@ private fun resolveTotalBytes(
         normalizedLength
     }
 }
+
+private val ContentRangePattern = Regex("""bytes (\d+)-\d+/(?:\d+|\*)""", RegexOption.IGNORE_CASE)
+
+private fun HttpResponse<*>.contentRangeStart(): Long? =
+    headers().firstValue("Content-Range").orElse(null)?.trim()
+        ?.let(ContentRangePattern::matchEntire)?.groupValues?.get(1)?.toLongOrNull()
 
 private fun parseContentRangeTotal(headerValue: String?): Long? {
     val value = headerValue?.trim().orEmpty()

@@ -90,6 +90,55 @@ class DesktopDownloadResumeTest {
         }
     }
 
+    @Test
+    fun resumesOnlyWhenTheResponseStartsAtTheRequestedByte() {
+        val payload = "complete video".encodeToByteArray()
+        val rangeHeaders = mutableListOf<String?>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/video.mkv") { exchange ->
+            val range = exchange.requestHeaders.getFirst("Range")
+            synchronized(rangeHeaders) { rangeHeaders += range }
+            if (range != null) {
+                exchange.responseHeaders.add("Content-Range", "bytes 0-${payload.size - 1}/${payload.size}")
+            }
+            exchange.sendResponseHeaders(if (range != null) 206 else 200, payload.size.toLong())
+            exchange.responseBody.use { it.write(payload) }
+        }
+        server.start()
+
+        val fileName = "nuvio-range-test-${System.nanoTime()}.mkv"
+        val downloadsDir = DesktopStorage.rootDir.resolve("downloads").toFile().apply { mkdirs() }
+        val partial = File(downloadsDir, "$fileName.part")
+        val destination = File(downloadsDir, fileName)
+        val completed = CountDownLatch(1)
+        var failureMessage: String? = null
+
+        try {
+            partial.writeBytes(payload.copyOfRange(0, 4))
+            DownloadsPlatformDownloader.start(
+                request = DownloadPlatformRequest(
+                    testItem("http://127.0.0.1:${server.address.port}/video.mkv", fileName),
+                ),
+                onProgress = { _, _ -> },
+                onSuccess = { _, _ -> completed.countDown() },
+                onFailure = { message ->
+                    failureMessage = message
+                    completed.countDown()
+                },
+                onPaused = { completed.countDown() },
+            )
+
+            assertTrue(completed.await(10, TimeUnit.SECONDS), "download did not finish")
+            assertNull(failureMessage)
+            assertContentEquals(payload, destination.readBytes())
+            synchronized(rangeHeaders) { assertEquals(listOf("bytes=4-", null), rangeHeaders) }
+        } finally {
+            server.stop(0)
+            destination.delete()
+            partial.delete()
+        }
+    }
+
     private fun testItem(sourceUrl: String, fileName: String) = DownloadItem(
         id = "resume-test",
         contentType = "movie",
