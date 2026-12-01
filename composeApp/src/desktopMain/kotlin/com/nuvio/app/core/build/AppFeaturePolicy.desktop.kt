@@ -14,10 +14,10 @@ actual object AppFeaturePolicy {
     actual val accountDeletionEnabled: Boolean = false
     actual val personalMediaAddonCopyEnabled: Boolean = false
     actual val p2pEnabled: Boolean = true
+    actual val usenetEnabled: Boolean = false
     actual val externalPlayerSupported: Boolean = false
-    actual val trailerPlaybackMode: TrailerPlaybackMode =
-        if (isWindowsDesktop) TrailerPlaybackMode.EXTERNAL else TrailerPlaybackMode.IN_APP
-    actual val heroTrailerPlaybackSupported: Boolean = !isWindowsDesktop
+    actual val trailerPlaybackMode: TrailerPlaybackMode = TrailerPlaybackMode.IN_APP
+    actual val heroTrailerPlaybackSupported: Boolean = true
     actual val inAppUpdaterEnabled: Boolean = true
     actual val imdbRatingLogoEnabled: Boolean = true
     actual val mediaPlaybackForegroundServiceEnabled: Boolean = false

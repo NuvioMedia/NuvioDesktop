@@ -6,7 +6,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +20,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
+import com.nuvio.app.core.ui.NuvioDesktopImageScaling
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.cio.CIO
@@ -38,6 +38,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.Codec
@@ -125,6 +126,29 @@ private class GifCodecHolder(
     val targetHeight: Int,
     val needsScale: Boolean,
 )
+
+private fun GifCodecHolder.decodeFrame(index: Int, target: Bitmap, fullBitmap: Bitmap?) {
+    if (fullBitmap == null) {
+        synchronized(codec) { codec.readPixels(target, index) }
+        return
+    }
+    synchronized(codec) { codec.readPixels(fullBitmap, index) }
+    val image = Image.makeFromBitmap(fullBitmap)
+    try {
+        Canvas(target).use { canvas ->
+            canvas.drawImageRect(
+                image,
+                Rect.makeWH(width.toFloat(), height.toFloat()),
+                Rect.makeWH(targetWidth.toFloat(), targetHeight.toFloat()),
+                SamplingMode.LINEAR,
+                null,
+                true,
+            )
+        }
+    } finally {
+        image.close()
+    }
+}
 
 // LRU Cache holding raw GIF Codecs (max 15 items in memory, tiny compressed bytes ~10-20MB total)
 private val gifCodecCache = object : LinkedHashMap<String, GifCodecHolder?>(16, 0.75f, true) {
@@ -251,72 +275,36 @@ internal actual fun CollectionCardRemoteImage(
 
         val currentHolder = codecHolder
         if (currentHolder != null && currentHolder.frameDelaysMs.isNotEmpty()) {
-            var frameIndex by remember(imageUrl) { mutableStateOf(0) }
-
-            // Allocate ONLY ONE single reusable Skia Bitmap for this card while hovered
-            val singleBitmap = remember(imageUrl, currentHolder) {
+            LaunchedEffect(imageUrl, currentHolder) {
+                val buffers = listOf(Bitmap(), Bitmap())
+                val fullBitmap = if (currentHolder.needsScale) Bitmap() else null
                 try {
-                    Bitmap().apply {
-                        allocPixels(ImageInfo.makeN32Premul(currentHolder.targetWidth, currentHolder.targetHeight))
-                    }
-                } catch (_: Exception) {
-                    null
-                }
-            }
+                    val target = ImageInfo.makeN32Premul(currentHolder.targetWidth, currentHolder.targetHeight)
+                    if (!buffers.all { it.allocPixels(target) }) return@LaunchedEffect
+                    val source = ImageInfo.makeN32Premul(currentHolder.width, currentHolder.height)
+                    if (fullBitmap?.allocPixels(source) == false) return@LaunchedEffect
 
-            // Full-res buffer if downscaling is required
-            val fullBitmap = remember(imageUrl, currentHolder) {
-                if (currentHolder.needsScale) {
-                    try {
-                        Bitmap().apply {
-                            allocPixels(ImageInfo.makeN32Premul(currentHolder.width, currentHolder.height))
-                        }
-                    } catch (_: Exception) {
-                        null
-                    }
-                } else null
-            }
-
-            DisposableEffect(singleBitmap, fullBitmap) {
-                onDispose {
-                    try {
-                        singleBitmap?.close()
-                    } catch (_: Exception) {}
-                    try {
-                        fullBitmap?.close()
-                    } catch (_: Exception) {}
-                }
-            }
-
-            if (singleBitmap != null) {
-                LaunchedEffect(imageUrl, currentHolder, singleBitmap, fullBitmap) {
+                    var frameIndex = 0
+                    var back = 0
                     while (true) {
-                        try {
-                            if (currentHolder.needsScale && fullBitmap != null) {
-                                currentHolder.codec.readPixels(fullBitmap, frameIndex)
-                                val skiaImg = Image.makeFromBitmap(fullBitmap)
-                                try {
-                                    Canvas(singleBitmap).drawImageRect(
-                                        skiaImg,
-                                        Rect.makeWH(currentHolder.width.toFloat(), currentHolder.height.toFloat()),
-                                        Rect.makeWH(currentHolder.targetWidth.toFloat(), currentHolder.targetHeight.toFloat()),
-                                        SamplingMode.LINEAR,
-                                        null,
-                                        true,
-                                    )
-                                } finally {
-                                    skiaImg.close()
-                                }
-                            } else {
-                                currentHolder.codec.readPixels(singleBitmap, frameIndex)
-                            }
-                            composeBitmap = singleBitmap.asComposeImageBitmap()
-                        } catch (_: Exception) {}
+                        val decodedFrame = withContext(Dispatchers.Default) {
+                            runCatching {
+                                currentHolder.decodeFrame(frameIndex, buffers[back], fullBitmap)
+                                buffers[back].asComposeImageBitmap()
+                            }.getOrNull()
+                        }
+                        if (decodedFrame != null) {
+                            composeBitmap = decodedFrame
+                            back = 1 - back
+                        }
 
-                        val delayMs = currentHolder.frameDelaysMs.getOrElse(frameIndex) { 100L }
-                        delay(delayMs)
+                        delay(currentHolder.frameDelaysMs.getOrElse(frameIndex) { 100L })
                         frameIndex = (frameIndex + 1) % currentHolder.frameDelaysMs.size
                     }
+                } finally {
+                    composeBitmap = null
+                    buffers.forEach(Bitmap::close)
+                    fullBitmap?.close()
                 }
             }
         }
@@ -339,13 +327,14 @@ internal actual fun CollectionCardRemoteImage(
     }
 
     Box(modifier = modifier.hoverable(hoverInteractionSource)) {
-        // Stacked Base Layer: uses NuvioAsyncImage with desktop high-quality anti-aliased scaling
+        // Stacked Base Layer: uses NuvioAsyncImage with desktop high-quality background downscaling
         AsyncImage(
             model = request,
             contentDescription = contentDescription,
             modifier = Modifier.matchParentSize(),
             contentScale = contentScale,
-            filterQuality = FilterQuality.High,
+            filterQuality = FilterQuality.Medium,
+            desktopImageScaling = NuvioDesktopImageScaling.Card,
         )
 
         val animatedFrame = composeBitmap
@@ -355,7 +344,7 @@ internal actual fun CollectionCardRemoteImage(
                 contentDescription = contentDescription,
                 modifier = Modifier.matchParentSize(),
                 contentScale = contentScale,
-                filterQuality = FilterQuality.High,
+                filterQuality = FilterQuality.Medium,
             )
         }
     }

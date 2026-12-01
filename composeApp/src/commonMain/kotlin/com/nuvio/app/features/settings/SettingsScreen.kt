@@ -1,8 +1,16 @@
 package com.nuvio.app.features.settings
 
+import androidx.compose.runtime.key
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.platform.LocalFocusManager
+import com.nuvio.app.controller.ControllerFocusEngine
+import com.nuvio.app.controller.ControllerManager
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.ui.FocusPresence
+import com.nuvio.app.core.ui.nuvioDesktopDragScroll
 import com.nuvio.app.isDesktop
 
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -96,6 +104,7 @@ import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.tracking.TrackingSettingsUiState
 import com.nuvio.app.features.tmdb.TmdbSettings
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
+import com.nuvio.app.features.usenet.UsenetRepository
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesUiState
 import com.nuvio.app.navigation.LocalUseNativeNavigation
@@ -125,6 +134,8 @@ private fun SettingsPage.isEnabledByPolicy(): Boolean =
     when (this) {
         SettingsPage.SupportersContributors -> AppFeaturePolicy.supportersContributorsPageEnabled
         SettingsPage.PlaybackP2p -> P2pSettingsRepository.isVisible
+        SettingsPage.Usenet, SettingsPage.UsenetSorting, SettingsPage.UsenetDiagnostics, SettingsPage.UsenetStats ->
+            UsenetRepository.isSupported
         SettingsPage.PlaybackBuffer -> !isIos && !isDesktop
         SettingsPage.Notifications -> AppFeaturePolicy.notificationsEnabled
         else -> true
@@ -288,6 +299,18 @@ fun SettingsScreen(
         }
         val previousPage = page.previousPage()
 
+        // Settings sub-pages are Compose-driven; seed a focus target so arrows/Return work right
+        // after opening a page (previously there was no ring and Return did nothing).
+        val focusManager = LocalFocusManager.current
+        LaunchedEffect(page) {
+            if (ControllerFocusEngine.hasInteractiveContent) return@LaunchedEffect
+            if (!ControllerManager.isNavigationActive.value) return@LaunchedEffect
+            delay(200)
+            // Seed the new page's content even if the sidebar still holds focus, so Return works.
+            focusManager.clearFocus(force = true)
+            if (!ContentEntry.request()) focusManager.moveFocus(FocusDirection.Next)
+        }
+
         fun openPage(targetPage: SettingsPage) {
             if (!targetPage.isEnabledByPolicy()) return
             val externalNavigator = onNavigatePage
@@ -385,10 +408,14 @@ fun SettingsScreen(
             onRequestedPageConsumed()
         }
 
-        PlatformBackHandler(
-            enabled = screenActive && previousPage != null && (rootActionsEnabled || onExternalBack != null),
-            onBack = ::navigateBack,
-        )
+        // Re-register on every page change so the active page's handler is on top of the Escape
+        // stack (the row focus otherwise kept an older registration active).
+        key(page) {
+            PlatformBackHandler(
+                enabled = screenActive && previousPage != null && (rootActionsEnabled || onExternalBack != null),
+                onBack = ::navigateBack,
+            )
+        }
 
         if (isSelectedTab || page == SettingsPage.Root) {
             pageStateHolder.SaveableStateProvider("content") {
@@ -759,6 +786,15 @@ private fun MobileSettingsScreen(
                     onPluginsClick = onPluginsClick,
                     onMediaServersClick = { onPageChange(SettingsPage.MediaServers) },
                 )
+                SettingsPage.Usenet -> usenetSettingsContent(
+                    isTablet = false,
+                    onSortingClick = { onPageChange(SettingsPage.UsenetSorting) },
+                    onDiagnosticsClick = { onPageChange(SettingsPage.UsenetDiagnostics) },
+                    onStatsClick = { onPageChange(SettingsPage.UsenetStats) },
+                )
+                SettingsPage.UsenetSorting -> usenetSortingContent(isTablet = false)
+                SettingsPage.UsenetDiagnostics -> usenetDiagnosticsContent(isTablet = false)
+                SettingsPage.UsenetStats -> usenetStatsContent(isTablet = false)
                 SettingsPage.Addons -> addonsSettingsContent()
                 SettingsPage.MediaServers -> mediaServersSettingsContent(
                     isTablet = false,
@@ -787,6 +823,7 @@ private fun MobileSettingsScreen(
                     onTmdbClick = { onPageChange(SettingsPage.TmdbEnrichment) },
                     onMdbListClick = { onPageChange(SettingsPage.MdbListRatings) },
                     onDebridClick = { onPageChange(SettingsPage.Debrid) },
+                    onUsenetClick = { onPageChange(SettingsPage.Usenet) },
                 )
                 SettingsPage.TmdbEnrichment -> tmdbSettingsContent(
                     isTablet = false,
@@ -1032,7 +1069,8 @@ private fun TabletSettingsScreen(
                     state = listState,
                     modifier = Modifier
                         .fillMaxSize()
-                        .nestedScroll(rootSearchRevealConnection),
+                        .nestedScroll(rootSearchRevealConnection)
+                        .nuvioDesktopDragScroll(listState, Orientation.Vertical),
                     contentPadding = PaddingValues(
                         start = 40.dp,
                         top = topOffset,
@@ -1189,6 +1227,15 @@ private fun TabletSettingsScreen(
                             onPluginsClick = { openInlinePage(SettingsPage.Plugins) },
                             onMediaServersClick = { openInlinePage(SettingsPage.MediaServers) },
                         )
+                        SettingsPage.Usenet -> usenetSettingsContent(
+                            isTablet = true,
+                            onSortingClick = { openInlinePage(SettingsPage.UsenetSorting) },
+                            onDiagnosticsClick = { openInlinePage(SettingsPage.UsenetDiagnostics) },
+                            onStatsClick = { openInlinePage(SettingsPage.UsenetStats) },
+                        )
+                        SettingsPage.UsenetSorting -> usenetSortingContent(isTablet = true)
+                        SettingsPage.UsenetDiagnostics -> usenetDiagnosticsContent(isTablet = true)
+                        SettingsPage.UsenetStats -> usenetStatsContent(isTablet = true)
                         SettingsPage.Addons -> addonsSettingsContent()
                         SettingsPage.MediaServers -> mediaServersSettingsContent(
                             isTablet = true,
@@ -1217,6 +1264,7 @@ private fun TabletSettingsScreen(
                             onTmdbClick = { onPageChange(SettingsPage.TmdbEnrichment) },
                             onMdbListClick = { onPageChange(SettingsPage.MdbListRatings) },
                             onDebridClick = { onPageChange(SettingsPage.Debrid) },
+                            onUsenetClick = { onPageChange(SettingsPage.Usenet) },
                         )
                         SettingsPage.TmdbEnrichment -> tmdbSettingsContent(
                             isTablet = true,
