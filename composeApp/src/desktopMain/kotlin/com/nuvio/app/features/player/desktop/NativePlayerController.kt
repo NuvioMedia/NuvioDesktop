@@ -1054,22 +1054,38 @@ internal class NativePlayerController(
         return mpvMediaInfo { name -> NativePlayerBridge.stringProperty(current, name).takeIf { it.isNotBlank() } }
     }
 
-    override fun getSubtitleTracks(): List<SubtitleTrack> =
-        decodeTracks { NativePlayerBridge.subtitleTracksJson(it) }.map { track ->
-            SubtitleTrack(
-                index = track.index,
-                id = track.id,
-                label = track.label.takeUnless { it.equals(track.language, ignoreCase = true) }.orEmpty(),
-                language = track.language.takeUnless(String::isBlank),
-                isSelected = track.selected,
-                isForced = track.forced || inferForcedSubtitleTrack(
-                    label = track.label,
-                    language = track.language,
-                    trackId = track.id,
-                ),
-                formatBadge = subtitleFormatBadgeForCodec(track.codec),
-            )
-        }
+    override fun getSubtitleTracks(): List<SubtitleTrack> {
+        val externalTrackIds = externalSubtitleTrackIds()
+        return decodeTracks { NativePlayerBridge.subtitleTracksJson(it) }
+            .filterNot { it.id in externalTrackIds }
+            .map { track ->
+                SubtitleTrack(
+                    index = track.index,
+                    id = track.id,
+                    label = track.label.takeUnless { it.equals(track.language, ignoreCase = true) }.orEmpty(),
+                    language = track.language.takeUnless(String::isBlank),
+                    isSelected = track.selected,
+                    isForced = track.forced || inferForcedSubtitleTrack(
+                        label = track.label,
+                        language = track.language,
+                        trackId = track.id,
+                    ),
+                    formatBadge = subtitleFormatBadgeForCodec(track.codec),
+                )
+            }
+    }
+
+    private fun externalSubtitleTrackIds(): Set<String> {
+        val current = handle.takeIf { it != 0L } ?: return emptySet()
+        val count = NativePlayerBridge.stringProperty(current, "track-list/count").toIntOrNull() ?: return emptySet()
+        return (0 until count)
+            .filter { index ->
+                NativePlayerBridge.stringProperty(current, "track-list/$index/type") == "sub" &&
+                    NativePlayerBridge.stringProperty(current, "track-list/$index/external") == "yes"
+            }
+            .map { index -> NativePlayerBridge.stringProperty(current, "track-list/$index/id") }
+            .toSet()
+    }
 
     override fun applyAudioLanguagePreferences(languages: List<String>) {
         handle.takeIf { it != 0L }?.let { NativePlayerBridge.setAudioLanguages(it, languages.joinToString(",")) }
@@ -1801,6 +1817,8 @@ private fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRea
         appendJsonField("subtitleSyncState", subtitleSyncState)
         append(',')
         appendJsonField("subtitleSyncStateLabel", subtitleSyncStateLabel)
+        append(',')
+        appendJsonField("subtitleSyncStatusTitle", subtitleSyncStatusTitle)
         append(',')
         appendJsonField("streamInfoLabel", streamInfoLabel)
         append(',')

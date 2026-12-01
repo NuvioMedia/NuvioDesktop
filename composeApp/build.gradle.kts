@@ -1040,15 +1040,22 @@ abstract class DownloadAudioSyncRuntimeTask : DefaultTask() {
     @get:Input
     abstract val sha256: Property<String>
 
+    @get:Input
+    abstract val fileName: Property<String>
+
     @get:OutputFile
     abstract val outputFile: RegularFileProperty
+
+    init {
+        fileName.convention(version.map { "sherpa-onnx-$it.aar" })
+    }
 
     @TaskAction
     fun download() {
         val aar = outputFile.get().asFile
         aar.parentFile.mkdirs()
         val partial = File(aar.path + ".part")
-        val url = URI("https://github.com/k2-fsa/sherpa-onnx/releases/download/v${version.get()}/sherpa-onnx-${version.get()}.aar")
+        val url = URI("https://github.com/k2-fsa/sherpa-onnx/releases/download/v${version.get()}/${fileName.get()}")
         try {
             url.toURL().openConnection().apply {
                 connectTimeout = 30_000
@@ -1073,6 +1080,38 @@ val downloadAudioSyncRuntime = tasks.register<DownloadAudioSyncRuntimeTask>("dow
     version.set(sherpaOnnxVersion)
     sha256.set(sherpaOnnxSha256)
     outputFile.set(sherpaOnnxAar)
+}
+
+val sherpaOnnxDesktopJars = buildMap {
+    put("sherpa-onnx-jvm-$sherpaOnnxVersion.jar", "77b7b047fade4eadada96b568eb92615049aaf1dc317c7244e46c1ea38b9a63b")
+    when {
+        isLinuxHost -> put(
+            "sherpa-onnx-native-lib-linux-x64-$sherpaOnnxVersion.jar",
+            "30c93b59381113f9c20aedbbf9fc1ad399158f6bc03dddc0f8934a6e28e069ba",
+        )
+        isWindowsHost -> put(
+            "sherpa-onnx-native-lib-win-x64-$sherpaOnnxVersion.jar",
+            "33fbdbd5410e9ba9bdda94aa164ec8f7825bb49246420d8ce9bdd88219d97039",
+        )
+        isMacHost -> {
+            put(
+                "sherpa-onnx-native-lib-osx-aarch64-$sherpaOnnxVersion.jar",
+                "42e272180c8836127f024f3335d7afcdfb30fe0164b78330d5d449034e34ce34",
+            )
+            put(
+                "sherpa-onnx-native-lib-osx-x64-$sherpaOnnxVersion.jar",
+                "9190c28951d85efdbd376bae6b6dff12993311ad605945289e8459bf9c886a96",
+            )
+        }
+    }
+}
+val downloadDesktopAudioSyncRuntime = sherpaOnnxDesktopJars.map { (jarName, jarSha256) ->
+    tasks.register<DownloadAudioSyncRuntimeTask>("downloadDesktopAudioSyncRuntime-${jarName.removeSuffix(".jar")}") {
+        version.set(sherpaOnnxVersion)
+        sha256.set(jarSha256)
+        fileName.set(jarName)
+        outputFile.set(layout.buildDirectory.file("audio-sync/desktop/$jarName"))
+    }
 }
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().matching { it.name == "desktopTest" }.configureEach {
@@ -1249,6 +1288,10 @@ kotlin {
                 implementation(libs.sentry.jvm)
                 implementation(libs.jna)
                 implementation(files("libs/nuvio-engine-jvm-0.1.7.jar"))
+                implementation(
+                    files(downloadDesktopAudioSyncRuntime.map { task -> task.flatMap { it.outputFile } })
+                        .builtBy(downloadDesktopAudioSyncRuntime),
+                )
             }
         }
         val androidHostTest by getting {
