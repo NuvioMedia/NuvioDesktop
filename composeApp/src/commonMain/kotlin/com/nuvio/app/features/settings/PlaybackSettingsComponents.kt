@@ -70,6 +70,7 @@ internal fun SettingsSliderRow(
     step: Int,
     isTablet: Boolean,
     enabled: Boolean = true,
+    description: String? = null,
     onValueChange: (Int) -> Unit,
 ) {
     val horizontalPadding = if (isTablet) 20.dp else 16.dp
@@ -103,6 +104,13 @@ internal fun SettingsSliderRow(
                 modifier = Modifier.weight(1f),
             )
             ValueBox(text = valueText(shownValue), modifier = Modifier.wrapContentWidth())
+        }
+        if (description != null) {
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         Slider(
             value = sliderValue.coerceIn(rangeStart, rangeEnd),

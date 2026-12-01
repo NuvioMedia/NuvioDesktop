@@ -10,6 +10,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -624,6 +625,8 @@ fun NuvioPosterCard(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     hoverInteractionSource: MutableInteractionSource? = null,
+    /** Drawn over the artwork and its logo or title, under the watched mark. */
+    artworkOverlay: (@Composable BoxScope.() -> Unit)? = null,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
     val tokens = MaterialTheme.nuvio
@@ -752,6 +755,8 @@ fun NuvioPosterCard(
                     }
                 }
             }
+
+            artworkOverlay?.invoke(this)
 
             NuvioPosterWatchedOverlay(isWatched = isWatched)
         }

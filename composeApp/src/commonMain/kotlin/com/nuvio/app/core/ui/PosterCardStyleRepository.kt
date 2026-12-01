@@ -20,6 +20,10 @@ internal const val DefaultHoverPreviewTrailerStartSeconds = 0
 internal const val MinHoverPreviewTrailerStartSeconds = 0
 internal const val MaxHoverPreviewTrailerStartSeconds = 5
 internal const val HoverPreviewTrailerStartStepSeconds = 1
+internal const val DefaultTrailerDelaySeconds = 7
+internal const val MinTrailerDelaySeconds = 0
+internal const val MaxTrailerDelaySeconds = 15
+internal const val TrailerDelayStepSeconds = 1
 
 /** How animated GIF / WebP posters and episode thumbnails play on desktop. */
 enum class AnimatedArtworkMode {
@@ -43,10 +47,13 @@ private data class StoredPosterCardStylePreferences(
     val hideLabelsEnabled: Boolean = false,
     val hoverPreviewEnabled: Boolean = true,
     val hoverPreviewOpenDelayMillis: Int = DefaultHoverPreviewOpenDelayMillis,
-    val hoverPreviewTrailerEnabled: Boolean = false,
     val hoverPreviewTrailerSoundEnabled: Boolean = false,
     val hoverPreviewTrailerStartSeconds: Int = DefaultHoverPreviewTrailerStartSeconds,
     val homeHeroTrailerEnabled: Boolean = false,
+    val trailerAutoplayEnabled: Boolean = true,
+    val backgroundTrailersEnabled: Boolean = true,
+    val trailerSoundEnabled: Boolean = false,
+    val trailerDelaySeconds: Int = DefaultTrailerDelaySeconds,
     val alwaysShowLandscapeClearlogo: Boolean = false,
     val animatedArtworkMode: String = AnimatedArtworkMode.Always.name,
 )
@@ -59,13 +66,31 @@ data class PosterCardStyleUiState(
     val hideLabelsEnabled: Boolean = false,
     val hoverPreviewEnabled: Boolean = true,
     val hoverPreviewOpenDelayMillis: Int = DefaultHoverPreviewOpenDelayMillis,
-    val hoverPreviewTrailerEnabled: Boolean = false,
     val hoverPreviewTrailerSoundEnabled: Boolean = false,
     val hoverPreviewTrailerStartSeconds: Int = DefaultHoverPreviewTrailerStartSeconds,
     val homeHeroTrailerEnabled: Boolean = false,
+    val trailerAutoplayEnabled: Boolean = true,
+    val backgroundTrailersEnabled: Boolean = true,
+    val trailerSoundEnabled: Boolean = false,
+    val trailerDelaySeconds: Int = DefaultTrailerDelaySeconds,
     val alwaysShowLandscapeClearlogo: Boolean = false,
     val animatedArtworkMode: AnimatedArtworkMode = AnimatedArtworkMode.Always,
-)
+) {
+    /** Trailers on a hovered card or in its hover preview. Follows the autoplay switch alone. */
+    val cardTrailersEnabled: Boolean
+        get() = trailerAutoplayEnabled
+
+    /** Trailers behind a title's detail page. */
+    val detailBackgroundTrailersEnabled: Boolean
+        get() = trailerAutoplayEnabled && backgroundTrailersEnabled
+
+    /** Trailers behind the Home banner. */
+    val homeBannerTrailersEnabled: Boolean
+        get() = trailerAutoplayEnabled && homeHeroTrailerEnabled
+
+    val trailerDelayMillis: Long
+        get() = trailerDelaySeconds * 1_000L
+}
 
 object PosterCardStyleRepository {
     private val json = Json {
@@ -140,10 +165,32 @@ object PosterCardStyleRepository {
         persist()
     }
 
-    fun setHoverPreviewTrailerEnabled(enabled: Boolean) {
+    fun setTrailerAutoplayEnabled(enabled: Boolean) {
         ensureLoaded()
-        if (_uiState.value.hoverPreviewTrailerEnabled == enabled) return
-        _uiState.value = _uiState.value.copy(hoverPreviewTrailerEnabled = enabled)
+        if (_uiState.value.trailerAutoplayEnabled == enabled) return
+        _uiState.value = _uiState.value.copy(trailerAutoplayEnabled = enabled)
+        persist()
+    }
+
+    fun setBackgroundTrailersEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (_uiState.value.backgroundTrailersEnabled == enabled) return
+        _uiState.value = _uiState.value.copy(backgroundTrailersEnabled = enabled)
+        persist()
+    }
+
+    fun setTrailerSoundEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (_uiState.value.trailerSoundEnabled == enabled) return
+        _uiState.value = _uiState.value.copy(trailerSoundEnabled = enabled)
+        persist()
+    }
+
+    fun setTrailerDelaySeconds(delaySeconds: Int) {
+        ensureLoaded()
+        val normalizedDelay = normalizeTrailerDelaySeconds(delaySeconds)
+        if (_uiState.value.trailerDelaySeconds == normalizedDelay) return
+        _uiState.value = _uiState.value.copy(trailerDelaySeconds = normalizedDelay)
         persist()
     }
 
@@ -190,10 +237,13 @@ object PosterCardStyleRepository {
         val defaults = PosterCardStyleUiState(
             hoverPreviewEnabled = _uiState.value.hoverPreviewEnabled,
             hoverPreviewOpenDelayMillis = _uiState.value.hoverPreviewOpenDelayMillis,
-            hoverPreviewTrailerEnabled = _uiState.value.hoverPreviewTrailerEnabled,
             hoverPreviewTrailerSoundEnabled = _uiState.value.hoverPreviewTrailerSoundEnabled,
             hoverPreviewTrailerStartSeconds = _uiState.value.hoverPreviewTrailerStartSeconds,
             homeHeroTrailerEnabled = _uiState.value.homeHeroTrailerEnabled,
+            trailerAutoplayEnabled = _uiState.value.trailerAutoplayEnabled,
+            backgroundTrailersEnabled = _uiState.value.backgroundTrailersEnabled,
+            trailerSoundEnabled = _uiState.value.trailerSoundEnabled,
+            trailerDelaySeconds = _uiState.value.trailerDelaySeconds,
             animatedArtworkMode = _uiState.value.animatedArtworkMode,
         )
         if (_uiState.value == defaults) return
@@ -228,12 +278,15 @@ object PosterCardStyleRepository {
                 hoverPreviewOpenDelayMillis = normalizeHoverPreviewOpenDelayMillis(
                     stored.hoverPreviewOpenDelayMillis,
                 ),
-                hoverPreviewTrailerEnabled = stored.hoverPreviewTrailerEnabled,
                 hoverPreviewTrailerSoundEnabled = stored.hoverPreviewTrailerSoundEnabled,
                 hoverPreviewTrailerStartSeconds = normalizeHoverPreviewTrailerStartSeconds(
                     stored.hoverPreviewTrailerStartSeconds,
                 ),
                 homeHeroTrailerEnabled = stored.homeHeroTrailerEnabled,
+                trailerAutoplayEnabled = stored.trailerAutoplayEnabled,
+                backgroundTrailersEnabled = stored.backgroundTrailersEnabled,
+                trailerSoundEnabled = stored.trailerSoundEnabled,
+                trailerDelaySeconds = normalizeTrailerDelaySeconds(stored.trailerDelaySeconds),
                 alwaysShowLandscapeClearlogo = stored.alwaysShowLandscapeClearlogo,
                 animatedArtworkMode = AnimatedArtworkMode.entries
                     .firstOrNull { it.name == stored.animatedArtworkMode }
@@ -255,10 +308,13 @@ object PosterCardStyleRepository {
                     hideLabelsEnabled = _uiState.value.hideLabelsEnabled,
                     hoverPreviewEnabled = _uiState.value.hoverPreviewEnabled,
                     hoverPreviewOpenDelayMillis = _uiState.value.hoverPreviewOpenDelayMillis,
-                    hoverPreviewTrailerEnabled = _uiState.value.hoverPreviewTrailerEnabled,
                     hoverPreviewTrailerSoundEnabled = _uiState.value.hoverPreviewTrailerSoundEnabled,
                     hoverPreviewTrailerStartSeconds = _uiState.value.hoverPreviewTrailerStartSeconds,
                     homeHeroTrailerEnabled = _uiState.value.homeHeroTrailerEnabled,
+                    trailerAutoplayEnabled = _uiState.value.trailerAutoplayEnabled,
+                    backgroundTrailersEnabled = _uiState.value.backgroundTrailersEnabled,
+                    trailerSoundEnabled = _uiState.value.trailerSoundEnabled,
+                    trailerDelaySeconds = _uiState.value.trailerDelaySeconds,
                     alwaysShowLandscapeClearlogo = _uiState.value.alwaysShowLandscapeClearlogo,
                     animatedArtworkMode = _uiState.value.animatedArtworkMode.name,
                 ),
@@ -280,3 +336,6 @@ private fun normalizeHoverPreviewTrailerStartSeconds(startSeconds: Int): Int =
         MaxHoverPreviewTrailerStartSeconds,
     ) / HoverPreviewTrailerStartStepSeconds.toFloat()).roundToInt() * HoverPreviewTrailerStartStepSeconds)
         .coerceIn(MinHoverPreviewTrailerStartSeconds, MaxHoverPreviewTrailerStartSeconds)
+
+internal fun normalizeTrailerDelaySeconds(delaySeconds: Int): Int =
+    delaySeconds.coerceIn(MinTrailerDelaySeconds, MaxTrailerDelaySeconds)

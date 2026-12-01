@@ -37,6 +37,7 @@ internal fun LazyListScope.playbackSettingsContent(
             SettingsPage.PlaybackPlayer -> PlaybackPlayerSettings(isTablet, settings)
             SettingsPage.PlaybackStreamSelection -> PlaybackStreamSettings(isTablet, settings)
             SettingsPage.PlaybackUpNext -> PlaybackUpNextSettings(isTablet, settings)
+            SettingsPage.PlaybackTrailers -> if (trailerAutoplaySettingsAvailable) PlaybackTrailerSettings(isTablet)
             SettingsPage.PlaybackSkipSegments -> PlaybackSkipSettings(isTablet, settings)
             SettingsPage.PlaybackInterface -> PlaybackInterfaceSettings(isTablet, settings)
             SettingsPage.PlaybackAudio -> PlaybackAudioSettings(isTablet, settings)

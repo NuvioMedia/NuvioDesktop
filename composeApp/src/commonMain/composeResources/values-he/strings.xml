@@ -788,11 +788,6 @@ Therefore, duplicate the values-he directory as values-iw. Keep both directories
     <string name="settings_hover_preview_delay">השהיית פתיחה</string>
     <string name="settings_hover_preview_delay_description">כמה זמן יש לרחף מעל פוסטר לפני שהתצוגה המקדימה נפתחת.</string>
     <string name="settings_hover_preview_delay_value">%1$s שנ׳</string>
-    <string name="settings_hover_preview_section_trailer">טריילר</string>
-    <string name="settings_hover_preview_trailer_enabled">טריילרים בתצוגה מקדימה</string>
-    <string name="settings_hover_preview_trailer_enabled_description">הפעלת טריילר בתצוגה המקדימה בריחוף כשהוא זמין.</string>
-    <string name="settings_hover_preview_trailer_sound_enabled">הפעלה עם קול</string>
-    <string name="settings_hover_preview_trailer_sound_enabled_description">הפעלת טריילרים בתצוגה המקדימה בריחוף עם שמע. יש לכבות כדי להשאיר אותם מושתקים.</string>
     <string name="settings_hover_preview_trailer_start_time">זמן התחלה של הטריילר</string>
     <string name="settings_hover_preview_trailer_start_time_description">בחירת המיקום בטריילר שבו תתחיל התצוגה המקדימה בריחוף.</string>
     <string name="settings_hover_preview_trailer_start_time_value">%1$d שנ׳</string>

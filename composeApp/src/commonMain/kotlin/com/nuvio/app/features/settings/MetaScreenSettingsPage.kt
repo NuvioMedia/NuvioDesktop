@@ -53,8 +53,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.nuvio.app.core.build.AppFeaturePolicy
-import com.nuvio.app.core.build.TrailerPlaybackMode
 import com.nuvio.app.core.ui.Chip
 import com.nuvio.app.core.ui.NuvioActionLabel
 import com.nuvio.app.features.details.MetaEpisodeCardStyle
@@ -81,8 +79,6 @@ import nuvio.composeapp.generated.resources.settings_meta_comments
 import nuvio.composeapp.generated.resources.settings_meta_comments_description
 import nuvio.composeapp.generated.resources.settings_meta_details
 import nuvio.composeapp.generated.resources.settings_meta_details_description
-import nuvio.composeapp.generated.resources.settings_meta_hero_trailer_playback
-import nuvio.composeapp.generated.resources.settings_meta_hero_trailer_playback_description
 import nuvio.composeapp.generated.resources.settings_meta_episode_cards
 import nuvio.composeapp.generated.resources.settings_meta_episode_cards_description
 import nuvio.composeapp.generated.resources.settings_meta_episode_style_horizontal
@@ -128,8 +124,6 @@ internal fun LazyListScope.metaScreenSettingsContent(
     isTablet: Boolean,
     uiState: MetaScreenSettingsUiState,
 ) {
-    val showHeroTrailerPlaybackSetting = AppFeaturePolicy.heroTrailerPlaybackSupported &&
-        AppFeaturePolicy.trailerPlaybackMode == TrailerPlaybackMode.IN_APP
     item {
         SettingsSection(
             title = stringResource(Res.string.settings_meta_section_appearance),
@@ -158,16 +152,6 @@ internal fun LazyListScope.metaScreenSettingsContent(
                         checked = uiState.posterTransitionEnabled,
                         isTablet = isTablet,
                         onCheckedChange = MetaScreenSettingsRepository::setPosterTransitionEnabled,
-                    )
-                }
-                if (showHeroTrailerPlaybackSetting) {
-                    SettingsGroupDivider(isTablet = isTablet)
-                    SettingsSwitchRow(
-                        title = stringResource(Res.string.settings_meta_hero_trailer_playback),
-                        description = stringResource(Res.string.settings_meta_hero_trailer_playback_description),
-                        checked = uiState.heroTrailerPlayback,
-                        isTablet = isTablet,
-                        onCheckedChange = { MetaScreenSettingsRepository.setHeroTrailerPlayback(it) },
                     )
                 }
                 SettingsGroupDivider(isTablet = isTablet)

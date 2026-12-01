@@ -47,6 +47,25 @@ class SettingsNavigationTest {
     }
 
     @Test
+    fun trailerOptionsShowOnlyWhereTrailersCanAutoplay() {
+        val shown = visiblePlaybackSections(
+            ios = false,
+            engine = AndroidPlaybackEngine.Auto,
+            p2pVisible = false,
+            trailersVisible = true,
+        )
+        val hidden = visiblePlaybackSections(
+            ios = false,
+            engine = AndroidPlaybackEngine.Auto,
+            p2pVisible = false,
+            trailersVisible = false,
+        )
+        assertTrue(PlaybackSection.Trailers in shown)
+        assertFalse(PlaybackSection.Trailers in hidden)
+        assertEquals(shown.indexOf(PlaybackSection.UpNext) + 1, shown.indexOf(PlaybackSection.Trailers))
+    }
+
+    @Test
     fun oldTabletCategoriesRestoreToTheirNewGroups() {
         assertEquals(SettingsCategory.You, settingsCategoryForName("Account"))
         assertEquals(SettingsCategory.Look, settingsCategoryForName("General"))
