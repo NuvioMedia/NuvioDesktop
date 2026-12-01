@@ -1248,7 +1248,7 @@ kotlin {
                 implementation(libs.ksoup)
                 implementation(libs.sentry.jvm)
                 implementation(libs.jna)
-                implementation(files("libs/nuvio-engine-jvm-0.1.6.jar"))
+                implementation(files("libs/nuvio-engine-jvm-0.1.7.jar"))
             }
         }
         val androidHostTest by getting {
@@ -1370,6 +1370,7 @@ compose.desktop {
                 "java.net.http",
                 "jdk.accessibility",
                 "jdk.httpserver",
+                "jdk.management",
                 "jdk.unsupported",
             )
             macOS {
