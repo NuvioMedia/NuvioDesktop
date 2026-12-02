@@ -174,6 +174,8 @@ private fun NativePlayerSurface(
     val latestOnPlayerControlsScrubFinished = rememberUpdatedState(onPlayerControlsScrubFinished)
     val latestOnInitialPositionHandled = rememberUpdatedState(onInitialPositionHandled)
     val latestOnError = rememberUpdatedState(onError)
+    val latestOnControllerReady = rememberUpdatedState(onControllerReady)
+    val latestReadyController = rememberUpdatedState(readyController)
     val playerSettings by PlayerSettingsRepository.uiState.collectAsState()
     val decoderPriority = playerSettings.decoderPriority
     val nvidiaRtxSuperResolutionEnabled = playerSettings.nvidiaRtxSuperResolutionEnabled
@@ -303,7 +305,12 @@ private fun NativePlayerSurface(
 
     LaunchedEffect(controller) {
         while (true) {
-            if (!controller.isReleasing) onSnapshot(controller.snapshot())
+            if (!controller.isReleasing) {
+                onSnapshot(controller.snapshot())
+                // Playback ticks no longer recompose this surface, so re-assert the controller the
+                // way the SideEffect above used to on every tick.
+                latestOnControllerReady.value(latestReadyController.value)
+            }
             delay(250L)
         }
     }
