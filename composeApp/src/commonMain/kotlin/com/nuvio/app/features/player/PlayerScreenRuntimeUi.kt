@@ -1160,6 +1160,11 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: 
                 if (!partyBlocksControl()) playNextEpisode()
             }
         }
+        "dismissNextEpisode" -> {
+            cancelNextEpisodeAutoPlay()
+            nextEpisodeCardDismissed = true
+            showNextEpisodeCard = false
+        }
         "enableP2pForPlayerControls" -> enableP2pForPlayerControls()
         "cancelP2pForPlayerControls" -> {
             playerControlsPendingP2pSwitch = null
