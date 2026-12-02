@@ -298,7 +298,27 @@ std::string jstringToUtf8(JNIEnv *env, jstring value) {
 }
 
 jstring utf8ToJstring(JNIEnv *env, const std::string &value) {
-    return env->NewStringUTF(value.c_str());
+    static constexpr jchar kEmpty = 0;
+    if (value.empty()) return env->NewString(&kEmpty, 0);
+    static_assert(sizeof(gunichar2) == sizeof(jchar), "gunichar2 must match jchar");
+    glong written = 0;
+    gunichar2 *utf16 = g_utf8_to_utf16(value.data(), static_cast<glong>(value.size()),
+                                       nullptr, &written, nullptr);
+    if (!utf16) {
+        gchar *valid = g_utf8_make_valid(value.data(), static_cast<gssize>(value.size()));
+        if (valid) {
+            utf16 = g_utf8_to_utf16(valid, -1, nullptr, &written, nullptr);
+            g_free(valid);
+        }
+    }
+    if (!utf16) {
+        NUVIO_ERR("utf8ToJstring: UTF-8 -> UTF-16 conversion failed (len=%zu)", value.size());
+        return env->NewString(&kEmpty, 0);
+    }
+    jstring result = env->NewString(reinterpret_cast<const jchar *>(utf16),
+                                    static_cast<jsize>(written));
+    g_free(utf16);
+    return result;
 }
 
 double mpvGetDouble(mpv_handle *mpv, const char *name) {
