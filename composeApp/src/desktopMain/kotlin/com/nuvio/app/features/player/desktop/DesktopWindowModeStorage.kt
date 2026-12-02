@@ -54,8 +54,19 @@ internal object DesktopWindowModeStorage {
         val y = store.getFloat(WindowYKey) ?: return null
         val width = store.getFloat(WindowWidthKey) ?: return null
         val height = store.getFloat(WindowHeightKey) ?: return null
-        return DesktopWindowGeometry(x = x, y = y, width = width, height = height)
-            .takeIf { it.hasUsableSize }
+        val geometry = DesktopWindowGeometry(x = x, y = y, width = width, height = height)
+        if (!geometry.hasUsableSize) return null
+        val onScreen = runCatching {
+            java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.any { device ->
+                val bounds = device.defaultConfiguration.bounds
+                val centerX = x + width / 2
+                val centerY = y + height / 2
+                centerX >= bounds.x && centerX < bounds.x + bounds.width &&
+                    centerY >= bounds.y && centerY < bounds.y + bounds.height
+            }
+        }.getOrDefault(true)
+        if (!onScreen) return null
+        return geometry
     }
 
     fun saveWindowedGeometry(geometry: DesktopWindowGeometry) {
