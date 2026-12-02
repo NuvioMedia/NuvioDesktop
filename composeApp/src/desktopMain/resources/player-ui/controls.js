@@ -3658,22 +3658,20 @@ nextEpisodeCard.addEventListener("pointermove", event => {
 
 const checkNextEpisodeCardClickType = (event) => {
   let dismissed = false;
-  let width = null;
   if (nextEpisodeCardDragging) {
-    const nextEpisodeCardStyle = getComputedStyle(nextEpisodeCard);
-    const nextEpisodeCardRight = Number(nextEpisodeCardStyle.right.replace(/[^0-9.]/g, ''));
+    const nextEpisodeCardRight =
+      Number(getComputedStyle(nextEpisodeCard).right.replace(/[^0-9.]/g, ''));
     if (nextEpisodeCardRight > nextEpisodeCardStartRight) {
       dismissed = true;
-      width = -Number(nextEpisodeCardStyle.width.replace(/[^0-9.]/g, ''));;
       send("dismissNextEpisode", 0);
     }
   } else if (event && event.button == 0 && state.nextEpisodePlayable) {
     send("playNextEpisode", 0);
   }
-  clearNextEpisodeCardDrag(event, dismissed, width);
+  clearNextEpisodeCardDrag(event, dismissed);
 };
 
-const clearNextEpisodeCardDrag = (event = null, dismissed = false, width = null) => {
+const clearNextEpisodeCardDrag = (event = null, dismissed = false) => {
   if (event || nextEpisodeCardDragging) {
     if (nextEpisodeCard.hasPointerCapture(nextEpisodeCardPointerId)) {
       nextEpisodeCard.releasePointerCapture(nextEpisodeCardPointerId);
