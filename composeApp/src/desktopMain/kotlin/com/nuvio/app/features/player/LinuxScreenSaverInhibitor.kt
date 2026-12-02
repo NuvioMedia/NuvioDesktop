@@ -8,11 +8,33 @@ import com.sun.jna.ptr.IntByReference
 import com.sun.jna.ptr.PointerByReference
 import java.util.concurrent.TimeUnit
 
+/**
+ * Idle inhibition services a Linux desktop may provide. Both hand back a uint32 cookie and drop
+ * the inhibitor when the caller's bus connection goes away.
+ *
+ * GNOME (Ubuntu's default desktop) blanks and locks the screen from gnome-session's own idle
+ * tracking, and the native way to hold it off is [GnomeSessionManager]. GNOME ignores logind
+ * idle inhibitors for this, and [FreedesktopScreenSaver] is only an optional compatibility
+ * proxy there, so the freedesktop call alone does not reliably stop GNOME from locking.
+ */
+internal enum class LinuxIdleInhibitTarget(
+    val service: String,
+    val path: String,
+    val uninhibitMethod: String,
+) {
+    /** KDE Plasma, XFCE, Cinnamon, MATE, LXQt and other freedesktop-compliant sessions. */
+    FreedesktopScreenSaver("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver", "UnInhibit"),
+
+    /** GNOME / Ubuntu: Inhibit(s app_id, u toplevel_xid, s reason, u flags). */
+    GnomeSessionManager("org.gnome.SessionManager", "/org/gnome/SessionManager", "Uninhibit"),
+}
+
 /** The cookie belongs to this connection; closing a one-shot dbus-send releases it immediately. */
 internal class LinuxScreenSaverInhibitor private constructor(
     private val dbus: ScreenSaverDbus,
     private val connection: Pointer,
     private val cookie: Int,
+    private val target: LinuxIdleInhibitTarget,
 ) : AutoCloseable {
     private var closed = false
 
@@ -20,7 +42,7 @@ internal class LinuxScreenSaverInhibitor private constructor(
         if (closed) return
         closed = true
         try {
-            call(dbus, connection, "UnInhibit") { message ->
+            call(dbus, connection, target.uninhibitMethod, target.service, target.path) { message ->
                 // Preserve all 32 bits of the unsigned D-Bus cookie, including zero.
                 check(dbus.dbus_message_append_args(message, TYPE_UINT32, IntByReference(cookie), TYPE_INVALID) != 0)
             }.also(dbus::dbus_message_unref)
@@ -39,6 +61,13 @@ internal class LinuxScreenSaverInhibitor private constructor(
         private const val TYPE_STRING = 115 // 's'
         private const val TYPE_UINT32 = 117 // 'u'
         private const val TYPE_INVALID = 0
+        private const val APPLICATION = "Nuvio"
+        private const val REASON = "Media playback"
+
+        // gnome-session inhibit flags: 4 = suspend, 8 = idle (screen blank, lock and idle actions).
+        internal const val GNOME_INHIBIT_SUSPEND = 4
+        internal const val GNOME_INHIBIT_IDLE = 8
+        private const val GNOME_INHIBIT_FLAGS = GNOME_INHIBIT_SUSPEND or GNOME_INHIBIT_IDLE
         private const val CALL_TIMEOUT_MS = 3000
         private const val IO_POLL_MS = 50
         private const val METHOD_RETURN = 2
@@ -50,7 +79,10 @@ internal class LinuxScreenSaverInhibitor private constructor(
             }
         }
 
-        fun acquire(address: String = sessionBusAddress()): LinuxScreenSaverInhibitor {
+        fun acquire(
+            address: String = sessionBusAddress(),
+            target: LinuxIdleInhibitTarget = LinuxIdleInhibitTarget.FreedesktopScreenSaver,
+        ): LinuxScreenSaverInhibitor {
             val api = dbus
             // Opening does not authenticate/register. dbus_bus_get_private() blocks during
             // authentication before its reply timeout starts, so drive Hello ourselves.
@@ -65,31 +97,51 @@ internal class LinuxScreenSaverInhibitor private constructor(
                 } finally {
                     api.dbus_message_unref(hello)
                 }
-                val reply = call(api, connection, "Inhibit") { message ->
-                    Memory(6).use { application ->
-                        Memory(15).use { reason ->
-                            application.setString(0, "Nuvio", "UTF-8")
-                            reason.setString(0, "Media playback", "UTF-8")
-                            check(api.dbus_message_append_args(
-                                message, TYPE_STRING, PointerByReference(application),
-                                TYPE_STRING, PointerByReference(reason), TYPE_INVALID,
-                            ) != 0)
-                        }
-                    }
+                val reply = call(api, connection, "Inhibit", target.service, target.path) { message ->
+                    appendInhibitArgs(api, message, target)
                 }
                 val cookie = IntByReference()
                 try {
                     check(api.dbus_message_get_args(reply, null, TYPE_UINT32, cookie, TYPE_INVALID) != 0) {
-                        "ScreenSaver.Inhibit did not return a uint32 cookie"
+                        "${target.service}.Inhibit did not return a uint32 cookie"
                     }
                 } finally {
                     api.dbus_message_unref(reply)
                 }
-                return LinuxScreenSaverInhibitor(api, connection, cookie.value)
+                return LinuxScreenSaverInhibitor(api, connection, cookie.value, target)
             } catch (error: Throwable) {
                 api.dbus_connection_close(connection)
                 api.dbus_connection_unref(connection)
                 throw error
+            }
+        }
+
+        internal fun appendInhibitArgs(api: ScreenSaverDbus, message: Pointer, target: LinuxIdleInhibitTarget) {
+            utf8(APPLICATION).use { application ->
+                utf8(REASON).use { reason ->
+                    val appended = when (target) {
+                        LinuxIdleInhibitTarget.FreedesktopScreenSaver -> api.dbus_message_append_args(
+                            message, TYPE_STRING, PointerByReference(application),
+                            TYPE_STRING, PointerByReference(reason), TYPE_INVALID,
+                        )
+                        // toplevel_xid 0: Wayland has no XID, and gnome-session accepts 0 on X11 too.
+                        LinuxIdleInhibitTarget.GnomeSessionManager -> api.dbus_message_append_args(
+                            message, TYPE_STRING, PointerByReference(application),
+                            TYPE_UINT32, IntByReference(0),
+                            TYPE_STRING, PointerByReference(reason),
+                            TYPE_UINT32, IntByReference(GNOME_INHIBIT_FLAGS), TYPE_INVALID,
+                        )
+                    }
+                    check(appended != 0)
+                }
+            }
+        }
+
+        private fun utf8(value: String): Memory {
+            val bytes = value.toByteArray(Charsets.UTF_8)
+            return Memory(bytes.size + 1L).apply {
+                write(0, bytes, 0, bytes.size)
+                setByte(bytes.size.toLong(), 0)
             }
         }
 

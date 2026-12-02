@@ -6,7 +6,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 internal class LinuxKeepAwakeController(
-    private val acquireScreenSaver: () -> AutoCloseable = { LinuxScreenSaverInhibitor.acquire() },
+    private val acquireScreenSaver: () -> AutoCloseable = ::acquireDesktopIdleInhibitors,
     private val startSystemdInhibit: () -> Process = {
         ProcessBuilder(
             "systemd-inhibit", "--what=idle:sleep", "--who=Nuvio",
@@ -68,5 +68,34 @@ internal class LinuxKeepAwakeController(
             worker.execute(::release)
             worker.shutdown()
         }
+    }
+}
+
+/**
+ * Holds every desktop idle inhibitor the session offers. On GNOME (Ubuntu) only
+ * org.gnome.SessionManager reliably stops the screen from blanking and locking; other desktops
+ * implement org.freedesktop.ScreenSaver. Holding both is harmless where both exist.
+ */
+internal fun acquireDesktopIdleInhibitors(
+    acquire: (LinuxIdleInhibitTarget) -> AutoCloseable = { LinuxScreenSaverInhibitor.acquire(target = it) },
+): AutoCloseable {
+    val held = mutableListOf<AutoCloseable>()
+    val failures = mutableListOf<Throwable>()
+    for (target in LinuxIdleInhibitTarget.entries) {
+        runCatching { acquire(target) }
+            .onSuccess(held::add)
+            .onFailure(failures::add)
+    }
+    if (held.isEmpty()) {
+        throw IllegalStateException("No desktop idle inhibitor is available").apply {
+            failures.forEach(::addSuppressed)
+        }
+    }
+    return AutoCloseable {
+        var first: Throwable? = null
+        held.asReversed().forEach { inhibitor ->
+            runCatching { inhibitor.close() }.onFailure { if (first == null) first = it else first?.addSuppressed(it) }
+        }
+        first?.let { throw it }
     }
 }
