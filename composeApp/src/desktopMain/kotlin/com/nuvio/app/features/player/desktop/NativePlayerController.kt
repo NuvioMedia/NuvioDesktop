@@ -70,6 +70,9 @@ internal class NativePlayerController(
     private val createWaitTimeoutMs: Long = 5_000L,
     private val releaseTimeoutMs: Long = 10_000L,
     private val onCreateWaitCompleted: () -> Unit = {},
+    private val nativeUpdateControls: (Long, String) -> Unit = NativePlayerBridge::updateControls,
+    private val nativePositionMs: (Long) -> Long = NativePlayerBridge::positionMs,
+    private val nativeBufferedPositionMs: (Long) -> Long = NativePlayerBridge::bufferedPositionMs,
 ) : PlayerEngineController {
     private companion object {
         val json = Json { ignoreUnknownKeys = true }
@@ -466,13 +469,26 @@ internal class NativePlayerController(
         )
         if (structureKey == lastSentControlsStructureKey) return
         lastSentControlsStructureKey = structureKey
-        log.d {
-            "updateControls handle=$current title=${stateWithVolume.title.take(40)} " +
-                "pos=${stateWithVolume.positionMs} duration=${stateWithVolume.durationMs} " +
-                "speed=${stateWithVolume.playbackSpeedLabel} audioLabel=${stateWithVolume.audioLabel} " +
-                "subsLabel=${stateWithVolume.subtitlesLabel} fullscreen=$isFullscreen"
+        // The controls state is no longer rebuilt on every playback tick, so it carries no position.
+        // Send mpv's current position, the same value window.playerUpdate reports, so a paused
+        // player (whose identical playerUpdate the Linux bridge skips) never shows a stale one.
+        val sentState = if (!releaseRequested) {
+            stateWithVolume.copy(
+                positionMs = runCatching { nativePositionMs(current) }.getOrDefault(stateWithVolume.positionMs),
+                bufferedPositionMs = runCatching { nativeBufferedPositionMs(current) }
+                    .getOrDefault(stateWithVolume.bufferedPositionMs)
+                    .coerceAtLeast(0L),
+            )
+        } else {
+            stateWithVolume
         }
-        NativePlayerBridge.updateControls(current, stateWithVolume.toControlsJson(isFullscreen, ::refreshControlsForImage))
+        log.d {
+            "updateControls handle=$current title=${sentState.title.take(40)} " +
+                "pos=${sentState.positionMs} duration=${sentState.durationMs} " +
+                "speed=${sentState.playbackSpeedLabel} audioLabel=${sentState.audioLabel} " +
+                "subsLabel=${sentState.subtitlesLabel} fullscreen=$isFullscreen"
+        }
+        nativeUpdateControls(current, sentState.toControlsJson(isFullscreen, ::refreshControlsForImage))
     }
 
     private fun refreshControlsForImage() {
