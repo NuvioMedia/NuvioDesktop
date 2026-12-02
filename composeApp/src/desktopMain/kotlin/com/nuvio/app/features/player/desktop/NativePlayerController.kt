@@ -42,6 +42,7 @@ import java.awt.event.WindowEvent
 import java.util.concurrent.CountDownLatch
 import javax.swing.SwingUtilities
 import kotlin.concurrent.Volatile
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal typealias NativePlayerCreate = (
@@ -119,6 +120,8 @@ internal class NativePlayerController(
     @Volatile
     private var currentVolumeLevel = rememberedVolumeLevel.coerceDesktopPlayerVolumeLevel()
     private var pendingSubtitleDelayMs: Int? = null
+    @Volatile
+    private var requestedPlaybackSpeed = 1f
     private var pendingSubtitleStyle: SubtitleStyleState? = null
     private var pendingUseLibass: Boolean = false
     private var lastSentControlsStructureKey: NativeControlsStructureKey? = null
@@ -366,6 +369,7 @@ internal class NativePlayerController(
                                 "initialPositionMs=${pending.initialPositionMs}"
                         }
                         applyRememberedVolume()
+                        applyRequestedPlaybackSpeed()
                         updateControls(controlsState)
                         setResizeMode(rememberedResizeMode)
                         if (currentNowPlayingTitle.isNotEmpty() || currentArtworkUrl.isNotEmpty()) {
@@ -1021,7 +1025,16 @@ internal class NativePlayerController(
 
     override fun setPlaybackSpeed(speed: Float) {
         log.d { "setPlaybackSpeed speed=$speed handle=$handle" }
+        requestedPlaybackSpeed = speed
         handle.takeIf { it != 0L }?.let { NativePlayerBridge.setSpeed(it, speed) }
+    }
+
+    private fun applyRequestedPlaybackSpeed() {
+        val current = handle
+        val speed = requestedPlaybackSpeed
+        if (current == 0L || abs(speed - 1f) < 0.01f) return
+        NativePlayerBridge.setSpeed(current, speed)
+        log.d { "applied requested speed=$speed handle=$current" }
     }
 
     override fun getAudioTracks(): List<AudioTrack> =

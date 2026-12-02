@@ -255,6 +255,10 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         playerController?.setSubtitleDelayMs(subtitleDelayMs)
     }
 
+    LaunchedEffect(playerController) {
+        restoreSelectedPlaybackSpeed()
+    }
+
     BindAudioDelayEffects()
     BindAudioAmplificationEffects()
     BindNightModeEffects()

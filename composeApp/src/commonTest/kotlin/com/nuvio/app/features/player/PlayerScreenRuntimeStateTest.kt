@@ -371,6 +371,65 @@ class PlayerScreenRuntimeStateTest {
         assertNull(runtime.activeSubtitleExtras?.videoHash, "Old hash must not carry over")
     }
 
+    @Test
+    fun nextEngineKeepsTheSpeedTheViewerPicked() {
+        val runtime = PlayerScreenRuntime(testPlayerScreenArgs())
+        val firstEpisode = SpeedRecordingController()
+        runtime.playerController = firstEpisode
+        runtime.selectPlaybackSpeed(1.5f)
+        assertEquals(listOf(1.5f), firstEpisode.speeds)
+
+        runtime.playerController = null
+        val nextEpisode = SpeedRecordingController()
+        runtime.playerController = nextEpisode
+        runtime.restoreSelectedPlaybackSpeed()
+
+        assertEquals(listOf(1.5f), nextEpisode.speeds)
+    }
+
+    @Test
+    fun cycledSpeedCarriesOverToo() = runTest {
+        val runtime = PlayerScreenRuntime(testPlayerScreenArgs()).apply { scope = backgroundScope }
+        runtime.playerController = SpeedRecordingController()
+        runtime.cyclePlaybackSpeed()
+
+        val nextEpisode = SpeedRecordingController()
+        runtime.playerController = nextEpisode
+        runtime.restoreSelectedPlaybackSpeed()
+
+        assertEquals(listOf(1.25f), nextEpisode.speeds)
+    }
+
+    @Test
+    fun normalSpeedLeavesTheNewEngineAlone() {
+        val runtime = PlayerScreenRuntime(testPlayerScreenArgs())
+        val nextEpisode = SpeedRecordingController()
+        runtime.playerController = nextEpisode
+        runtime.restoreSelectedPlaybackSpeed()
+
+        assertTrue(nextEpisode.speeds.isEmpty())
+    }
+
+    private class SpeedRecordingController : PlayerEngineController {
+        val speeds = mutableListOf<Float>()
+        override fun play() = Unit
+        override fun pause() = Unit
+        override fun seekTo(positionMs: Long) = Unit
+        override fun seekBy(offsetMs: Long) = Unit
+        override fun retry() = Unit
+        override fun setPlaybackSpeed(speed: Float) {
+            speeds += speed
+        }
+        override fun getAudioTracks() = emptyList<AudioTrack>()
+        override fun getSubtitleTracks() = emptyList<SubtitleTrack>()
+        override fun applyAudioLanguagePreferences(languages: List<String>) = Unit
+        override fun selectAudioTrack(index: Int) = Unit
+        override fun selectSubtitleTrack(index: Int) = Unit
+        override fun setSubtitleUri(url: String) = Unit
+        override fun clearExternalSubtitle() = Unit
+        override fun clearExternalSubtitleAndSelect(trackIndex: Int) = Unit
+    }
+
     private fun testPlayerScreenArgs(subtitleExtras: SubtitleRequestExtras? = null) = PlayerScreenArgs(
         profileId = 1,
         title = "Title",
