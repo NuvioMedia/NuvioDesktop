@@ -30,6 +30,7 @@ finish-args:
   - --socket=wayland
   - --socket=pulseaudio
   - --talk-name=org.freedesktop.ScreenSaver
+  - --talk-name=org.gnome.SessionManager
   - --device=all
   - --filesystem=xdg-download
   - --filesystem=xdg-run/pipewire-0:ro

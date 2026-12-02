@@ -66,4 +66,45 @@ class LinuxScreenSaverDbusMarshallingTest {
             dbus.dbus_message_unref(message)
         }
     }
+
+    @Test
+    fun gnomeSessionManagerInhibitCarriesTheSusuSignatureWithIdleAndSuspendFlags() {
+        val target = LinuxIdleInhibitTarget.GnomeSessionManager
+        val message = checkNotNull(dbus.dbus_message_new_method_call(target.service, target.path, target.service, "Inhibit"))
+        try {
+            LinuxScreenSaverInhibitor.appendInhibitArgs(dbus, message, target)
+            val application = PointerByReference()
+            val toplevelXid = IntByReference(-1)
+            val reason = PointerByReference()
+            val flags = IntByReference()
+            assertTrue(dbus.dbus_message_get_args(
+                message, null, 115, application, 117, toplevelXid, 115, reason, 117, flags, 0,
+            ) != 0)
+            assertEquals("Nuvio", application.value.getString(0, "UTF-8"))
+            assertEquals(0, toplevelXid.value)
+            assertEquals("Media playback", reason.value.getString(0, "UTF-8"))
+            assertEquals(
+                LinuxScreenSaverInhibitor.GNOME_INHIBIT_IDLE or LinuxScreenSaverInhibitor.GNOME_INHIBIT_SUSPEND,
+                flags.value,
+            )
+        } finally {
+            dbus.dbus_message_unref(message)
+        }
+    }
+
+    @Test
+    fun freedesktopInhibitKeepsItsTwoStringSignature() {
+        val target = LinuxIdleInhibitTarget.FreedesktopScreenSaver
+        val message = checkNotNull(dbus.dbus_message_new_method_call(target.service, target.path, target.service, "Inhibit"))
+        try {
+            LinuxScreenSaverInhibitor.appendInhibitArgs(dbus, message, target)
+            val application = PointerByReference()
+            val reason = PointerByReference()
+            assertTrue(dbus.dbus_message_get_args(message, null, 115, application, 115, reason, 0) != 0)
+            assertEquals("Nuvio", application.value.getString(0, "UTF-8"))
+            assertEquals("Media playback", reason.value.getString(0, "UTF-8"))
+        } finally {
+            dbus.dbus_message_unref(message)
+        }
+    }
 }
