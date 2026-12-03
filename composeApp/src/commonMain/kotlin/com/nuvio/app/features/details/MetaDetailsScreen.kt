@@ -98,6 +98,7 @@ import com.nuvio.app.core.ui.verticalBarWidth
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioPosterZoomActionOverlay
 import com.nuvio.app.core.ui.NuvioToastController
+import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.PosterZoomAnchor
 import com.nuvio.app.core.ui.PosterZoomAnchorHolder
 import com.nuvio.app.core.ui.PosterZoomOverlayAction
@@ -111,6 +112,7 @@ import com.nuvio.app.core.ui.rememberArtworkBackdrop
 import com.nuvio.app.core.ui.heroStretchOverscroll
 import com.nuvio.app.core.ui.heroStretchZoom
 import com.nuvio.app.core.ui.rememberHeroStretchState
+import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import com.nuvio.app.features.details.components.DetailActions
@@ -173,6 +175,7 @@ import com.nuvio.app.features.tracking.TrackingProviderId
 import com.nuvio.app.features.tracking.TrackingRatings
 import com.nuvio.app.features.trailer.TrailerPlaybackResolver
 import com.nuvio.app.features.trailer.TrailerPlaybackSource
+import com.nuvio.app.features.trailer.awaitTrailerAfterAutoplayDelay
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watched.previousReleasedEpisodesBefore
 import com.nuvio.app.features.watched.releasedPlayableEpisodes
@@ -194,6 +197,7 @@ import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
+import kotlin.time.TimeSource
 
 private val watchedMarkerDiagnosticLog = Logger.withTag("WatchedMarkerDiag")
 private const val DetailScrolledBackgroundDefaultMaxAlpha = 0.86f
@@ -768,18 +772,25 @@ fun MetaDetailsScreen(
                 val heroTrailerCandidate = remember(meta.trailers) {
                     selectHeroTrailer(meta.trailers)
                 }
+                val trailerAutoplaySettings = rememberPosterCardStyleUiState()
                 val heroTrailerPlaybackEnabled = AppFeaturePolicy.heroTrailerPlaybackSupported &&
                     inAppTrailerPlaybackEnabled &&
-                    metaScreenSettingsUiState.heroTrailerPlayback
+                    trailerAutoplaySettings.detailBackgroundTrailersEnabled
+                val heroTrailerDelayMillis = trailerAutoplaySettings.trailerDelayMillis
                 var heroTrailerPlaybackSource by remember(meta.id, heroTrailerCandidate?.id) { mutableStateOf<TrailerPlaybackSource?>(null) }
                 var heroTrailerReady by remember(meta.id, heroTrailerCandidate?.id) { mutableStateOf(false) }
                 var heroTrailerFinished by remember(meta.id, heroTrailerCandidate?.id) { mutableStateOf(false) }
-                val heroTrailerMuted by HeroTrailerAudioState.muted.collectAsStateWithLifecycle()
+                // The mute button on the hero and the Trailer Sound setting are the same switch.
+                val heroTrailerMuted = !trailerAutoplaySettings.trailerSoundEnabled
+                val toggleHeroTrailerMuted: () -> Unit = {
+                    PosterCardStyleRepository.setTrailerSoundEnabled(heroTrailerMuted)
+                }
                 LaunchedEffect(
                     heroTrailerPlaybackEnabled,
                     heroTrailerCandidate?.id,
                     heroTrailerCandidate?.key,
                     deferredMetaWorkAllowed,
+                    heroTrailerDelayMillis,
                 ) {
                     heroTrailerPlaybackSource = null
                     heroTrailerReady = false
@@ -787,9 +798,15 @@ fun MetaDetailsScreen(
                     if (!deferredMetaWorkAllowed || !heroTrailerPlaybackEnabled || heroTrailerCandidate == null) {
                         return@LaunchedEffect
                     }
-                    val resolvedSource = runCatching {
-                        TrailerPlaybackResolver.resolveFromYouTubeUrl(heroTrailerCandidate.youtubePlaybackUrl())
-                    }.getOrNull()
+                    // The trailer is looked up while the autoplay delay counts down and starts once it has.
+                    val resolvedSource = awaitTrailerAfterAutoplayDelay(
+                        startedAt = TimeSource.Monotonic.markNow(),
+                        autoplayDelayMillis = heroTrailerDelayMillis,
+                    ) {
+                        runCatching {
+                            TrailerPlaybackResolver.resolveFromYouTubeUrl(heroTrailerCandidate.youtubePlaybackUrl())
+                        }.getOrNull()
+                    }
                     if (resolvedSource == null) {
                         heroTrailerFinished = true
                     } else {
@@ -1328,9 +1345,7 @@ fun MetaDetailsScreen(
                                             heroTrailerSourceUrl = heroTrailerSourceUrl,
                                             heroTrailerReady = heroTrailerReady,
                                             heroTrailerMuted = heroTrailerMuted,
-                                            onHeroTrailerMuteToggle = {
-                                                HeroTrailerAudioState.toggleMuted()
-                                            },
+                                            onHeroTrailerMuteToggle = toggleHeroTrailerMuted,
                                             onPlayClick = onPrimaryPlayClick,
                                             onPlayLongClick = if (showManualPlayOption) onPrimaryPlayLongClick else null,
                                             onShuffleClick = if (showShuffleButton) ({
@@ -1451,7 +1466,7 @@ fun MetaDetailsScreen(
                                                 heroTrailerSourceUrl = heroTrailerSourceUrl,
                                                 heroTrailerReady = heroTrailerReady,
                                                 heroTrailerMuted = heroTrailerMuted,
-                                                onHeroTrailerMuteToggle = HeroTrailerAudioState::toggleMuted,
+                                                onHeroTrailerMuteToggle = toggleHeroTrailerMuted,
                                                 onHeightChanged = { heroHeightPx.intValue = it },
                                                 actions = if (isSectionEnabled(MetaScreenSectionKey.ACTIONS)) {
                                                     {
@@ -1493,9 +1508,7 @@ fun MetaDetailsScreen(
                                                 dominantBackdropPainter = painter
                                                 dominantBackdropImageBitmap = imageBitmap
                                             },
-                                            onHeroTrailerMuteToggle = {
-                                                HeroTrailerAudioState.toggleMuted()
-                                            },
+                                            onHeroTrailerMuteToggle = toggleHeroTrailerMuted,
                                             onHeroTrailerReady = {
                                                 if (!heroTrailerFinished) {
                                                     heroTrailerReady = true

@@ -89,6 +89,8 @@ import com.nuvio.app.features.library.executeTrackingMembershipOperation
 import com.nuvio.app.features.library.showTrackingMembershipRewriteFeedback
 import com.nuvio.app.features.library.toLibraryItem
 import com.nuvio.app.features.trailer.TrailerPlaybackSource
+import com.nuvio.app.features.trailer.awaitTrailerAutoplayDelay
+import com.nuvio.app.features.trailer.trailerLookupStartMillis
 import com.nuvio.app.features.tracking.TrackingMembershipApplyResult
 import com.nuvio.app.features.tracking.TrackingProviderId
 import com.nuvio.app.features.watching.application.WatchingActions
@@ -104,11 +106,11 @@ import nuvio.composeapp.generated.resources.home_view_details
 import nuvio.composeapp.generated.resources.poster_logo_content_description
 import nuvio.composeapp.generated.resources.tracking_lists_update_failed
 import org.jetbrains.compose.resources.stringResource
+import kotlin.time.TimeSource
 
 private const val HoverPreviewCloseDelayMillis = 120L
 private const val HoverPreviewEnterDurationMillis = 260
 private const val HoverPreviewExitDurationMillis = 170
-private const val HoverTrailerExtractionDebounceMillis = 1_000L
 private val HoverPreviewWidth = 420.dp
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -129,7 +131,7 @@ internal fun HomePosterHoverPreview(
 
     val posterCardStyle = rememberPosterCardStyleUiState()
     val trailerPlaybackEnabled = AppFeaturePolicy.trailerPlaybackMode == TrailerPlaybackMode.IN_APP &&
-        posterCardStyle.hoverPreviewTrailerEnabled
+        posterCardStyle.cardTrailersEnabled
     if (!posterCardStyle.hoverPreviewEnabled) {
         content(modifier)
         return
@@ -165,6 +167,7 @@ internal fun HomePosterHoverPreview(
                 onPendingTrackingRemovalChange = { pendingTrackingRemoval = it },
                 openDelayMillis = posterCardStyle.hoverPreviewOpenDelayMillis,
                 trailerPlaybackEnabled = trailerPlaybackEnabled,
+                trailerDelayMillis = posterCardStyle.trailerDelayMillis,
                 trailerSoundEnabled = posterCardStyle.hoverPreviewTrailerSoundEnabled,
                 trailerStartSeconds = posterCardStyle.hoverPreviewTrailerStartSeconds,
                 onClick = onClick,
@@ -194,6 +197,7 @@ private fun HomePosterHoverPreviewActiveHost(
     onPendingTrackingRemovalChange: (PendingTrackingMembershipRemoval?) -> Unit,
     openDelayMillis: Int,
     trailerPlaybackEnabled: Boolean,
+    trailerDelayMillis: Long,
     trailerSoundEnabled: Boolean,
     trailerStartSeconds: Int,
     onClick: (() -> Unit)?,
@@ -207,6 +211,10 @@ private fun HomePosterHoverPreviewActiveHost(
     var trailerPlaybackSource by remember(item.type, item.id) {
         mutableStateOf<TrailerPlaybackSource?>(null)
     }
+    // This host exists from the moment the pointer lands on the card until its preview is gone,
+    // so the autoplay delay counts from here.
+    val hoverStartedAt = remember(item.type, item.id) { TimeSource.Monotonic.markNow() }
+    var trailerDelayElapsed by remember(item.type, item.id) { mutableStateOf(false) }
     var previewIsSaved by remember(item.type, item.id) { mutableStateOf(false) }
     val actionScope = rememberCoroutineScope()
     val libraryItem = remember(item) { item.toLibraryItem(savedAtEpochMs = 0L) }
@@ -246,14 +254,25 @@ private fun HomePosterHoverPreviewActiveHost(
         }
     }
 
-    LaunchedEffect(anchorHovered, trailerPlaybackEnabled) {
+    LaunchedEffect(trailerPlaybackEnabled, trailerDelayMillis) {
+        trailerDelayElapsed = false
+        if (!trailerPlaybackEnabled) return@LaunchedEffect
+        awaitTrailerAutoplayDelay(hoverStartedAt, trailerDelayMillis)
+        trailerDelayElapsed = true
+    }
+
+    // The preview opens on top of its card, so the pointer is usually on the preview, not the card,
+    // by the time the lookup is due. Either counts, and the wait is measured from the first landing
+    // so that moving from one to the other does not start it over.
+    val pointerOnCardOrPreview = anchorHovered || previewHovered
+    LaunchedEffect(pointerOnCardOrPreview, trailerPlaybackEnabled, trailerDelayMillis) {
         if (
-            anchorHovered &&
+            pointerOnCardOrPreview &&
             trailerPlaybackEnabled &&
             trailerPlaybackSource == null &&
             !trailerResolutionPending
         ) {
-            delay(HoverTrailerExtractionDebounceMillis)
+            awaitTrailerAutoplayDelay(hoverStartedAt, trailerLookupStartMillis(trailerDelayMillis))
             trailerResolutionPending = true
             trailerRequestId += 1
         }
@@ -377,7 +396,8 @@ private fun HomePosterHoverPreviewActiveHost(
                     trailerEnabled = trailerPlaybackEnabled,
                     trailerSoundEnabled = trailerSoundEnabled,
                     trailerStartSeconds = trailerStartSeconds,
-                    trailerPlaybackSource = trailerPlaybackSource,
+                    // Looked up while the delay counts down, shown once it has.
+                    trailerPlaybackSource = trailerPlaybackSource.takeIf { trailerDelayElapsed },
                     modifier = Modifier
                         .platformTouchScroll()
                         .hoverable(previewInteractionSource)

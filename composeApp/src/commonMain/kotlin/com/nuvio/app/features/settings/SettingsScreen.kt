@@ -134,6 +134,7 @@ private fun SettingsPage.isEnabledByPolicy(): Boolean =
     when (this) {
         SettingsPage.SupportersContributors -> AppFeaturePolicy.supportersContributorsPageEnabled
         SettingsPage.PlaybackP2p -> P2pSettingsRepository.isVisible
+        SettingsPage.PlaybackTrailers -> trailerAutoplaySettingsAvailable
         SettingsPage.Usenet, SettingsPage.UsenetSorting, SettingsPage.UsenetDiagnostics, SettingsPage.UsenetStats ->
             UsenetRepository.isSupported
         SettingsPage.PlaybackBuffer -> !isIos && !isDesktop
@@ -706,6 +707,7 @@ private fun MobileSettingsScreen(
                 SettingsPage.PlaybackPlayer,
                 SettingsPage.PlaybackStreamSelection,
                 SettingsPage.PlaybackUpNext,
+                SettingsPage.PlaybackTrailers,
                 SettingsPage.PlaybackSkipSegments,
                 SettingsPage.PlaybackInterface,
                 SettingsPage.PlaybackAudio,
@@ -1147,6 +1149,7 @@ private fun TabletSettingsScreen(
                         SettingsPage.PlaybackPlayer,
                         SettingsPage.PlaybackStreamSelection,
                         SettingsPage.PlaybackUpNext,
+                        SettingsPage.PlaybackTrailers,
                         SettingsPage.PlaybackSkipSegments,
                         SettingsPage.PlaybackInterface,
                         SettingsPage.PlaybackAudio,

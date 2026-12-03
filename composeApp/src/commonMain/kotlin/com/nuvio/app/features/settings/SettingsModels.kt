@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
@@ -128,6 +129,11 @@ internal enum class SettingsPage(
     ),
     PlaybackUpNext(
         titleRes = Res.string.settings_playback_page_up_next,
+        category = SettingsCategory.Watch,
+        parentPage = Playback,
+    ),
+    PlaybackTrailers(
+        titleRes = Res.string.settings_playback_page_trailers,
         category = SettingsCategory.Watch,
         parentPage = Playback,
     ),
@@ -330,6 +336,7 @@ internal val SettingsPage.icon: ImageVector
         SettingsPage.PlaybackPlayer -> Icons.Default.SmartDisplay
         SettingsPage.PlaybackStreamSelection -> Icons.AutoMirrored.Filled.PlaylistPlay
         SettingsPage.PlaybackUpNext -> Icons.Default.QueuePlayNext
+        SettingsPage.PlaybackTrailers -> Icons.Default.Movie
         SettingsPage.PlaybackSkipSegments -> Icons.Default.FastForward
         SettingsPage.PlaybackInterface -> Icons.Default.Layers
         SettingsPage.PlaybackAudio -> Icons.AutoMirrored.Filled.VolumeUp

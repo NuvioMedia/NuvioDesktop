@@ -217,6 +217,8 @@ object MetaScreenSettingsRepository {
     private var hasLoaded = false
     private var preferences: MutableMap<MetaScreenSectionKey, StoredMetaScreenSectionPreference> = mutableMapOf()
     private var backgroundMode: MetaScreenBackgroundMode = MetaScreenBackgroundMode.Default
+    // No longer read here: background trailers follow PosterCardStyleUiState.detailBackgroundTrailersEnabled.
+    // Still stored and synced untouched, so clients that read it keep their value.
     private var heroTrailerPlayback: Boolean = false
     private var tabLayout: Boolean = false
     private var episodeCardStyle: MetaEpisodeCardStyle = MetaEpisodeCardStyle.Horizontal
@@ -280,13 +282,6 @@ object MetaScreenSettingsRepository {
     fun setBackgroundMode(mode: MetaScreenBackgroundMode) {
         ensureLoaded()
         backgroundMode = mode
-        publish()
-        persist()
-    }
-
-    fun setHeroTrailerPlayback(enabled: Boolean) {
-        ensureLoaded()
-        heroTrailerPlayback = enabled
         publish()
         persist()
     }

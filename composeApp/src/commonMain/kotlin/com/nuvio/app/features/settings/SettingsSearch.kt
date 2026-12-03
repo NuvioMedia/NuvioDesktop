@@ -36,6 +36,7 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.isDesktop
 import com.nuvio.app.features.usenet.UsenetRepository
 import com.nuvio.app.isIos
@@ -727,6 +728,31 @@ internal fun settingsSearchEntries(
             PlaybackSearchRow("introdb-key", stringResource(Res.string.settings_playback_introdb_api_key), stringResource(Res.string.settings_playback_introdb_api_key_description)),
         ),
     )
+    if (trailerAutoplaySettingsAvailable) {
+        addPlaybackRows(
+            addRow = ::addRow,
+            pageLabel = playbackPage,
+            section = stringResource(Res.string.settings_playback_page_trailers),
+            page = SettingsPage.PlaybackTrailers,
+            rows = buildList {
+                add(PlaybackSearchRow("trailer-autoplay", stringResource(Res.string.settings_trailers_autoplay), stringResource(Res.string.settings_trailers_autoplay_description)))
+                if (AppFeaturePolicy.heroTrailerPlaybackSupported) {
+                    add(PlaybackSearchRow("trailer-background", stringResource(Res.string.settings_meta_hero_trailer_playback), stringResource(Res.string.settings_meta_hero_trailer_playback_description)))
+                }
+                if (isDesktop) {
+                    add(PlaybackSearchRow("trailer-home-banner", stringResource(Res.string.settings_home_hero_trailer_enabled), stringResource(Res.string.settings_trailers_home_banner_description)))
+                }
+                add(PlaybackSearchRow("trailer-delay", stringResource(Res.string.settings_trailers_delay), stringResource(Res.string.settings_trailers_delay_description)))
+                if (isDesktop) {
+                    add(PlaybackSearchRow("trailer-card-sound", stringResource(Res.string.settings_trailers_card_sound), stringResource(Res.string.settings_trailers_card_sound_description)))
+                }
+                add(PlaybackSearchRow("trailer-sound", stringResource(Res.string.settings_trailers_sound), stringResource(trailerSoundDescriptionRes)))
+                if (isDesktop) {
+                    add(PlaybackSearchRow("trailer-start-time", stringResource(Res.string.settings_hover_preview_trailer_start_time), stringResource(Res.string.settings_hover_preview_trailer_start_time_description)))
+                }
+            },
+        )
+    }
     addPlaybackRows(
         addRow = ::addRow,
         pageLabel = playbackPage,

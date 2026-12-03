@@ -50,7 +50,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
@@ -73,8 +72,11 @@ import com.nuvio.app.isDesktop
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.build.TrailerPlaybackMode
 import com.nuvio.app.core.ui.LocalScreenActive
+import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.trailer.TrailerPlaybackSource
+import com.nuvio.app.features.trailer.awaitTrailerAutoplayDelay
+import com.nuvio.app.features.trailer.trailerLookupDebounceMillis
 import com.nuvio.app.core.ui.FullscreenActionButton
 import com.nuvio.app.core.ui.DesktopBackdropVerticalBias
 import com.nuvio.app.core.ui.NuvioDesktopImageScaling
@@ -110,7 +112,6 @@ private const val HERO_SCROLL_MAX_SCALE = 1.3f
 private const val HERO_SWIPE_THRESHOLD_FRACTION = 0.16f
 private const val HERO_SWIPE_VELOCITY_THRESHOLD = 300f
 private const val HERO_AUTO_SCROLL_INTERVAL_MS = 8_000L
-private const val HERO_TRAILER_START_DELAY_MS = 800L
 private const val HERO_TRAILER_VISIBLE_SCROLL_FRACTION = 0.35f
 private const val MOBILE_HERO_VIEWPORT_RATIO = 0.82f
 private const val MOBILE_HERO_MIN_HEIGHT_DP = 360f
@@ -347,6 +348,7 @@ private fun HeroBackgroundLayers(
 
 /**
  * Plays the settled banner title's trailer over its backdrop, under the banner's gradients.
+ * It starts once the title has been settled for the trailer autoplay delay.
  * The trailer is dropped as soon as the banner is paged, scrolled mostly out of view, or its screen is covered.
  * While one title plays, the next title's trailer is looked up so it can start without the lookup wait.
  */
@@ -360,8 +362,10 @@ private fun HomeHeroTrailerLayer(
     onActiveChange: (Boolean) -> Unit,
     onPlayingChange: (Boolean) -> Unit,
 ) {
+    val trailerAutoplaySettings = rememberPosterCardStyleUiState()
     val enabled = AppFeaturePolicy.trailerPlaybackMode == TrailerPlaybackMode.IN_APP &&
-        rememberPosterCardStyleUiState().homeHeroTrailerEnabled
+        trailerAutoplaySettings.homeBannerTrailersEnabled
+    val delayMillis = trailerAutoplaySettings.trailerDelayMillis
     DisposableEffect(Unit) {
         onDispose {
             onActiveChange(false)
@@ -390,11 +394,14 @@ private fun HomeHeroTrailerLayer(
     var source by remember(item.type, item.id) { mutableStateOf(HomeHeroTrailerSources.cached(item)) }
     var resolving by remember(item.type, item.id) { mutableStateOf(false) }
     var finished by remember(item.type, item.id) { mutableStateOf(false) }
+    var delayElapsed by remember(item.type, item.id) { mutableStateOf(false) }
 
-    LaunchedEffect(item.type, item.id, canPlay) {
+    LaunchedEffect(item.type, item.id, canPlay, delayMillis) {
+        delayElapsed = false
         if (!canPlay || finished) return@LaunchedEffect
+        val settledAt = TimeSource.Monotonic.markNow()
         if (source == null) {
-            delay(HERO_TRAILER_START_DELAY_MS)
+            delay(trailerLookupDebounceMillis(delayMillis))
             resolving = true
             try {
                 val resolved = HomeHeroTrailerSources.resolve(item)
@@ -404,19 +411,23 @@ private fun HomeHeroTrailerLayer(
                 resolving = false
             }
         }
+        if (finished) return@LaunchedEffect
+        awaitTrailerAutoplayDelay(settledAt, delayMillis)
+        delayElapsed = true
         if (nextItem.id != item.id || nextItem.type != item.type) {
             HomeHeroTrailerSources.resolve(nextItem)
         }
     }
 
+    // The banner stays on its title from the lookup on, through the rest of the delay and the trailer.
     val active = canPlay && !finished && (resolving || source != null)
-    val playing = canPlay && !finished && source != null
+    val playing = canPlay && !finished && source != null && delayElapsed
     LaunchedEffect(active) { onActiveChange(active) }
     LaunchedEffect(playing) { onPlayingChange(playing) }
 
     if (canPlay && !finished) {
         HomePosterHoverTrailer(
-            playbackSource = source,
+            playbackSource = source.takeIf { delayElapsed },
             soundEnabled = !muted,
             startPositionSeconds = 0,
             modifier = Modifier.fillMaxSize(),
@@ -746,7 +757,8 @@ private fun DesktopHomeHeroFrame(
     val opacity = NuvioTokens.Opacity
     val space = NuvioTokens.Space
     val backgroundColor = colorScheme.background
-    var heroTrailerMuted by rememberSaveable { mutableStateOf(true) }
+    // The mute button on the banner and the Trailer Sound setting are the same switch.
+    val heroTrailerMuted = !rememberPosterCardStyleUiState().trailerSoundEnabled
     var heroTrailerPlaying by remember { mutableStateOf(false) }
     val topFadeBrush = remember(backgroundColor, opacity.overlayHeavy) {
         Brush.verticalGradient(
@@ -860,7 +872,7 @@ private fun DesktopHomeHeroFrame(
             if (heroTrailerPlaying) {
                 HomeHeroTrailerMuteButton(
                     muted = heroTrailerMuted,
-                    onToggle = { heroTrailerMuted = !heroTrailerMuted },
+                    onToggle = { PosterCardStyleRepository.setTrailerSoundEnabled(heroTrailerMuted) },
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .statusBarsPadding()
