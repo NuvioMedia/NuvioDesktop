@@ -386,8 +386,16 @@ internal fun PlayerScreenRuntime.selectPlaybackSpeed(speed: Float) {
 
 private fun PlayerScreenRuntime.applyPlaybackSpeed(speed: Float) {
     partyRateNudge = null
+    selectedPlaybackSpeed = speed
     playerController?.setPlaybackSpeed(speed)
     publishPartyPlayback(rate = speed)
+}
+
+internal fun PlayerScreenRuntime.restoreSelectedPlaybackSpeed() {
+    val controller = playerController ?: return
+    if (isPartySynced) return
+    if (abs(selectedPlaybackSpeed - 1f) < 0.01f) return
+    controller.setPlaybackSpeed(selectedPlaybackSpeed)
 }
 
 internal fun PlayerScreenRuntime.activateHoldToSpeed() {
