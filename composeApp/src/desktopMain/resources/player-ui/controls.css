@@ -117,11 +117,13 @@
 }
 
 html,
-body {
+body,
+.player {
   width: 100%;
   height: 100%;
   margin: 0;
-  overflow: hidden;
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
   background: transparent;
   color: var(--theme-control-foreground);
   font-family: "Nuvio JetBrains Sans", "JetBrains Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
