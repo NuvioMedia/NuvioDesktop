@@ -378,6 +378,7 @@ fun DesktopDetailHero(
                 enabled = heroTrailerReady,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
+                    .offset { IntOffset(0, -stretchPx().coerceAtLeast(0f).roundToInt()) }
                     .statusBarsPadding()
                     .padding(
                         top = space.s32,
