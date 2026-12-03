@@ -464,7 +464,7 @@ internal fun settingsSearchEntries(
             title = stringResource(Res.string.settings_advanced_controller_sounds),
             description = stringResource(Res.string.settings_advanced_controller_sounds_description),
             pageLabel = advancedPage,
-            section = stringResource(Res.string.settings_advanced_section_navigation_audio),
+            section = stringResource(Res.string.settings_advanced_section_controller),
             category = advancedCategory,
         )
     }

@@ -575,7 +575,7 @@
     <string name="settings_advanced_section_windows_graphics">WINDOWS GRAPHICS</string>
     <string name="settings_advanced_section_diagnostics">DIAGNOSTICS</string>
     <string name="settings_advanced_section_discord">DISCORD</string>
-    <string name="settings_advanced_section_navigation_audio">NAVIGATION AUDIO</string>
+    <string name="settings_advanced_section_controller">CONTROLLER</string>
     <string name="settings_advanced_section_cache">CACHE</string>
     <string name="settings_advanced_remember_last_profile">Remember Last Profile</string>
     <string name="settings_advanced_remember_last_profile_description">Remember last selected profile at startup</string>

@@ -41,7 +41,7 @@ import nuvio.composeapp.generated.resources.settings_advanced_remember_last_prof
 import nuvio.composeapp.generated.resources.settings_advanced_section_cache
 import nuvio.composeapp.generated.resources.settings_advanced_section_diagnostics
 import nuvio.composeapp.generated.resources.settings_advanced_section_discord
-import nuvio.composeapp.generated.resources.settings_advanced_section_navigation_audio
+import nuvio.composeapp.generated.resources.settings_advanced_section_controller
 import nuvio.composeapp.generated.resources.settings_advanced_section_startup
 import nuvio.composeapp.generated.resources.settings_advanced_section_windows_graphics
 import nuvio.composeapp.generated.resources.settings_advanced_controller_sounds
@@ -195,7 +195,7 @@ internal fun LazyListScope.advancedSettingsContent(
             val soundsEnabled by soundsEnabledFlow.collectAsStateWithLifecycle()
 
             SettingsSection(
-                title = stringResource(Res.string.settings_advanced_section_navigation_audio),
+                title = stringResource(Res.string.settings_advanced_section_controller),
                 isTablet = isTablet,
             ) {
                 SettingsGroup(isTablet = isTablet) {
