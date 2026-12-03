@@ -532,18 +532,12 @@ internal class NativePlayerController(
         }
     }
 
-    /** Paused as the user sees it, including while a source is still opening or buffering. */
     fun isPausedForMediaControls(): Boolean {
         val current = handle.takeIf { it != 0L } ?: return true
         return runCatching { NativePlayerBridge.isPaused(current) || NativePlayerBridge.isEnded(current) }
             .getOrDefault(true)
     }
 
-    /**
-     * Applies an OS media command (MPRIS on Linux) through the same path as the keyboard
-     * play/pause shortcut, so the player screen, watch party and resume state stay in step.
-     * [play] null toggles; otherwise the toggle only happens when the state differs.
-     */
     fun dispatchMediaPlayback(play: Boolean?) {
         SwingUtilities.invokeLater {
             if (handle == 0L || releaseRequested) return@invokeLater

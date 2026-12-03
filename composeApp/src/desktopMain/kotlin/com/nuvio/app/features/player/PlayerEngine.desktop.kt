@@ -288,8 +288,6 @@ private fun NativePlayerSurface(
         }
     }
 
-    // Linux has no system now-playing API like macOS; media keys, headset buttons and AirPods
-    // ear detection reach players through MPRIS on the session bus.
     val mprisPlayer = remember(controller) {
         if (DesktopHostOs.current == DesktopHostOs.LINUX) {
             LinuxMprisPlayer(onCommand = { command ->
