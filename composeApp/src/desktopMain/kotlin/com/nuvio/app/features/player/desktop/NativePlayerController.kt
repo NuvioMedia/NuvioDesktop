@@ -35,6 +35,11 @@ import com.nuvio.app.features.player.SubtitleTrack
 import com.nuvio.app.features.player.inferForcedSubtitleTrack
 import com.nuvio.app.features.player.subtitleFormatBadgeForCodec
 import com.nuvio.app.features.player.toStorageHexString
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
@@ -42,6 +47,7 @@ import java.awt.Component
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicLong
 import javax.swing.SwingUtilities
 import kotlin.concurrent.Volatile
 import kotlin.math.roundToInt
@@ -127,6 +133,9 @@ internal class NativePlayerController(
     private var pendingSubtitleDelayMs: Int? = null
     private var pendingSubtitleStyle: SubtitleStyleState? = null
     private var pendingUseLibass: Boolean = false
+    private val subtitleCorrectionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** Bumped whenever the subtitle selection changes, so a late RTL correction is dropped. */
+    private val externalSubtitleGeneration = AtomicLong()
     private var lastSentControlsStructureKey: NativeControlsStructureKey? = null
     private var onAction: (PlayerControlsAction) -> Boolean = { false }
     private var onEvent: (String, Double) -> Boolean = { _, _ -> false }
@@ -972,6 +981,8 @@ internal class NativePlayerController(
             }
         }
         if (!accepted) return
+        externalSubtitleGeneration.incrementAndGet()
+        subtitleCorrectionScope.cancel()
         host.onPeerReady = null
         disposePlayerHandle()
     }
@@ -1209,6 +1220,7 @@ internal class NativePlayerController(
     }
 
     override fun selectSubtitleTrack(index: Int) {
+        externalSubtitleGeneration.incrementAndGet()
         val current = handle.takeIf { it != 0L } ?: return
         if (index < 0) {
             log.d { "selectSubtitleTrack off handle=$current" }
@@ -1227,18 +1239,38 @@ internal class NativePlayerController(
 
     override fun setSubtitleUri(url: String) {
         log.d { "setSubtitleUri ${url.toPlaybackLogKey()} handle=$handle" }
+        val generation = externalSubtitleGeneration.incrementAndGet()
         handle.takeIf { it != 0L }?.let { current ->
             NativePlayerBridge.clearExternalSubtitles(current)
             NativePlayerBridge.addSubtitleUrl(current, url)
+            replaceWithCorrectedRtlSubtitle(current, url, generation)
+        }
+    }
+
+    /**
+     * Swaps the external subtitle for a copy with corrected punctuation when it is a right-to-left
+     * (Hebrew, Arabic, ...) file written for left-to-right players. The original stays loaded until
+     * the copy is ready.
+     */
+    private fun replaceWithCorrectedRtlSubtitle(current: Long, url: String, generation: Long) {
+        subtitleCorrectionScope.launch {
+            val correctedPath = RtlSubtitleCorrection.correctedCopyPath(url) ?: return@launch
+            SwingUtilities.invokeLater {
+                if (externalSubtitleGeneration.get() != generation || handle != current) return@invokeLater
+                NativePlayerBridge.clearExternalSubtitles(current)
+                NativePlayerBridge.addSubtitleUrl(current, correctedPath)
+            }
         }
     }
 
     override fun clearExternalSubtitle() {
         log.d { "clearExternalSubtitle handle=$handle" }
+        externalSubtitleGeneration.incrementAndGet()
         handle.takeIf { it != 0L }?.let(NativePlayerBridge::clearExternalSubtitles)
     }
 
     override fun clearExternalSubtitleAndSelect(trackIndex: Int) {
+        externalSubtitleGeneration.incrementAndGet()
         val current = handle.takeIf { it != 0L } ?: return
         val trackId = if (trackIndex < 0) {
             -1
