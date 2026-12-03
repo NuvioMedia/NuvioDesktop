@@ -318,7 +318,12 @@ actual object P2pStreamingEngine {
             "Could not create the Nuvio Engine cache directory"
         }
         migrateNestedPayloadDirectory(cacheDirectory)
-        val activeRuntime = runtime
+        val activeRuntime = try {
+            runtime
+        } catch (error: LinkageError) {
+            log.e(error) { "Nuvio Engine native library unavailable" }
+            throw P2pStreamingException("The torrent engine library could not be loaded")
+        }
         return activeRuntime.create(
             buildNuvioEngineConfig(
                 stateDirectory = stateDirectory,
