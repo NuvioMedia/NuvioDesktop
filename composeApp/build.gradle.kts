@@ -1396,6 +1396,10 @@ compose.desktop {
             // Skiko's FrameWatcher calls System.gc() every 30 s while frames are
             // being rendered; as a full collection that is a 40-50 ms pause.
             "-XX:+ExplicitGCInvokesConcurrent",
+            // Compose animates every mouse-wheel notch; fast notches queue into one long
+            // delayed glide that reads as "laggy, then too fast". Scroll per notch instead,
+            // like native Windows apps. Touchpads send precise deltas and are unaffected.
+            "-Dcompose.scrolling.smooth.enabled=false",
             smokePlayerUrl?.takeIf { it.isNotBlank() }?.let { "-Dnuvio.desktop.smokePlayerUrl=$it" },
         )
 
