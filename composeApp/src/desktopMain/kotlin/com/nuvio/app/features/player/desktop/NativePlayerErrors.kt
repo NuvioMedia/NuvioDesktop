@@ -37,3 +37,13 @@ internal fun mpvEndFileErrorMessage(errorCode: Int, logLine: String?): String {
         }
     }.getOrElse { "Playback failed (mpv error $errorCode)." }
 }
+
+private const val MPV_LOG_LEVEL_WARN = 30
+private val MPV_LOG_URL_REGEX = Regex("https?://\\S+")
+
+internal fun mpvDiagnosticLogLine(prefix: String, level: Int, text: String): String? {
+    if (level > MPV_LOG_LEVEL_WARN) return null
+    val message = text.replace(MPV_LOG_URL_REGEX, "<url>").replace('\n', ' ').replace('\r', ' ').trim().take(300)
+    if (message.isEmpty()) return null
+    return "mpv_log level=$level prefix=${prefix.trim()} message=$message"
+}

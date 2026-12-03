@@ -136,7 +136,9 @@ internal class NativePlayerController(
             override fun onPlayerEvent(type: String, value: Double) {
                 val logLine = errorLog.logLine()
                 val errorMessage = if (type == "mpvEndFileError") {
-                    mpvEndFileErrorMessage(value.toInt(), logLine)
+                    mpvEndFileErrorMessage(value.toInt(), logLine).also { message ->
+                        log.w { "mpv_error code=${value.toInt()} source=${source.sourceUrl.toPlaybackLogKey()} message=${message.replace('\n', ' ')}" }
+                    }
                 } else {
                     null
                 }
@@ -154,6 +156,7 @@ internal class NativePlayerController(
             }
 
             override fun onPlayerLog(prefix: String, level: Int, text: String) {
+                mpvDiagnosticLogLine(prefix, level, text)?.let { line -> log.w { line } }
                 errorLog.onLog(prefix, level, text)
             }
         }

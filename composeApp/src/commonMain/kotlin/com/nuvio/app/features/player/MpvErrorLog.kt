@@ -12,6 +12,7 @@ private const val MPV_LOG_LEVEL_INFO = 40
 
 private val MPV_HTTP_ERROR_REGEX = Regex("HTTP error (\\d{3})(?:\\s+(.+))?", RegexOption.IGNORE_CASE)
 private val MPV_URL_REGEX = Regex("https?://\\S+")
+private val MPV_DEPRECATION_REGEX = Regex("was replaced with|is deprecated", RegexOption.IGNORE_CASE)
 private val MPV_FFMPEG_ADDR_REGEX = Regex("\\s*@\\s*0x[0-9a-fA-F]+")
 private val MPV_DIAGNOSTIC_LOG_REGEX = Regex(
     "codec|decoder|hwdec|mediacodec|hwaccel|profile|pix_fmt|pixel format|unsupported|not supported",
@@ -45,6 +46,7 @@ internal class MpvErrorLog {
     fun onLog(prefix: String, level: Int, text: String) {
         val isHttp = MPV_HTTP_ERROR_REGEX.containsMatchIn(text)
         if (level > MPV_LOG_LEVEL_INFO) return
+        if (MPV_DEPRECATION_REGEX.containsMatchIn(text)) return
         val isInfo = level > MPV_LOG_LEVEL_WARN
         if (isInfo && !mpvInfoLineIsUseful(text)) return
         if (!isInfo && level > MPV_LOG_LEVEL_ERROR && !isHttp && !mpvWarnLineIsUseful(prefix, text)) return
@@ -102,7 +104,13 @@ internal fun rememberMpvErrorLog(current: String?, line: String): String {
         ?.filter { it.isNotEmpty() }
         ?.toMutableList()
         ?: mutableListOf()
-    if (MPV_HTTP_ERROR_REGEX.containsMatchIn(line)) {
+    val isHookLine = line.contains("ytdl_hook", ignoreCase = true)
+    val hasPlayerHttp = lines.any {
+        MPV_HTTP_ERROR_REGEX.containsMatchIn(it) && !it.contains("ytdl_hook", ignoreCase = true)
+    }
+    if (isHookLine && hasPlayerHttp) {
+        return current.orEmpty()
+    } else if (MPV_HTTP_ERROR_REGEX.containsMatchIn(line)) {
         lines.removeAll { MPV_HTTP_ERROR_REGEX.containsMatchIn(it) }
         lines.add(0, line)
     } else if (lines.none { it.equals(line, ignoreCase = true) }) {
