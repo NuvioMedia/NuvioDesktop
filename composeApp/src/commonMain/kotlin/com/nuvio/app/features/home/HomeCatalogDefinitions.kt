@@ -37,7 +37,10 @@ fun buildAddonCatalogRefreshSignature(addons: List<ManagedAddon>): List<String> 
         signature.addAddon(addon)
         addon.manifest?.let { manifest ->
             signature.addManifest(manifest)
-            manifest.catalogs.forEach(signature::addCatalog)
+            manifest.catalogs.forEach { catalog ->
+                signature.addCatalog(catalog)
+                signature.add(catalog.showInHome)
+            }
         }
         signature.value()
     }.sorted()
@@ -48,7 +51,7 @@ fun buildHomeCatalogDefinitions(addons: List<ManagedAddon>): List<HomeCatalogDef
         addon to manifest
     }.flatMap { (addon, manifest) ->
         manifest.catalogs
-            .filter { catalog -> catalog.extra.none { it.isRequired } }
+            .filter { catalog -> catalog.showInHome && catalog.extra.none { it.isRequired } }
             .map { catalog ->
                 HomeCatalogDefinition(
                     key = "${manifest.id}:${catalog.type}:${catalog.id}",

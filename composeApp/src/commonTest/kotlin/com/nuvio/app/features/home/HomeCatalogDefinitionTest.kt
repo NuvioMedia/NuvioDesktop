@@ -102,4 +102,63 @@ class HomeCatalogDefinitionTest {
             transportUrl = "https://example.test/manifest.json",
         ),
     )
+    @Test
+    fun `showInHome only controls home rows while preserving catalog descriptors`() {
+        val addon = ManagedAddon(
+            manifestUrl = "https://example.test/manifest.json",
+            manifest = AddonManifest(
+                id = "addon",
+                name = "Addon",
+                description = "",
+                version = "1.0.0",
+                resources = listOf(AddonResource(name = "catalog", types = listOf("movie", "series"))),
+                types = listOf("movie", "series"),
+                catalogs = listOf(
+                    AddonCatalog(type = "movie", id = "hidden-movies", name = "Hidden Movies", showInHome = false),
+                    AddonCatalog(type = "movie", id = "visible-movies", name = "Visible Movies"),
+                    AddonCatalog(type = "series", id = "visible-series", name = "Series"),
+                ),
+                transportUrl = "https://example.test/manifest.json",
+            ),
+        )
+
+        assertEquals(listOf("hidden-movies", "visible-movies", "visible-series"), addon.manifest!!.catalogs.map { it.id })
+        assertEquals(listOf("visible-movies", "visible-series"), buildHomeCatalogDefinitions(listOf(addon)).map { it.catalogId })
+    }
+
+
+    @Test
+    fun `addon refresh signature tracks showInHome changes without changing visible catalog cache keys`() {
+        val addon = catalogAddon().let { original ->
+            val manifest = requireNotNull(original.manifest)
+            original.copy(
+                manifest = manifest.copy(
+                    catalogs = manifest.catalogs + AddonCatalog(
+                        type = "series",
+                        id = "series",
+                        name = "Series",
+                    ),
+                ),
+            )
+        }
+        val hidden = addon.copy(
+            manifest = addon.manifest?.let { manifest ->
+                manifest.copy(
+                    catalogs = manifest.catalogs.map { catalog ->
+                        if (catalog.id == "popular") catalog.copy(showInHome = false) else catalog
+                    },
+                )
+            },
+        )
+
+        assertNotEquals(
+            buildAddonCatalogRefreshSignature(listOf(addon)),
+            buildAddonCatalogRefreshSignature(listOf(hidden)),
+        )
+        assertEquals(
+            buildHomeCatalogDefinitions(listOf(addon)).single { it.catalogId == "series" }.cacheKey,
+            buildHomeCatalogDefinitions(listOf(hidden)).single { it.catalogId == "series" }.cacheKey,
+        )
+    }
+
 }
