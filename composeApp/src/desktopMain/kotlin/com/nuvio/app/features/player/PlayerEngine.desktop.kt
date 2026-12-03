@@ -40,8 +40,10 @@ import com.nuvio.app.features.player.desktop.desktopFullscreenChanges
 import com.nuvio.app.features.audiosync.createDesktopAudioSyncFallback
 import com.nuvio.app.features.autosync.AutoSyncMpvCoordinator
 import com.nuvio.app.features.autosync.DesktopAutoSyncMpvPlatform
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.withContext
 
 @Composable
 actual fun PlatformPlayerSurface(
@@ -326,8 +328,11 @@ private fun NativePlayerSurface(
     LaunchedEffect(controller) {
         while (true) {
             if (!controller.isReleasing) {
-                onSnapshot(controller.snapshot())
-                mprisPlayer?.setPlaying(!controller.isPausedForMediaControls())
+                val (snapshot, paused) = withContext(Dispatchers.IO) {
+                    controller.snapshot() to controller.isPausedForMediaControls()
+                }
+                onSnapshot(snapshot)
+                mprisPlayer?.setPlaying(!paused)
             }
             delay(250L)
         }

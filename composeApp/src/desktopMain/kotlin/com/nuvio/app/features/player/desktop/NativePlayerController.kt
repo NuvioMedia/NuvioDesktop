@@ -93,6 +93,7 @@ internal class NativePlayerController(
     )
 
     private val lifecycleLock = Any()
+    private val stateReadLock = Any()
     private var currentNowPlayingTitle: String = ""
     private var currentNowPlayingSubtitle: String = ""
     private var currentArtworkUrl: String = ""
@@ -604,10 +605,8 @@ internal class NativePlayerController(
         }
     }
 
-    fun isPausedForMediaControls(): Boolean {
-        val current = handle.takeIf { it != 0L } ?: return true
-        return runCatching { NativePlayerBridge.isPaused(current) || NativePlayerBridge.isEnded(current) }
-            .getOrDefault(true)
+    fun isPausedForMediaControls(): Boolean = readState(true) { current ->
+        NativePlayerBridge.isPaused(current) || NativePlayerBridge.isEnded(current)
     }
 
     fun dispatchMediaPlayback(play: Boolean?) {
@@ -811,32 +810,35 @@ internal class NativePlayerController(
         NativePlayerBridge.setSpeed(current, next)
     }
 
-    fun snapshot(): PlayerPlaybackSnapshot {
-        val current = handle
-        if (current == 0L) return PlayerPlaybackSnapshot(isLoading = true)
-        return runCatching {
-            val isLoading = NativePlayerBridge.isLoading(current)
-            val isEnded = NativePlayerBridge.isEnded(current)
-            val videoSize = desktopMpvVideoSize { name -> NativePlayerBridge.stringProperty(current, name) }
-            fallbackUserAgentHostToRemember?.let { url ->
-                if (!isLoading && videoSize.width > 0) {
-                    fallbackUserAgentHostToRemember = null
-                    DesktopPlaybackUserAgent.rememberFallbackUserAgentHost(url)
-                }
+    fun snapshot(): PlayerPlaybackSnapshot = readState(PlayerPlaybackSnapshot(isLoading = true)) { current ->
+        val isLoading = NativePlayerBridge.isLoading(current)
+        val isEnded = NativePlayerBridge.isEnded(current)
+        val videoSize = desktopMpvVideoSize { name -> NativePlayerBridge.stringProperty(current, name) }
+        fallbackUserAgentHostToRemember?.let { url ->
+            if (!isLoading && videoSize.width > 0) {
+                fallbackUserAgentHostToRemember = null
+                DesktopPlaybackUserAgent.rememberFallbackUserAgentHost(url)
             }
-            PlayerPlaybackSnapshot(
-                isLoading = isLoading,
-                isPlaying = !NativePlayerBridge.isPaused(current) && !isLoading && !isEnded,
-                isEnded = isEnded,
-                durationMs = NativePlayerBridge.durationMs(current),
-                positionMs = NativePlayerBridge.positionMs(current),
-                bufferedPositionMs = NativePlayerBridge.bufferedPositionMs(current),
-                playbackSpeed = NativePlayerBridge.speed(current),
-                videoWidth = videoSize.width,
-                videoHeight = videoSize.height,
-            )
-        }.getOrDefault(PlayerPlaybackSnapshot(isLoading = true))
+        }
+        PlayerPlaybackSnapshot(
+            isLoading = isLoading,
+            isPlaying = !NativePlayerBridge.isPaused(current) && !isLoading && !isEnded,
+            isEnded = isEnded,
+            durationMs = NativePlayerBridge.durationMs(current),
+            positionMs = NativePlayerBridge.positionMs(current),
+            bufferedPositionMs = NativePlayerBridge.bufferedPositionMs(current),
+            playbackSpeed = NativePlayerBridge.speed(current),
+            videoWidth = videoSize.width,
+            videoHeight = videoSize.height,
+        )
     }
+
+    private inline fun <T> readState(fallback: T, read: (Long) -> T): T = synchronized(stateReadLock) {
+        val current = handle
+        if (current == 0L) fallback else runCatching { read(current) }.getOrDefault(fallback)
+    }
+
+    private fun awaitStateReads() = synchronized(stateReadLock) {}
 
     fun releaseBeforeNavigation(onReleased: () -> Unit) {
         releaseBeforeNavigation(onReleased, onReleaseFailed = {})
@@ -880,6 +882,7 @@ internal class NativePlayerController(
                     val current = if (failureMessage == null) detachPlayerHandle() else 0L
                     if (current != 0L) {
                         log.d { "pre-navigation dispose started handle=$current" }
+                        awaitStateReads()
                         runCatching { nativeDispose(current) }
                             .onSuccess { log.d { "pre-navigation dispose completed handle=$current" } }
                             .onFailure { error ->
@@ -1049,6 +1052,7 @@ internal class NativePlayerController(
         disposeInFlight = Thread(
             {
                 awaitThreadCompletion(prior, "prior native teardown")
+                awaitStateReads()
                 runCatching { nativeDispose(current) }
                     .onFailure { error -> recordTerminalDisposeFailure(error, "native", current) }
             },
