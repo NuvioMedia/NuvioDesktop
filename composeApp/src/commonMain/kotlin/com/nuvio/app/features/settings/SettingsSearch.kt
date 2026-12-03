@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.controller.audio.ControllerSoundSettings
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.p2p.P2pSettingsRepository
@@ -453,6 +454,17 @@ internal fun settingsSearchEntries(
             description = stringResource(Res.string.settings_advanced_sentry_reports_subtitle),
             pageLabel = advancedPage,
             section = stringResource(Res.string.settings_advanced_section_diagnostics),
+            category = advancedCategory,
+        )
+    }
+    if (ControllerSoundSettings.isSupported) {
+        addRow(
+            page = SettingsPage.Advanced,
+            key = "controller-sounds",
+            title = stringResource(Res.string.settings_advanced_controller_sounds),
+            description = stringResource(Res.string.settings_advanced_controller_sounds_description),
+            pageLabel = advancedPage,
+            section = stringResource(Res.string.settings_advanced_section_controller),
             category = advancedCategory,
         )
     }

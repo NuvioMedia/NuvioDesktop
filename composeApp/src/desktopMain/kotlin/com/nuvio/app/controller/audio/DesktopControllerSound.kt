@@ -43,6 +43,7 @@ internal object DesktopControllerSound : ControllerSoundPlayer.Backend {
     private const val NAVIGATE_DEBOUNCE_MS = 60L
 
     fun install() {
+        ControllerSoundSettings.ensureLoaded()
         ControllerSoundPlayer.backend = this
         scope.launch { initClips() }
     }
