@@ -139,6 +139,7 @@ struct Player {
     // state JSON so the gate stays open while either is on screen.
     bool skipPromptShown = false;
     bool nextEpisodeShown = false;
+    bool openingShown = false;
     // X input focus owner before the overlay grabbed it (teardown restores it;
     // 0 = nothing saved). The overlay holds real X focus while the player is
     // attached — WKWebView/WebView2 parity — so the page's own keydown
@@ -784,7 +785,7 @@ void compositeOverlay(Player *player) {
     // hidden (always visible on macOS/Windows, whose webviews are real layers).
     bool active = loading || paused || player->overlayActive || player->fadeTicks > 0 ||
                   player->toastTicks > 0 || player->skipPromptShown ||
-                  player->nextEpisodeShown;
+                  player->nextEpisodeShown || player->openingShown;
     // Track the host (video) size BEFORE the activity gate: on resize/fullscreen
     // the host canvas changes size but the overlay does not, so the controls +
     // their click hit-area drift out of alignment. This must also run while the
@@ -1489,6 +1490,11 @@ gboolean applyControlsOnGtk(gpointer data) {
         u->player->skipPromptShown = jsonFlag(u->json, "skipPromptVisible", false) &&
                                      !jsonFlag(u->json, "skipPromptDismissed", false);
         u->player->nextEpisodeShown = jsonFlag(u->json, "nextEpisodeVisible", false);
+        bool openingShown = jsonFlag(u->json, "showOpeningOverlay", false) &&
+                            jsonFlag(u->json, "isLoading", false);
+        if (u->player->openingShown && !openingShown)
+            u->player->fadeTicks = std::max(u->player->fadeTicks, 18);
+        u->player->openingShown = openingShown;
         u->player->pendingControlsJson = std::move(u->json);
         flushControlsJson(u->player);
     }
