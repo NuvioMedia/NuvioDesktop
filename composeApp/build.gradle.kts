@@ -1287,6 +1287,8 @@ kotlin {
                 implementation(libs.ksoup)
                 implementation(libs.sentry.jvm)
                 implementation(libs.jna)
+                implementation(libs.dbus.java.core)
+                implementation(libs.dbus.java.transport.native.unixsocket)
                 implementation(files("libs/nuvio-engine-jvm-0.1.7.jar"))
                 implementation(
                     files(downloadDesktopAudioSyncRuntime.map { task -> task.flatMap { it.outputFile } })
@@ -1414,6 +1416,8 @@ compose.desktop {
                 "jdk.accessibility",
                 "jdk.httpserver",
                 "jdk.management",
+                "jdk.net",
+                "jdk.security.auth",
                 "jdk.unsupported",
             )
             macOS {

@@ -31,6 +31,8 @@ finish-args:
   - --socket=pulseaudio
   - --talk-name=org.freedesktop.ScreenSaver
   - --talk-name=org.gnome.SessionManager
+  - --own-name=org.mpris.MediaPlayer2.nuvio
+  - --own-name=org.mpris.MediaPlayer2.nuvio.*
   - --device=all
   - --filesystem=xdg-download
   - --filesystem=xdg-run/pipewire-0:ro
