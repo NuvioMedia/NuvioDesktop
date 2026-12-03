@@ -3275,6 +3275,7 @@ window.addEventListener("blur", () => {
   clearPressedButton();
   syncChromeAutoHideTimer(isOpeningOverlayActive());
   clearSpeedBoostTimers();
+  clearNextEpisodeCardDrag();
   releaseFilterRowPointerCaptures();
   if (isHoldSpeedActive || isSpaceBoosting || isSpeedBoosting) {
     suppressNextRootClick = true;
@@ -3631,16 +3632,75 @@ skipPrompt.addEventListener("click", event => {
   send("skipInterval", 0);
 });
 
-nextEpisodeCard.addEventListener("click", event => {
-  event.stopPropagation();
-  if (state.nextEpisodeExitLabel && event.target.closest("#nextEpisodeExit")) {
-    send("exitStillWatching", 0);
-    return;
-  }
-  if (state.nextEpisodePlayable) {
-    send("playNextEpisode", 0);
+nextEpisodeCardStartRight =
+  Number(getComputedStyle(nextEpisodeCard).getPropertyValue("--hp").replace(/[^0-9.-]/g, ''));
+nextEpisodeCardStartX = null;
+nextEpisodeCardPointerId = null;
+nextEpisodeCardDragging = false;
+
+nextEpisodeCard.addEventListener("pointerdown", event => {
+  if (event.button == 0) nextEpisodeCardStartX = event.screenX;
+});
+
+nextEpisodeCard.addEventListener("pointermove", event => {
+  if (nextEpisodeCardStartX) {
+    const dx = event.screenX - nextEpisodeCardStartX;
+    if (dx > 8) {
+      if (!nextEpisodeCardDragging) {
+        nextEpisodeCardDragging = true;
+        nextEpisodeCard.setPointerCapture(event.pointerId);
+        nextEpisodeCardPointerId = event.pointerId;
+      }
+      if (nextEpisodeCard.hasPointerCapture(event.pointerId)) {
+        nextEpisodeCard.style.right = `${Number(nextEpisodeCardStartRight - dx)}px`;
+      }
+    }
   }
 });
+
+const checkNextEpisodeCardClickType = (event) => {
+  let dismissed = false;
+  if (nextEpisodeCardDragging) {
+    const nextEpisodeCardRight =
+      Number(getComputedStyle(nextEpisodeCard).right.replace(/[^0-9.]/g, ''));
+    if (nextEpisodeCardRight > nextEpisodeCardStartRight) {
+      dismissed = true;
+      send("dismissNextEpisode", 0);
+    }
+  } else if (event && event.button == 0 && state.nextEpisodeExitLabel && event.target.closest("#nextEpisodeExit")) {
+    send("exitStillWatching", 0);
+  } else if (event && event.button == 0 && state.nextEpisodePlayable) {
+    send("playNextEpisode", 0);
+  }
+  clearNextEpisodeCardDrag(event, dismissed);
+};
+
+const clearNextEpisodeCardDrag = (event = null, dismissed = false) => {
+  if (event || nextEpisodeCardDragging) {
+    if (nextEpisodeCard.hasPointerCapture(nextEpisodeCardPointerId)) {
+      nextEpisodeCard.releasePointerCapture(nextEpisodeCardPointerId);
+    }
+    nextEpisodeCardStartRight =
+      Number(getComputedStyle(nextEpisodeCard).getPropertyValue("--hp").replace(/[^0-9.-]/g, ''));
+    if (dismissed) {
+      nextEpisodeCard.classList.toggle("dismissed", true);
+      window.setTimeout(resetDismissedNextEpisodeCard, 320);
+    } else {
+      nextEpisodeCard.style.right = `${nextEpisodeCardStartRight}px`;
+    }
+    nextEpisodeCardStartX = null;
+    nextEpisodeCardPointerId = null;
+    nextEpisodeCardDragging = false;
+  }
+};
+
+const resetDismissedNextEpisodeCard = () => {
+  nextEpisodeCard.classList.toggle("dismissed", false);
+  nextEpisodeCard.style.right = `${nextEpisodeCardStartRight}px`;
+};
+
+nextEpisodeCard.addEventListener("pointerup", checkNextEpisodeCardClickType);
+nextEpisodeCard.addEventListener("pointercancel", checkNextEpisodeCardClickType);
 
 seek.addEventListener("input", () => {
   noteChromeActivity();

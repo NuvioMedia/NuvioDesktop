@@ -1178,6 +1178,15 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: 
             }
         }
         "exitStillWatching" -> exitFromStillWatching()
+        "dismissNextEpisode" -> {
+            if (stillWatchingCountdown != null) {
+                exitFromStillWatching()
+            } else {
+                cancelNextEpisodeAutoPlay()
+                nextEpisodeCardDismissed = true
+                showNextEpisodeCard = false
+            }
+        }
         "enableP2pForPlayerControls" -> enableP2pForPlayerControls()
         "cancelP2pForPlayerControls" -> {
             playerControlsPendingP2pSwitch = null

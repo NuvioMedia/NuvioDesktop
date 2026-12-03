@@ -699,6 +699,14 @@ button:disabled {
   transform: translateX(0) scale(1);
 }
 
+.next-episode-card.dismissed {
+  opacity: 0;
+  transform: translateX(100%);
+  transition:
+    opacity 240ms ease,
+    transform 320ms var(--ease-out);
+}
+
 .next-episode-card:not(.playable) {
   cursor: default;
 }
