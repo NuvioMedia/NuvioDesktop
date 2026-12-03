@@ -94,9 +94,15 @@ class LinuxScreenSaverConnectionTest {
                             append(byte.toChar())
                         }
                     }.trimEnd('\r')
-                    check(readLine().startsWith("\u0000AUTH EXTERNAL"))
+                    var auth = readLine().removePrefix("\u0000")
+                    check(auth.startsWith("AUTH"))
                     if (authenticate) {
                         val output = Channels.newOutputStream(connection)
+                        if (!auth.startsWith("AUTH EXTERNAL")) {
+                            output.write("REJECTED EXTERNAL\r\n".toByteArray())
+                            auth = readLine()
+                        }
+                        check(auth.startsWith("AUTH EXTERNAL"))
                         output.write("OK 0123456789abcdef0123456789abcdef\r\n".toByteArray())
                         var line = readLine()
                         if (line == "NEGOTIATE_UNIX_FD") {
