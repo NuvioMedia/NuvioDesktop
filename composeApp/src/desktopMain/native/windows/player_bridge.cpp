@@ -924,26 +924,6 @@ public:
         }
     }
 
-    // Waits a bounded time for a thread to finish, then gives up and detaches it. Shutdown must
-    // always complete: a thread that never returns must not strand the player's windows alive.
-    static void joinOrDetach(std::thread &thread) {
-        if (!thread.joinable()) return;
-        auto finished = std::make_shared<std::atomic_bool>(false);
-        std::thread waiter([&thread, finished]() {
-            thread.join();
-            finished->store(true);
-        });
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kShutdownJoinTimeoutMs);
-        while (!finished->load() && std::chrono::steady_clock::now() < deadline) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
-        if (finished->load()) {
-            waiter.join();
-        } else {
-            waiter.detach();
-        }
-    }
-
     void shutdown() {
         if (shuttingDown.exchange(true)) {
             return;
@@ -973,32 +953,12 @@ public:
                 mpvApi().wakeup(mpv);
             }
         }
-        // Bounded: if a thread will not finish we detach rather than block dispose forever.
-        joinOrDetach(eventThread);
-        {
-            std::lock_guard<std::mutex> lock(mpvMutex);
-            if (mpv) {
-                mpvApi().terminateDestroy(mpv);
-                mpv = nullptr;
-            }
+        if (!finishShutdown(kShutdownJoinTimeoutMs)) {
+            // Keep the player alive while the remaining threads finish and release their resources.
+            std::thread([self = shared_from_this()]() {
+                self->finishShutdown(INFINITE);
+            }).detach();
         }
-        if (GetCurrentThreadId() != uiThreadId) {
-            joinOrDetach(uiThread);
-        }
-
-        if (eventSink) {
-            bool didAttach = false;
-            JNIEnv *env = jniEnvDidAttach(&didAttach);
-            if (env) {
-                env->DeleteGlobalRef(eventSink);
-            }
-            if (didAttach) {
-                javaVm->DetachCurrentThread();
-            }
-            eventSink = nullptr;
-        }
-        eventMethod = nullptr;
-        javaVm = nullptr;
     }
 
     void processUiTasks() {
@@ -1394,6 +1354,43 @@ public:
     }
 
 private:
+    static bool joinThread(std::thread &thread, DWORD timeoutMs) {
+        if (!thread.joinable()) return true;
+        if (thread.get_id() == std::this_thread::get_id()) return false;
+        if (timeoutMs != INFINITE && WaitForSingleObject(thread.native_handle(), timeoutMs) != WAIT_OBJECT_0) {
+            return false;
+        }
+        thread.join();
+        return true;
+    }
+
+    bool finishShutdown(DWORD timeoutMs) {
+        if (!joinThread(eventThread, timeoutMs)) return false;
+        {
+            std::lock_guard<std::mutex> lock(mpvMutex);
+            if (mpv) {
+                mpvApi().terminateDestroy(mpv);
+                mpv = nullptr;
+            }
+        }
+        if (!joinThread(uiThread, timeoutMs)) return false;
+
+        if (eventSink) {
+            bool didAttach = false;
+            JNIEnv *env = jniEnvDidAttach(&didAttach);
+            if (env) {
+                env->DeleteGlobalRef(eventSink);
+            }
+            if (didAttach) {
+                javaVm->DetachCurrentThread();
+            }
+            eventSink = nullptr;
+        }
+        eventMethod = nullptr;
+        javaVm = nullptr;
+        return true;
+    }
+
     bool syncSubtitleTrackOverrideLocked(bool force) {
         std::string subCodec = lowerCopy(trim(stringProperty("current-tracks/sub/codec", "")));
         bool isAss = subCodec == "ass" || subCodec == "ssa";
