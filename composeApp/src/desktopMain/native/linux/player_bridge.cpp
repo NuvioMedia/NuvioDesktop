@@ -62,6 +62,7 @@ struct Player {
     std::atomic<bool> ended{false};
     jobject eventSink = nullptr;    // global ref, JS control events dispatch here
     jmethodID eventMethod = nullptr; // onPlayerEvent(String, double)
+    jmethodID logMethod = nullptr;
     // Phase 2: WebKitGTK controls overlay, all touched only on the GTK thread
     GtkWidget *gtkWindow = nullptr;
     WebKitWebView *webview = nullptr;
@@ -299,6 +300,15 @@ std::string jstringToUtf8(JNIEnv *env, jstring value) {
 
 jstring utf8ToJstring(JNIEnv *env, const std::string &value) {
     return env->NewStringUTF(value.c_str());
+}
+
+jstring utf8ToJstringChecked(JNIEnv *env, const char *value) {
+    glong length = 0;
+    gunichar2 *utf16 = g_utf8_to_utf16(value ? value : "", -1, nullptr, &length, nullptr);
+    if (!utf16) return nullptr;
+    jstring result = env->NewString(reinterpret_cast<const jchar *>(utf16), (jsize)length);
+    g_free(utf16);
+    return result;
 }
 
 double mpvGetDouble(mpv_handle *mpv, const char *name) {
@@ -1649,8 +1659,30 @@ gboolean warmupOnGtk(gpointer data) {
     return G_SOURCE_REMOVE;
 }
 
+void sendPlayerLog(JNIEnv *env, Player *player, const mpv_event_log_message *msg) {
+    if (!env || !player->eventSink || !player->logMethod || !msg->text) return;
+    jstring prefix = utf8ToJstringChecked(env, msg->prefix);
+    jstring text = utf8ToJstringChecked(env, msg->text);
+    if (prefix && text) {
+        env->CallVoidMethod(player->eventSink, player->logMethod, prefix, (jint)msg->log_level, text);
+        if (env->ExceptionCheck()) env->ExceptionClear();
+    }
+    if (prefix) env->DeleteLocalRef(prefix);
+    if (text) env->DeleteLocalRef(text);
+}
+
+void sendPlayerEvent(JNIEnv *env, Player *player, const char *type, double value) {
+    if (!env || !player->eventSink || !player->eventMethod) return;
+    jstring jtype = env->NewStringUTF(type);
+    env->CallVoidMethod(player->eventSink, player->eventMethod, jtype, (jdouble)value);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    if (jtype) env->DeleteLocalRef(jtype);
+}
+
 // Drains the mpv event queue so the core keeps running and tracks EOF.
 void runEventLoop(Player *player) {
+    JNIEnv *env = nullptr;
+    if (gVm && gVm->AttachCurrentThreadAsDaemon((void **)&env, nullptr) != JNI_OK) env = nullptr;
     while (player->running.load()) {
         mpv_event *event = mpv_wait_event(player->mpv, 0.05);
         if (!event || event->event_id == MPV_EVENT_NONE) continue;
@@ -1666,13 +1698,19 @@ void runEventLoop(Player *player) {
                 break;
             case MPV_EVENT_LOG_MESSAGE: {
                 auto *msg = static_cast<mpv_event_log_message *>(event->data);
-                if (msg) NUVIO_LOG("mpv[%s] %s: %s", msg->level, msg->prefix, msg->text);
+                if (msg) {
+                    NUVIO_LOG("mpv[%s] %s: %s", msg->level, msg->prefix, msg->text);
+                    sendPlayerLog(env, player, msg);
+                }
                 break;
             }
             case MPV_EVENT_END_FILE: {
                 auto *end = static_cast<mpv_event_end_file *>(event->data);
                 if (end && end->reason == MPV_END_FILE_REASON_EOF) {
                     player->ended.store(true);
+                }
+                if (end && end->reason == MPV_END_FILE_REASON_ERROR) {
+                    sendPlayerEvent(env, player, "mpvEndFileError", end->error);
                 }
                 break;
             }
@@ -1690,6 +1728,7 @@ void runEventLoop(Player *player) {
                 break;
         }
     }
+    if (env) gVm->DetachCurrentThread();
 }
 
 static void syncLinuxSubtitleTrackOverride(Player *p, bool force) {
@@ -1830,7 +1869,7 @@ JNIEXPORT jlong JNICALL NP(create)(
 
     auto configure = [&](mpv_handle *m, const char *gpuCtx, const char *hwdec) {
         // Surface mpv's own diagnostics (drained by the event thread).
-        mpv_request_log_messages(m, nuvioDebug() ? "v" : "no");
+        mpv_request_log_messages(m, nuvioDebug() ? "v" : "info");
         // Embed into the host AWT Canvas's X11 window.
         if (!wid.empty()) mpv_set_option_string(m, "wid", wid.c_str());
 
@@ -1955,6 +1994,11 @@ JNIEXPORT jlong JNICALL NP(create)(
         player->eventSink = env->NewGlobalRef(eventSink);
         jclass sinkClass = env->GetObjectClass(eventSink);
         player->eventMethod = env->GetMethodID(sinkClass, "onPlayerEvent", "(Ljava/lang/String;D)V");
+        player->logMethod = env->GetMethodID(sinkClass, "onPlayerLog", "(Ljava/lang/String;ILjava/lang/String;)V");
+        if (env->ExceptionCheck()) {
+            env->ExceptionClear();
+            player->logMethod = nullptr;
+        }
         env->DeleteLocalRef(sinkClass);
     }
 

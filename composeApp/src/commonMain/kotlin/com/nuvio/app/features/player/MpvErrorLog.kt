@@ -1,14 +1,18 @@
 package com.nuvio.app.features.player
 
-import `is`.xyz.mpv.MPV
+import kotlin.jvm.Synchronized
 
 // Ported from NuvioTV (PlayerRuntimeControllerMpvEvents.kt) so both apps build the same
 // libmpv error message. Keep the two in step.
 
 private const val MPV_ERROR_LOG_LINES = 6
+private const val MPV_LOG_LEVEL_ERROR = 20
+private const val MPV_LOG_LEVEL_WARN = 30
+private const val MPV_LOG_LEVEL_INFO = 40
 
 private val MPV_HTTP_ERROR_REGEX = Regex("HTTP error (\\d{3})(?:\\s+(.+))?", RegexOption.IGNORE_CASE)
 private val MPV_URL_REGEX = Regex("https?://\\S+")
+private val MPV_DEPRECATION_REGEX = Regex("was replaced with|is deprecated", RegexOption.IGNORE_CASE)
 private val MPV_FFMPEG_ADDR_REGEX = Regex("\\s*@\\s*0x[0-9a-fA-F]+")
 private val MPV_DIAGNOSTIC_LOG_REGEX = Regex(
     "codec|decoder|hwdec|mediacodec|hwaccel|profile|pix_fmt|pixel format|unsupported|not supported",
@@ -41,10 +45,11 @@ internal class MpvErrorLog {
     @Synchronized
     fun onLog(prefix: String, level: Int, text: String) {
         val isHttp = MPV_HTTP_ERROR_REGEX.containsMatchIn(text)
-        if (level > MPV.mpvLogLevel.MPV_LOG_LEVEL_INFO) return
-        val isInfo = level > MPV.mpvLogLevel.MPV_LOG_LEVEL_WARN
+        if (level > MPV_LOG_LEVEL_INFO) return
+        if (MPV_DEPRECATION_REGEX.containsMatchIn(text)) return
+        val isInfo = level > MPV_LOG_LEVEL_WARN
         if (isInfo && !mpvInfoLineIsUseful(text)) return
-        if (!isInfo && level > MPV.mpvLogLevel.MPV_LOG_LEVEL_ERROR && !isHttp && !mpvWarnLineIsUseful(prefix, text)) return
+        if (!isInfo && level > MPV_LOG_LEVEL_ERROR && !isHttp && !mpvWarnLineIsUseful(prefix, text)) return
         val body = text.replace(MPV_URL_REGEX, "").trim().take(300)
         if (body.isEmpty()) return
         val line = if (prefix.isBlank()) body else "[${prefix.trim()}] $body"
@@ -92,42 +97,6 @@ internal fun mpvErrorMessage(
     )
 }
 
-/** The file, video and audio format mpv had picked, for errors without an HTTP status. */
-internal fun mpvCodecContextLine(mpv: MPV, existing: String): String? {
-    fun prop(name: String): String? = runCatching {
-        mpv.getPropertyString(name)
-            ?.trim()
-            ?.substringBefore(" (")
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() && !it.equals("unknown", ignoreCase = true) && !it.equals("no", ignoreCase = true) }
-    }.getOrNull()
-    val width = runCatching { mpv.getPropertyInt("width") }.getOrNull()?.takeIf { it > 0 }
-    val height = runCatching { mpv.getPropertyInt("height") }.getOrNull()?.takeIf { it > 0 }
-    val resolution = if (width != null && height != null) "${width}x$height" else null
-    val rate = runCatching { mpv.getPropertyInt("audio-params/samplerate") }.getOrNull()?.takeIf { it > 0 }
-    val channels = runCatching { mpv.getPropertyInt("audio-params/channel-count") }.getOrNull()?.takeIf { it > 0 }
-    val parts = listOfNotNull(
-        fresh(existing, prop("file-format")),
-        fresh(existing, prop("current-vo") ?: prop("vo"), label = "vo"),
-        fresh(existing, prop("video-codec"), label = "video"),
-        fresh(existing, resolution),
-        fresh(existing, mpvFpsLabel(prop("container-fps"))),
-        fresh(existing, prop("video-format") ?: prop("video-params/pixelformat")),
-        fresh(existing, prop("current-tracks/video/decoder-desc"), label = "decoder"),
-        fresh(existing, prop("audio-codec"), label = "audio"),
-        fresh(existing, rate?.let { "${it}Hz" }),
-        fresh(existing, channels?.let { "${it}ch" }),
-        fresh(existing, prop("hwdec-current") ?: prop("hwdec"), label = "hwdec")
-    )
-    return parts.takeIf { it.isNotEmpty() }?.joinToString(", ")
-}
-
-private fun fresh(existing: String, token: String?, label: String = ""): String? {
-    val value = token?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    if (existing.contains(value, ignoreCase = true)) return null
-    return if (label.isEmpty()) value else "$label $value"
-}
-
 internal fun rememberMpvErrorLog(current: String?, line: String): String {
     val lines = current
         ?.lineSequence()
@@ -135,7 +104,13 @@ internal fun rememberMpvErrorLog(current: String?, line: String): String {
         ?.filter { it.isNotEmpty() }
         ?.toMutableList()
         ?: mutableListOf()
-    if (MPV_HTTP_ERROR_REGEX.containsMatchIn(line)) {
+    val isHookLine = line.contains("ytdl_hook", ignoreCase = true)
+    val hasPlayerHttp = lines.any {
+        MPV_HTTP_ERROR_REGEX.containsMatchIn(it) && !it.contains("ytdl_hook", ignoreCase = true)
+    }
+    if (isHookLine && hasPlayerHttp) {
+        return current.orEmpty()
+    } else if (MPV_HTTP_ERROR_REGEX.containsMatchIn(line)) {
         lines.removeAll { MPV_HTTP_ERROR_REGEX.containsMatchIn(it) }
         lines.add(0, line)
     } else if (lines.none { it.equals(line, ignoreCase = true) }) {
@@ -246,14 +221,6 @@ internal fun mpvLogTextIsCause(text: String): Boolean {
 
 internal fun mpvInfoLineIsUseful(text: String): Boolean {
     return MPV_INFO_CAUSE_REGEX.containsMatchIn(text.trim())
-}
-
-private fun mpvFpsLabel(raw: String?): String? {
-    val value = raw?.toDoubleOrNull() ?: return null
-    if (value < 1.0) return null
-    val rounded = (value * 1000.0).toInt() / 1000.0
-    val text = rounded.toString().trimEnd('0').trimEnd('.')
-    return "${text}fps"
 }
 
 private fun mpvDetailIsGeneric(detail: String): Boolean {
