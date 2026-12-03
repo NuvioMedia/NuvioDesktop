@@ -3,6 +3,7 @@ package com.nuvio.app.features.player.desktop
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowState
+import co.touchlab.kermit.Logger
 import java.awt.Frame
 import java.awt.GraphicsEnvironment
 import java.awt.KeyEventDispatcher
@@ -75,6 +76,7 @@ internal val desktopFullscreenChanges: StateFlow<Int>
     get() = DesktopAppFullscreen.changes
 
 internal class DesktopAppFullscreenController {
+    private val log = Logger.withTag("DesktopAppFullscreen")
     private var restoreWindowPlacement = WindowPlacement.Floating
     private var windowsFullscreenState: WindowsFullscreenState? = null
 
@@ -195,14 +197,19 @@ internal class DesktopAppFullscreenController {
             windowState.placement == WindowPlacement.Maximized
 
         val hwnd = AwtNativeViewResolver.resolveNativeViewPointer(window)
-        NativePlayerBridge.setWindowBorderlessFullscreen(
-            windowHwnd = hwnd,
-            fullscreen = true,
-            x = (screenBounds.x * scaleX).toInt(),
-            y = (screenBounds.y * scaleY).toInt(),
-            width = (screenBounds.width * scaleX).toInt(),
-            height = (screenBounds.height * scaleY).toInt(),
-        )
+        runCatching {
+            NativePlayerBridge.setWindowBorderlessFullscreen(
+                windowHwnd = hwnd,
+                fullscreen = true,
+                x = (screenBounds.x * scaleX).toInt(),
+                y = (screenBounds.y * scaleY).toInt(),
+                width = (screenBounds.width * scaleX).toInt(),
+                height = (screenBounds.height * scaleY).toInt(),
+            )
+        }.onFailure { error ->
+            log.w(error) { "borderless fullscreen unavailable" }
+            return
+        }
         windowsFullscreenState = WindowsFullscreenState(
             window = window,
             windowHwnd = hwnd,

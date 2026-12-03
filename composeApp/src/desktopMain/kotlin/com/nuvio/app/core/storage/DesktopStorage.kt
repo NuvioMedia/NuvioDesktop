@@ -19,7 +19,11 @@ internal object DesktopStorage {
     }
 
     val cacheDir: Path by lazy {
-        resolveCacheDir().also { Files.createDirectories(it) }
+        runCatching { resolveCacheDir().also { Files.createDirectories(it) } }
+            .getOrElse {
+                Paths.get(System.getProperty("java.io.tmpdir")).resolve("nuvio-cache")
+                    .also { Files.createDirectories(it) }
+            }
     }
 
     fun store(name: String): Store = synchronized(stores) {
