@@ -666,6 +666,7 @@ button:disabled {
 }
 
 .skip-progress-fill {
+  display: block;
   width: 0%;
   height: 100%;
   background: rgba(30, 30, 30, .85);
