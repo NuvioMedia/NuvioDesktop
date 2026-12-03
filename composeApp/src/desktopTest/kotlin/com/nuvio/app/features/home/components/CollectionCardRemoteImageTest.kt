@@ -149,6 +149,11 @@ class CollectionCardRemoteImageTest {
                 }
             }
             waitForColor(2)
+            // A visible but un-hovered card must not fetch its animation (home rows can hold
+            // hundreds of these cards).
+            Thread.sleep(300)
+            compose.waitForIdle()
+            assertEquals(0, requests.get())
             card.performMouseInput { enter(center) }
             waitForColor(0)
             waitForColor(1)
