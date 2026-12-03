@@ -15,7 +15,16 @@ internal data class DesktopWindowGeometry(
     val y: Float,
     val width: Float,
     val height: Float,
-)
+) {
+    // A window caught mid-transition (fullscreen toggle, monitor change) can report
+    // a sliver such as 1x38. Restoring that leaves an invisible window (#1116).
+    val hasUsableSize: Boolean
+        get() = width >= MinUsableSize && height >= MinUsableSize
+
+    companion object {
+        const val MinUsableSize = 200f
+    }
+}
 
 internal object DesktopWindowModeStorage {
     private const val WasFullscreenKey = "was_fullscreen"
@@ -46,9 +55,11 @@ internal object DesktopWindowModeStorage {
         val width = store.getFloat(WindowWidthKey) ?: return null
         val height = store.getFloat(WindowHeightKey) ?: return null
         return DesktopWindowGeometry(x = x, y = y, width = width, height = height)
+            .takeIf { it.hasUsableSize }
     }
 
     fun saveWindowedGeometry(geometry: DesktopWindowGeometry) {
+        if (!geometry.hasUsableSize) return
         store.putFloat(WindowXKey, geometry.x)
         store.putFloat(WindowYKey, geometry.y)
         store.putFloat(WindowWidthKey, geometry.width)
