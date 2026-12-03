@@ -195,6 +195,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             sourceAudioUrl = activeSourceAudioUrl,
             sourceHeaders = activeSourceHeaders,
             sourceResponseHeaders = activeSourceResponseHeaders,
+            clearKeys = activeStream?.behaviorHints?.clearKeys,
             externalSubtitles = externalSubtitles,
             streamType = activeStreamType,
             initialPositionMs = activeInitialPositionMs.takeIf { it > 0L },
@@ -397,7 +398,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         customSubtitleStyleLabel = stringResource(Res.string.subtitle_customize_ass),
         forcedLabel = stringResource(Res.string.settings_playback_option_forced),
         noneLabel = stringResource(Res.string.compose_player_none),
-        fetchSubtitlesLabel = stringResource(Res.string.compose_player_fetch_subtitles),
+        noSubtitlesLabel = stringResource(Res.string.compose_player_no_subtitles_found),
         subtitleDelayLabel = stringResource(Res.string.compose_player_subtitle_delay),
         resetLabel = stringResource(Res.string.compose_player_reset),
         autoSyncLabel = stringResource(Res.string.compose_player_auto_sync),
@@ -636,6 +637,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                 sourceAudioUrl = surfaceSource?.sourceAudioUrl,
                 sourceHeaders = surfaceSource?.sourceHeaders.orEmpty(),
                 sourceResponseHeaders = surfaceSource?.sourceResponseHeaders.orEmpty(),
+                clearKeys = surfaceSource?.clearKeys,
                 externalSubtitles = surfaceSource?.externalSubtitles.orEmpty(),
                 streamType = surfaceSource?.streamType,
                 modifier = videoModifier,
@@ -861,7 +863,8 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             chapters = chapters,
             onChaptersClick = if (chapters.isNotEmpty()) { { openChaptersPanel() } } else null,
             onOpenInExternalPlayer = args.onOpenInExternalPlayer
-                ?.takeUnless { ServerStreams.isServerSourceId(activeProviderAddonId) }
+                // External players cannot be handed ClearKey keys.
+                ?.takeUnless { ServerStreams.isServerSourceId(activeProviderAddonId) || activeStream?.behaviorHints?.clearKeys != null }
                 ?.let { openExternal ->
                 {
                     val loadedSubtitles = addonSubtitles
@@ -962,7 +965,7 @@ internal fun releaseRetainedPlayerBeforeNavigation(
     }
 }
 
-private fun PlayerScreenRuntime.requestBack() {
+internal fun PlayerScreenRuntime.requestBack() {
     flushWatchProgress()
     val exitingController = playerLifecycleController
     args.onBack { afterRelease, releaseFailed ->
@@ -1209,7 +1212,6 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: 
             persistAudioPreference(audioTracks.firstOrNull { it.index == index })
             playerController?.selectAudioTrack(index)
         }
-        "fetchAddonSubtitles" -> fetchAddonSubtitlesForActiveItem()
         "selectAddonSubtitle" -> {
             val addon = visibleAddonSubtitles.getOrNull(value.toInt()) ?: return true
             playerControlsLog.d {
@@ -1803,12 +1805,12 @@ private fun PlayerScreenRuntime.buildPlayerControlSubtitleSelection(): PlayerCon
             selectedAddonSubtitle = selectedAddon,
         ).orEmpty()
     }
+    val preferredLanguages = preferredSubtitleTargetsForSettings(playerSettingsUiState)
     val languageItems = buildSubtitleLanguageItems(
         subtitleTracks = subtitleTracks,
         addonSubtitles = visibleAddonSubtitles,
-        preferredLanguage = playerSettingsUiState.preferredSubtitleLanguage,
-        secondaryPreferredLanguage = playerSettingsUiState.secondaryPreferredSubtitleLanguage,
-        showOnlyPreferredLanguages = subtitleStyle.showOnlyPreferredLanguages,
+        preferredLanguages = preferredLanguages,
+        showOnlyPreferredLanguages = subtitleStyle.showOnlyPreferredLanguages && preferredLanguages.isNotEmpty(),
         selectedLanguageKey = selectedLanguageKey,
     )
     val noneLabel = stringResource(Res.string.compose_player_none)
@@ -2054,6 +2056,9 @@ private fun BoxScope.RenderPlaybackOverlays(
                 nextEpisodeCardDismissed = true
                 showNextEpisodeCard = false
             },
+            stillWatchingCountdown = stillWatchingCountdown,
+            onContinueStillWatching = { if (!partyBlocksControl()) onStillWatchingContinue() },
+            onExitStillWatching = { exitFromStillWatching() },
             errorMessage = errorMessage,
             onDismissError = { requestBack() },
         )
@@ -2158,7 +2163,6 @@ private fun PlayerScreenRuntime.RenderPlayerModals(displayedPositionMs: Long) {
             attachSelectedAddonSubtitleWithAutoSync(addon.url) // AutoSync hook
             if (hasBurnedInServerSubtitle) clearServerSubtitleTrack()
         },
-        onFetchAddonSubtitles = { fetchAddonSubtitlesForActiveItem() },
         onSubtitleStyleChanged = { style ->
             if (isAssSubtitleStyleActive) {
                 PlayerSettingsRepository.setAssSubtitleStyle(style)

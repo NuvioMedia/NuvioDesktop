@@ -32,6 +32,7 @@ internal data class PlayerSurfaceSource(
     val sourceAudioUrl: String?,
     val sourceHeaders: Map<String, String>,
     val sourceResponseHeaders: Map<String, String>,
+    val clearKeys: String?,
     val externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     val streamType: String?,
     val initialPositionMs: Long?,
@@ -278,6 +279,10 @@ internal class PlayerScreenRuntime(
     var nextEpisodeAutoPlayAutomatic by mutableStateOf(false)
     var nextEpisodePreloadJob by mutableStateOf<Job?>(null)
     var nextEpisodePreloadTriggered by mutableStateOf(false)
+    var consecutiveAutoPlayCount by mutableStateOf(0)
+    var stillWatchingCountdown by mutableStateOf<Int?>(null)
+    var stillWatchingJob by mutableStateOf<Job?>(null)
+    var stillWatchingPlaybackPaused by mutableStateOf(false)
     var pendingP2pSwitch by mutableStateOf<PendingPlayerP2pSwitch?>(null)
     var credentialRefreshJob by mutableStateOf<Job?>(null)
     var credentialRefreshAttemptedSourceUrl by mutableStateOf<String?>(null)

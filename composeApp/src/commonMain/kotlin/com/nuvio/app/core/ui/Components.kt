@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -83,6 +82,7 @@ fun NuvioScreen(
     horizontalPadding: Dp = MaterialTheme.nuvio.spacing.screenHorizontal,
     topPadding: Dp? = null,
     listState: LazyListState = rememberLazyListState(),
+    onReorder: ((fromKey: Any, toKey: Any) -> Boolean)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
@@ -97,8 +97,10 @@ fun NuvioScreen(
             .fillMaxSize()
             .background(tokens.colors.background),
     ) {
-        LazyColumn(
+        NuvioReorderableLazyColumn(
             state = listState,
+            onReorder = onReorder,
+            itemSpacing = tokens.spacing.listGap,
             modifier = Modifier
                 .fillMaxSize()
                 .then(scrollViewportModifier)
@@ -109,7 +111,10 @@ fun NuvioScreen(
                 end = horizontalPadding,
                 bottom = nuvioSafeBottomPadding(tokens.spacing.screenBottom),
             ).withVerticalBar(),
-            verticalArrangement = Arrangement.spacedBy(tokens.spacing.listGap),
+            scrollThresholdPadding = PaddingValues(
+                top = statusBarTop + nuvioPlatformExtraTopPadding + NuvioTokens.Space.s64,
+                bottom = nuvioSafeBottomPadding(0.dp),
+            ),
             content = content,
         )
         NuvioDesktopVerticalScrollbar(

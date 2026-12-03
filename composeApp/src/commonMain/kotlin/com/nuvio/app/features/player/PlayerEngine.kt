@@ -201,7 +201,7 @@ data class PlayerControlsState(
     val customSubtitleStyleLabel: String = "Customize ASS/SSA styling",
     val forcedLabel: String = "Forced",
     val noneLabel: String = "None",
-    val fetchSubtitlesLabel: String = "Tap to fetch subtitles",
+    val noSubtitlesLabel: String = "No subtitles found",
     val subtitleDelayLabel: String = "Subtitle Delay",
     val resetLabel: String = "Reset",
     val autoSyncLabel: String = "Auto Sync",
@@ -466,6 +466,8 @@ expect fun PlatformPlayerSurface(
     sourceAudioUrl: String? = null,
     sourceHeaders: Map<String, String> = emptyMap(),
     sourceResponseHeaders: Map<String, String> = emptyMap(),
+    // ClearKey DRM pairs (`kid:key,kid:key`, hex) of the stream, or null.
+    clearKeys: String? = null,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle> = emptyList(),
     streamType: String? = null,
     useYoutubeChunkedPlayback: Boolean = false,

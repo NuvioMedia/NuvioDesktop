@@ -25,7 +25,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
-import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.profiles.NuvioProfile
@@ -53,32 +52,30 @@ internal fun LaunchScreen(
             currentOnLoadingShown()
         }
     }
-    NuvioTheme {
-        Box(modifier = modifier) {
-            AnimatedVisibility(
-                visible = backdropVisible,
-                enter = fadeIn(tween(NuvioTokens.Motion.cinematicMillis)),
-                exit = fadeOut(tween(NuvioTokens.Motion.slowMillis)),
+    Box(modifier = modifier) {
+        AnimatedVisibility(
+            visible = backdropVisible,
+            enter = fadeIn(tween(NuvioTokens.Motion.cinematicMillis)),
+            exit = fadeOut(tween(NuvioTokens.Motion.slowMillis)),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            ProfileBackgroundBackdrop(
+                profile = profile,
+                colorOverride = backdropColor,
                 modifier = Modifier.fillMaxSize(),
-            ) {
-                ProfileBackgroundBackdrop(
-                    profile = profile,
-                    colorOverride = backdropColor,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            contentTransition.AnimatedContent(
-                modifier = Modifier.fillMaxSize(),
-                transitionSpec = {
-                    fadeIn(tween(NuvioTokens.Motion.slowMillis))
-                        .togetherWith(fadeOut(tween(NuvioTokens.Motion.fastMillis)))
-                },
-            ) { profilesVisible ->
-                if (profilesVisible) {
-                    profiles()
-                } else {
-                    LoadingContent()
-                }
+            )
+        }
+        contentTransition.AnimatedContent(
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = {
+                fadeIn(tween(NuvioTokens.Motion.slowMillis))
+                    .togetherWith(fadeOut(tween(NuvioTokens.Motion.fastMillis)))
+            },
+        ) { profilesVisible ->
+            if (profilesVisible) {
+                profiles()
+            } else {
+                LoadingContent()
             }
         }
     }
