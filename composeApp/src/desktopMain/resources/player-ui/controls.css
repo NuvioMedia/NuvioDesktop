@@ -658,7 +658,7 @@ button:disabled {
   height: 3px;
   overflow: hidden;
   border-radius: 0 0 16px 16px;
-  background: var(--theme-timeline-track);
+  background: rgba(255, 255, 255, .15);
 }
 
 .skip-prompt.show-progress .skip-progress-track {
@@ -668,7 +668,7 @@ button:disabled {
 .skip-progress-fill {
   width: 0%;
   height: 100%;
-  background: var(--theme-accent-gradient, var(--theme-timeline-fill));
+  background: rgba(30, 30, 30, .85);
 }
 
 .next-episode-card {
