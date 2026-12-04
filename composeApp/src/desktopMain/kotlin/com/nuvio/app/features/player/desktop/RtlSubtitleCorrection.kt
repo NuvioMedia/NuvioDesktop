@@ -21,8 +21,8 @@ internal object RtlSubtitleCorrection {
      * Returns the path of a corrected copy of the subtitle at [url], or null when the subtitle does
      * not need one or cannot be read (the caller then keeps the original).
      */
-    suspend fun correctedCopyPath(url: String): String? {
-        val text = runCatching { loadText(url) }
+    suspend fun correctedCopyPath(url: String, headers: Map<String, String> = emptyMap()): String? {
+        val text = runCatching { loadText(url, headers) }
             .onFailure { log.d { "could not read subtitle for RTL punctuation check: ${it.message}" } }
             .getOrNull()
             ?: return null
@@ -36,11 +36,11 @@ internal object RtlSubtitleCorrection {
         return file.absolutePath
     }
 
-    private suspend fun loadText(url: String): String? {
+    private suspend fun loadText(url: String, headers: Map<String, String>): String? {
         val lower = url.lowercase()
         return when {
             lower.startsWith("http://") || lower.startsWith("https://") ->
-                AutomaticSubtitleSync.downloadSubtitleBody(url = url, headers = emptyMap())
+                AutomaticSubtitleSync.downloadSubtitleBody(url = url, headers = headers)
             lower.startsWith("file:") -> readLocal(File(URI(url)))
             else -> File(url).takeIf { it.isAbsolute }?.let(::readLocal)
         }

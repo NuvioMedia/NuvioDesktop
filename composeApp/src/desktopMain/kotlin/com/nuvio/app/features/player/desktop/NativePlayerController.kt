@@ -136,6 +136,9 @@ internal class NativePlayerController(
     private val subtitleCorrectionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     /** Bumped whenever the subtitle selection changes, so a late RTL correction is dropped. */
     private val externalSubtitleGeneration = AtomicLong()
+    /** Request headers an addon attached to an external subtitle URL (same lookup AutoSync uses). */
+    @Volatile
+    var subtitleHeadersFor: (String) -> Map<String, String> = { emptyMap() }
     private var lastSentControlsStructureKey: NativeControlsStructureKey? = null
     private var onAction: (PlayerControlsAction) -> Boolean = { false }
     private var onEvent: (String, Double) -> Boolean = { _, _ -> false }
@@ -1254,8 +1257,9 @@ internal class NativePlayerController(
      * the copy is ready.
      */
     private fun replaceWithCorrectedRtlSubtitle(current: Long, url: String, generation: Long) {
+        val headers = subtitleHeadersFor(url)
         subtitleCorrectionScope.launch {
-            val correctedPath = RtlSubtitleCorrection.correctedCopyPath(url) ?: return@launch
+            val correctedPath = RtlSubtitleCorrection.correctedCopyPath(url, headers) ?: return@launch
             SwingUtilities.invokeLater {
                 if (externalSubtitleGeneration.get() != generation || handle != current) return@invokeLater
                 NativePlayerBridge.clearExternalSubtitles(current)
