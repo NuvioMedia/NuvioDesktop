@@ -26,8 +26,9 @@ internal object RtlSubtitleCorrection {
             .onFailure { log.d { "could not read subtitle for RTL punctuation check: ${it.message}" } }
             .getOrNull()
             ?: return null
+        // Only SRT and VTT are rewritten; other text formats are left for mpv to parse as they are.
+        val extension = textSubtitleExtension(text) ?: return null
         val fixed = RtlSubtitlePunctuation.fixReversedPunctuation(text) ?: return null
-        val extension = if (fixed.trimStart().startsWith("WEBVTT")) "vtt" else "srt"
         val file = File.createTempFile("rtl-", ".$extension", outputDir)
         file.deleteOnExit()
         file.writeText(fixed, Charsets.UTF_8)
@@ -44,6 +45,18 @@ internal object RtlSubtitleCorrection {
             else -> File(url).takeIf { it.isAbsolute }?.let(::readLocal)
         }
     }
+
+    /** Returns "vtt" or "srt" for WebVTT and SubRip text, or null for any other format. */
+    internal fun textSubtitleExtension(text: String): String? {
+        val trimmed = text.trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+        return when {
+            trimmed.startsWith("WEBVTT") -> "vtt"
+            SRT_TIMING.containsMatchIn(text) -> "srt"
+            else -> null
+        }
+    }
+
+    private val SRT_TIMING = Regex("""\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}[ \t]*-->[ \t]*\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}""")
 
     private fun readLocal(file: File): String? =
         file.takeIf { it.isFile }?.readBytes()?.let { SubtitleCharsetDetector.decode(it) }

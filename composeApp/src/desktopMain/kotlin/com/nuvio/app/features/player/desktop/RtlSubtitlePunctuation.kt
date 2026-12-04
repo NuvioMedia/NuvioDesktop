@@ -43,7 +43,13 @@ internal object RtlSubtitlePunctuation {
         var changed = false
         val fixed = lines.mapIndexed { index, line ->
             val part = parts[index] ?: return@mapIndexed line
-            if (classify(part.core) == LineKind.Normal) return@mapIndexed line
+            when (classify(part.core)) {
+                LineKind.Normal -> return@mapIndexed line
+                // An ambiguous line is only trusted to follow the file when it carries punctuation;
+                // a lone dash glued to a word ("אמרתי ש-") is a cut-off word, not a reversed dash.
+                LineKind.Neutral -> if (!hasAnyPunctuationRun(part.core)) return@mapIndexed line
+                LineKind.Reversed -> Unit
+            }
             val core = swapPunctuationRuns(part.core) ?: return@mapIndexed line
             changed = true
             part.prefix + core + part.suffix
@@ -135,6 +141,12 @@ internal object RtlSubtitlePunctuation {
         val trailRun = core.substring(core.length - trail)
         val swapped = trailRun.reversed() + middle + leadRun.reversed()
         return swapped.takeIf { it != core }
+    }
+
+    private fun hasAnyPunctuationRun(core: String): Boolean {
+        val lead = leadingRunLength(core)
+        val trail = trailingRunLength(core, lead)
+        return (core.substring(0, lead) + core.substring(core.length - trail)).any { it in SENTENCE_PUNCTUATION }
     }
 
     private fun leadingRunLength(core: String): Int {

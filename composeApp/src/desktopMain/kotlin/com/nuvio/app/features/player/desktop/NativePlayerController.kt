@@ -38,7 +38,7 @@ import com.nuvio.app.features.player.toStorageHexString
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -982,7 +982,8 @@ internal class NativePlayerController(
         }
         if (!accepted) return
         externalSubtitleGeneration.incrementAndGet()
-        subtitleCorrectionScope.cancel()
+        // The controller is reused after dispose() when the source changes, so keep the scope alive.
+        subtitleCorrectionScope.coroutineContext.cancelChildren()
         host.onPeerReady = null
         disposePlayerHandle()
     }

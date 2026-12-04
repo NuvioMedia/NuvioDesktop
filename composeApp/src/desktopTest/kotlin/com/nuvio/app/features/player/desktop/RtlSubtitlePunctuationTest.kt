@@ -51,6 +51,29 @@ class RtlSubtitlePunctuationTest {
     }
 
     @Test
+    fun leavesCutOffWordDashesUntouchedInAReversedFile() {
+        val input = srt("?היי, מה נשמע", ".יופי", "אמרתי ש-")
+        val expected = srt("היי, מה נשמע?", "יופי.", "אמרתי ש-")
+
+        assertEquals(expected, RtlSubtitlePunctuation.fixReversedPunctuation(input))
+    }
+
+    @Test
+    fun movesEllipsisInAReversedFile() {
+        val input = srt("?היי, מה נשמע", ".יופי", "...ואז הוא הלך")
+        val expected = srt("היי, מה נשמע?", "יופי.", "ואז הוא הלך...")
+
+        assertEquals(expected, RtlSubtitlePunctuation.fixReversedPunctuation(input))
+    }
+
+    @Test
+    fun onlySrtAndVttAreRecognisedForRewriting() {
+        assertEquals("srt", RtlSubtitleCorrection.textSubtitleExtension(srt("?היי", ".יופי")))
+        assertEquals("vtt", RtlSubtitleCorrection.textSubtitleExtension("WEBVTT\n\n00:01.000 --> 00:02.000\n?היי\n"))
+        assertNull(RtlSubtitleCorrection.textSubtitleExtension("{1}{25}?היי, מה נשמע\n{26}{50}.יופי\n"))
+    }
+
+    @Test
     fun fixesArabicAndPersianLines() {
         val input = srt(".مرحبا بك", "!شكرا -", ".سلام دوست من", "?حالت چطوره")
         val expected = srt("مرحبا بك.", "- شكرا!", "سلام دوست من.", "حالت چطوره?")
