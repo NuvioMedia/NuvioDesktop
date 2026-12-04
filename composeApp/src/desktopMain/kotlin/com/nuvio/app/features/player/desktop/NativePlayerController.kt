@@ -1000,6 +1000,8 @@ internal class NativePlayerController(
 
     private fun invalidateForRelease() {
         cancelPendingAttachment()
+        externalSubtitleGeneration.incrementAndGet()
+        subtitleCorrectionScope.coroutineContext.cancelChildren()
         host.onCursorActivity = null
         onAction = { false }
         onEvent = { _, _ -> false }
@@ -1261,9 +1263,14 @@ internal class NativePlayerController(
         subtitleCorrectionScope.launch {
             val correctedPath = RtlSubtitleCorrection.correctedCopyPath(url, headers) ?: return@launch
             SwingUtilities.invokeLater {
-                if (externalSubtitleGeneration.get() != generation || handle != current) return@invokeLater
-                NativePlayerBridge.clearExternalSubtitles(current)
-                NativePlayerBridge.addSubtitleUrl(current, correctedPath)
+                // Release detaches the handle and then waits on stateReadLock before native disposal,
+                // so checking and swapping under it cannot race the teardown.
+                synchronized(stateReadLock) {
+                    if (releaseRequested) return@invokeLater
+                    if (externalSubtitleGeneration.get() != generation || handle != current) return@invokeLater
+                    NativePlayerBridge.clearExternalSubtitles(current)
+                    NativePlayerBridge.addSubtitleUrl(current, correctedPath)
+                }
             }
         }
     }
