@@ -15,6 +15,8 @@ interface PlayerEngineController {
     }
     fun seekBy(offsetMs: Long)
     fun retry()
+    /** Reloads the current stream with the audio track disabled (e.g. missing ClearKey audio key). */
+    fun playWithoutAudio() {}
     fun setPlaybackSpeed(speed: Float)
     fun setMuted(muted: Boolean) {}
     /** Adjusts output volume by [deltaFraction] on a 0..1 scale; true when the platform applied it. */

@@ -1115,6 +1115,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     NSPoint _windowTrackingStartMouse;
     NSRect _windowTrackingStartFrame;
     BOOL _remoteCommandsActive;
+    BOOL _audioErrorSeen;
     NSString *_lastNowPlayingTitle;
     BOOL _lastNowPlayingPaused;
     double _lastNowPlayingDuration;
@@ -1768,6 +1769,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     setMpvOptionString(_mpv, "vo", "libmpv");
     setMpvOptionString(_mpv, "ao", "avfoundation,coreaudio,");
     setMpvOptionString(_mpv, "audio-channels", "auto");
+    setMpvOptionString(_mpv, "stop-playback-on-init-failure", "no");
     setMpvOptionString(_mpv, "hwdec", "auto");
     setMpvOptionString(_mpv, "gpu-hwdec-interop", "auto");
     if (decoderPriority == 0) {
@@ -1820,6 +1822,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
         @throw [NSException exceptionWithName:@"PlayerBridgeError" reason:reason userInfo:nil];
     }
 
+    _audioErrorSeen = NO;
     std::vector<const char *> command = {"loadfile", sourceUrl.UTF8String};
     std::string loadOptions;
     if (initialPositionMs > 0) {
@@ -2274,6 +2277,15 @@ static void nuvioMpvWakeup(void *ctx) {
             case MPV_EVENT_LOG_MESSAGE: {
                 const auto *message = static_cast<const mpv_event_log_message *>(event->data);
                 if (message) {
+                    if (message->log_level <= MPV_LOG_LEVEL_ERROR) {
+                        NSString *prefix = message->prefix ? [NSString stringWithUTF8String:message->prefix] : @"";
+                        NSString *text = message->text ? [NSString stringWithUTF8String:message->text] : @"";
+                        NSString *lowerText = text.lowercaseString;
+                        if ([prefix hasPrefix:@"ad"] || [prefix hasPrefix:@"ao"] ||
+                            [lowerText containsString:@"audio decoder"] || [lowerText containsString:@"audio output"]) {
+                            _audioErrorSeen = YES;
+                        }
+                    }
                     [self sendPlayerLog:message->prefix level:message->log_level text:message->text];
                 }
                 break;
@@ -2281,7 +2293,7 @@ static void nuvioMpvWakeup(void *ctx) {
             case MPV_EVENT_END_FILE: {
                 const auto *end = static_cast<const mpv_event_end_file *>(event->data);
                 if (end && end->reason == MPV_END_FILE_REASON_ERROR) {
-                    [self sendPlayerEvent:@"mpvEndFileError" value:end->error];
+                    [self sendPlayerEvent:(_audioErrorSeen ? @"mpvEndFileAudioError" : @"mpvEndFileError") value:end->error];
                 }
                 break;
             }
@@ -2547,6 +2559,10 @@ static void nuvioMpvWakeup(void *ctx) {
 
 - (void)selectAudioTrackId:(int)trackId {
     if (!_mpv) return;
+    if (trackId < 0) {
+        mpv_set_property_string(_mpv, "aid", "no");
+        return;
+    }
     int64_t id = trackId;
     mpv_set_property(_mpv, "aid", MPV_FORMAT_INT64, &id);
 }
