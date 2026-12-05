@@ -1901,6 +1901,7 @@ JNIEXPORT jlong JNICALL NP(create)(
         mpv_set_option_string(m, "cursor-autohide", "no");
         mpv_set_option_string(m, "keep-open", "yes");
         mpv_set_option_string(m, "sub-ass-override", "no");
+        mpv_set_option_string(m, "stop-playback-on-init-failure", "no");
         mpv_set_option_string(m, "volume-max", "200");
         mpv_set_option_string(m, "idle", "yes");
         mpv_set_option_string(m, "vo", "gpu");
