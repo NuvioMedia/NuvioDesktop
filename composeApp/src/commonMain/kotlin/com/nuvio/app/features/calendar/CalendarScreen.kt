@@ -66,7 +66,33 @@ import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.nuvio
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.calendar_empty_day
+import nuvio.composeapp.generated.resources.calendar_empty_month
+import nuvio.composeapp.generated.resources.calendar_month_1
+import nuvio.composeapp.generated.resources.calendar_month_10
+import nuvio.composeapp.generated.resources.calendar_month_11
+import nuvio.composeapp.generated.resources.calendar_month_12
+import nuvio.composeapp.generated.resources.calendar_month_2
+import nuvio.composeapp.generated.resources.calendar_month_3
+import nuvio.composeapp.generated.resources.calendar_month_4
+import nuvio.composeapp.generated.resources.calendar_month_5
+import nuvio.composeapp.generated.resources.calendar_month_6
+import nuvio.composeapp.generated.resources.calendar_month_7
+import nuvio.composeapp.generated.resources.calendar_month_8
+import nuvio.composeapp.generated.resources.calendar_month_9
+import nuvio.composeapp.generated.resources.calendar_month_releases
+import nuvio.composeapp.generated.resources.calendar_next_month
+import nuvio.composeapp.generated.resources.calendar_previous_month
 import nuvio.composeapp.generated.resources.calendar_refresh
+import nuvio.composeapp.generated.resources.calendar_show_all
+import nuvio.composeapp.generated.resources.calendar_today
+import nuvio.composeapp.generated.resources.calendar_weekday_fri
+import nuvio.composeapp.generated.resources.calendar_weekday_mon
+import nuvio.composeapp.generated.resources.calendar_weekday_sat
+import nuvio.composeapp.generated.resources.calendar_weekday_sun
+import nuvio.composeapp.generated.resources.calendar_weekday_thu
+import nuvio.composeapp.generated.resources.calendar_weekday_tue
+import nuvio.composeapp.generated.resources.calendar_weekday_wed
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -248,7 +274,7 @@ private fun CalendarMonthNavigationHeader(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = "Oggi",
+                    text = stringResource(Res.string.calendar_today),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = FontWeight.SemiBold,
                         color = tokens.colors.textPrimary,
@@ -268,14 +294,14 @@ private fun CalendarMonthNavigationHeader(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                    contentDescription = "Mese precedente",
+                    contentDescription = stringResource(Res.string.calendar_previous_month),
                     tint = tokens.colors.textSecondary,
                 )
             }
 
             // Previous Month name
             Text(
-                text = CalendarDateUtils.getMonthName(prevMonth.month),
+                text = localizedMonthName(prevMonth.month),
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontWeight = FontWeight.Medium,
                     color = tokens.colors.textMuted,
@@ -294,7 +320,7 @@ private fun CalendarMonthNavigationHeader(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
                 Text(
-                    text = "${CalendarDateUtils.getMonthName(currentMonth.month)} ${currentMonth.year}",
+                    text = "${localizedMonthName(currentMonth.month)} ${currentMonth.year}",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
@@ -304,7 +330,7 @@ private fun CalendarMonthNavigationHeader(
 
             // Next Month name
             Text(
-                text = CalendarDateUtils.getMonthName(nextMonth.month),
+                text = localizedMonthName(nextMonth.month),
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontWeight = FontWeight.Medium,
                     color = tokens.colors.textMuted,
@@ -321,7 +347,7 @@ private fun CalendarMonthNavigationHeader(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = "Mese successivo",
+                    contentDescription = stringResource(Res.string.calendar_next_month),
                     tint = tokens.colors.textSecondary,
                 )
             }
@@ -359,7 +385,15 @@ private fun CalendarMonthGrid(
     val firstDayOfWeek = CalendarDateUtils.dayOfWeek(month.year, month.month, 1)
 
     // Weekday labels
-    val weekdays = listOf("Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato", "Domenica")
+    val weekdays = listOf(
+        stringResource(Res.string.calendar_weekday_mon),
+        stringResource(Res.string.calendar_weekday_tue),
+        stringResource(Res.string.calendar_weekday_wed),
+        stringResource(Res.string.calendar_weekday_thu),
+        stringResource(Res.string.calendar_weekday_fri),
+        stringResource(Res.string.calendar_weekday_sat),
+        stringResource(Res.string.calendar_weekday_sun),
+    )
 
     val totalCells = ((firstDayOfWeek + daysInMonth + 6) / 7) * 7
     val rows = (totalCells / 7).coerceAtLeast(1)
@@ -677,7 +711,7 @@ private fun CalendarAgendaSidebar(
                 text = if (!selectedDateIso.isNullOrBlank()) {
                     formatReleaseDateForDisplay(selectedDateIso)
                 } else {
-                    "Uscite del Mese"
+                    stringResource(Res.string.calendar_month_releases)
                 },
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontWeight = FontWeight.Bold,
@@ -687,7 +721,7 @@ private fun CalendarAgendaSidebar(
 
             if (!selectedDateIso.isNullOrBlank()) {
                 Text(
-                    text = "Mostra tutti",
+                    text = stringResource(Res.string.calendar_show_all),
                     style = MaterialTheme.typography.labelSmall.copy(
                         color = tokens.colors.accent,
                         fontWeight = FontWeight.SemiBold,
@@ -709,9 +743,9 @@ private fun CalendarAgendaSidebar(
             ) {
                 Text(
                     text = if (!selectedDateIso.isNullOrBlank()) {
-                        "Nessun episodio in uscita in questa data"
+                        stringResource(Res.string.calendar_empty_day)
                     } else {
-                        "Nessuna uscita programmata per questo mese"
+                        stringResource(Res.string.calendar_empty_month)
                     },
                     style = MaterialTheme.typography.bodyMedium.copy(
                         color = tokens.colors.textMuted,
@@ -720,6 +754,7 @@ private fun CalendarAgendaSidebar(
                 )
             }
         } else {
+            val todayLabel = stringResource(Res.string.calendar_today)
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -729,7 +764,7 @@ private fun CalendarAgendaSidebar(
                     item(key = "agenda_header_$dateIso") {
                         val isToday = dateIso == todayIso
                         val formattedDate = formatReleaseDateForDisplay(dateIso)
-                        val headerLabel = if (isToday) "Oggi • $formattedDate" else formattedDate
+                        val headerLabel = if (isToday) "$todayLabel • $formattedDate" else formattedDate
 
                         Text(
                             text = headerLabel,
@@ -872,4 +907,21 @@ private fun AgendaEpisodeItemRow(
             }
         }
     }
+}
+
+@Composable
+private fun localizedMonthName(month: Int): String = when (month) {
+    1 -> stringResource(Res.string.calendar_month_1)
+    2 -> stringResource(Res.string.calendar_month_2)
+    3 -> stringResource(Res.string.calendar_month_3)
+    4 -> stringResource(Res.string.calendar_month_4)
+    5 -> stringResource(Res.string.calendar_month_5)
+    6 -> stringResource(Res.string.calendar_month_6)
+    7 -> stringResource(Res.string.calendar_month_7)
+    8 -> stringResource(Res.string.calendar_month_8)
+    9 -> stringResource(Res.string.calendar_month_9)
+    10 -> stringResource(Res.string.calendar_month_10)
+    11 -> stringResource(Res.string.calendar_month_11)
+    12 -> stringResource(Res.string.calendar_month_12)
+    else -> ""
 }

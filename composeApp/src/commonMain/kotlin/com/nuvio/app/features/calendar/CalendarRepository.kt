@@ -204,11 +204,11 @@ object CalendarRepository {
             )
         }.getOrNull() ?: return emptyList()
 
-        val showTitle = meta.name.ifBlank { show.name }.intern()
-        val showType = show.type.intern()
-        val showId = show.id.intern()
-        // Ensure vertical poster is prioritized and interned
-        val poster = (meta.poster ?: show.poster ?: meta.videos.firstOrNull()?.seasonPoster)?.intern()
+        val showTitle = meta.name.ifBlank { show.name }
+        val showType = show.type
+        val showId = show.id
+        // Ensure vertical poster is prioritized
+        val poster = meta.poster ?: show.poster ?: meta.videos.firstOrNull()?.seasonPoster
 
         return meta.videos.mapNotNull { video ->
             val releaseDate = parseEpisodeReleaseLocalDate(video.released) ?: return@mapNotNull null
@@ -230,7 +230,7 @@ object CalendarRepository {
                 seasonNumber = video.season,
                 episodeNumber = video.episode,
                 episodeTitle = video.title,
-                releaseDateIso = releaseDate.intern(),
+                releaseDateIso = releaseDate,
                 daysUntilRelease = daysDiff,
                 thumbnail = if (poster == null) video.thumbnail ?: video.seasonPoster else null,
                 overview = null,
