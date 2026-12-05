@@ -1840,6 +1840,7 @@ private:
             setMpvOptionStringLocked("keep-open", "yes");
             setMpvOptionStringLocked("sub-ass-override", "no");
             setMpvOptionStringLocked("volume-max", "200");
+            setMpvOptionStringLocked("audio-swresample-o", "lfe_mix_level=1");
             setMpvOptionStringLocked("vo", "gpu-next,gpu,");
             if (rtxVideoEnabled) {
                 setMpvOptionStringLocked("gpu-api", "d3d11");
