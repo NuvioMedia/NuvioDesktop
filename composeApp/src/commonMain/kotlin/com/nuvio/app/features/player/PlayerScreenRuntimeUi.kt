@@ -68,12 +68,17 @@ import org.jetbrains.compose.resources.stringResource
 
 private val playerControlsLog = Logger.withTag("PlayerControls")
 
+private const val AUDIO_DRM_ERROR_PREFIX = "[audio-drm] "
+
 @Composable
 internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
     partyPanelWidth: Dp,
     partyPanelInset: Dp,
     dockPartyPanel: Boolean,
 ) {
+    val audioUnavailableHint = org.jetbrains.compose.resources.stringResource(
+        nuvio.composeapp.generated.resources.Res.string.compose_player_audio_unavailable_hint,
+    )
     val runtime = this
     val systemBackRegistration = args.onSystemBackHandlerChanged
     DisposableEffect(runtime, systemBackRegistration) {
@@ -702,7 +707,14 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     if (message != null && !isDesktop && maybeFailoverPlaybackEngine(resolvedAutoEngine)) {
                         return@PlatformPlayerSurface
                     }
-                    errorMessage = message
+                    val audioDrmError = message?.startsWith(AUDIO_DRM_ERROR_PREFIX) == true
+                    val displayMessage = message?.removePrefix(AUDIO_DRM_ERROR_PREFIX)
+                    audioOnlyFallbackAvailable = audioDrmError
+                    errorMessage = if (audioDrmError && displayMessage != null) {
+                        "$displayMessage\n\n$audioUnavailableHint"
+                    } else {
+                        message
+                    }
                     if (message != null) {
                         scrubbingPositionMs = null
                         controlsVisible = !playerControlsLocked
@@ -2084,6 +2096,15 @@ private fun BoxScope.RenderPlaybackOverlays(
             onContinueStillWatching = { if (!partyBlocksControl()) onStillWatchingContinue() },
             onExitStillWatching = { exitFromStillWatching() },
             errorMessage = errorMessage,
+            onPlayWithoutAudio = if (audioOnlyFallbackAvailable) {
+                {
+                    playerController?.playWithoutAudio()
+                    errorMessage = null
+                    audioOnlyFallbackAvailable = false
+                }
+            } else {
+                null
+            },
             onDismissError = { requestBack() },
         )
     }
