@@ -607,6 +607,7 @@ internal fun TabletFloatingTopBar(
                     TabletTopPillItem(
                         label = stringResource(Res.string.compose_nav_calendar),
                         selected = selectedTab == AppScreenTab.Calendar,
+                        focusId = "top_nav_calendar",
                         onClick = { onTabSelected(AppScreenTab.Calendar) },
                         labelFraction = labelFraction,
                         pillHeight = pillHeight,

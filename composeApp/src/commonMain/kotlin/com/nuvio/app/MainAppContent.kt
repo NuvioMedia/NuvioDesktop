@@ -1463,6 +1463,7 @@ internal fun MainAppContent(
                             AppScreenTab.Home -> "home"
                             AppScreenTab.Search -> "search"
                             AppScreenTab.Library -> "library"
+                            AppScreenTab.Calendar -> "calendar"
                             AppScreenTab.Settings -> "settings"
                         }
                         // The navigation rail can be a sidebar or the floating top bar depending on
