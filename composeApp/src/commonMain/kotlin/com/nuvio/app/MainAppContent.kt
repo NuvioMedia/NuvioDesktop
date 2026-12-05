@@ -445,6 +445,7 @@ internal fun MainAppContent(
                 searchScrollToTopRequests.tryEmit(Unit)
             }
             AppScreenTab.Library -> libraryScrollToTopRequests.tryEmit(Unit)
+            AppScreenTab.Calendar -> {}
             AppScreenTab.Settings -> settingsRootActionRequests.tryEmit(Unit)
         }
     }
@@ -1462,6 +1463,7 @@ internal fun MainAppContent(
                             AppScreenTab.Home -> "home"
                             AppScreenTab.Search -> "search"
                             AppScreenTab.Library -> "library"
+                            AppScreenTab.Calendar -> "calendar"
                             AppScreenTab.Settings -> "settings"
                         }
                         // The navigation rail can be a sidebar or the floating top bar depending on
@@ -2296,6 +2298,6 @@ internal fun MainAppContent(
 private fun AppRoute?.drawsUnderVerticalBar(selectedTab: AppScreenTab): Boolean =
     when (this) {
         is DetailRoute, is StreamRoute, is PlayerRoute -> true
-        is TabsRoute -> selectedTab == AppScreenTab.Home || selectedTab == AppScreenTab.Library
+        is TabsRoute -> selectedTab == AppScreenTab.Home || selectedTab == AppScreenTab.Library || selectedTab == AppScreenTab.Calendar
         else -> false
     }
