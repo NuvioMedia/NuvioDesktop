@@ -2,6 +2,7 @@ package com.nuvio.app.features.player.desktop
 
 import java.awt.Frame
 import java.awt.GraphicsConfiguration
+import java.awt.Insets
 import java.awt.Rectangle
 import java.awt.Toolkit
 import java.awt.Window
@@ -32,7 +33,7 @@ internal fun Window.trackMaximizedBoundsForCurrentScreen(): () -> Unit {
         // a real change of screen triggers a recompute.
         if (configuration === lastConfiguration) return
         lastConfiguration = configuration
-        frame.maximizedBounds = configuration.workArea()
+        frame.maximizedBounds = configuration.maximizedBounds()
     }
 
     apply()
@@ -44,22 +45,33 @@ internal fun Window.trackMaximizedBoundsForCurrentScreen(): () -> Unit {
     return { frame.removeComponentListener(listener) }
 }
 
+private fun GraphicsConfiguration.maximizedBounds(): Rectangle =
+    maximizedBoundsForWorkArea(
+        screen = bounds,
+        insets = runCatching { Toolkit.getDefaultToolkit().getScreenInsets(this) }.getOrNull(),
+    )
+
 /**
  * The screen less whatever the desktop reserves, so a maximized window still
  * stops at the taskbar.
  *
  * In the same user space `setMaximizedBounds` is documented to take. A JDK
  * exhibiting JDK-8187616 would need `defaultTransform` applied here.
+ *
+ * One user-space pixel is added to the size. At scales such as 115% or 125%
+ * the taskbar inset rounds up in user space and AWT rounds the size back down
+ * when it converts to device pixels, so the size reaching the window manager
+ * can be a pixel short of the work area. Windows then applies it literally and
+ * the frame's invisible resize border lands inside the screen, leaving a gap
+ * along the left, right and bottom edges. A size at least as large as the
+ * work area is maximized normally, so the extra pixel never shows.
  */
-private fun GraphicsConfiguration.workArea(): Rectangle {
-    val screen = bounds
-    val insets = runCatching {
-        Toolkit.getDefaultToolkit().getScreenInsets(this)
-    }.getOrNull() ?: return Rectangle(screen)
+internal fun maximizedBoundsForWorkArea(screen: Rectangle, insets: Insets?): Rectangle {
+    if (insets == null) return Rectangle(screen)
     return Rectangle(
         screen.x + insets.left,
         screen.y + insets.top,
-        (screen.width - insets.left - insets.right).coerceAtLeast(1),
-        (screen.height - insets.top - insets.bottom).coerceAtLeast(1),
+        (screen.width - insets.left - insets.right).coerceAtLeast(1) + 1,
+        (screen.height - insets.top - insets.bottom).coerceAtLeast(1) + 1,
     )
 }
