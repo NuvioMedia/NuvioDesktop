@@ -6,8 +6,12 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.util.Comparator
+import kotlin.concurrent.thread
 
 internal object DesktopCache {
+    private val versionNamePattern = Regex("[0-9a-f]{24}")
+
     fun installVersionedFiles(namespace: String, files: Map<String, ByteArray>): Path {
         require(files.isNotEmpty())
         val directory = versionedDirectory(namespace, files)
@@ -32,6 +36,42 @@ internal object DesktopCache {
             }
         }
         return directory
+    }
+
+    fun pruneOtherVersions(current: Path, lockProbe: String? = null) {
+        val namespaceDir = current.parent ?: return
+        if (namespaceDir == DesktopStorage.cacheDir || !namespaceDir.startsWith(DesktopStorage.cacheDir)) return
+        val stale = runCatching {
+            Files.newDirectoryStream(namespaceDir).use { entries ->
+                entries.filter { entry ->
+                    entry != current &&
+                        Files.isDirectory(entry) &&
+                        versionNamePattern.matches(entry.fileName.toString())
+                }
+            }
+        }.getOrDefault(emptyList())
+        stale.forEach { directory ->
+            if (lockProbe != null && runCatching { Files.deleteIfExists(directory.resolve(lockProbe)) }.isFailure) {
+                return@forEach
+            }
+            deleteTree(directory)
+        }
+    }
+
+    fun pruneOtherVersionsInBackground(current: Path, lockProbe: String? = null) {
+        thread(isDaemon = true, name = "desktop-cache-prune") {
+            runCatching { pruneOtherVersions(current, lockProbe) }
+        }
+    }
+
+    private fun deleteTree(root: Path) {
+        runCatching {
+            Files.walk(root).use { paths ->
+                paths.sorted(Comparator.reverseOrder()).forEach { path ->
+                    runCatching { Files.deleteIfExists(path) }
+                }
+            }
+        }
     }
 
     private fun versionedDirectory(namespace: String, versionInputs: Map<String, ByteArray>): Path {
