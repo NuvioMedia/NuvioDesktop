@@ -3,9 +3,15 @@ package com.nuvio.app.core.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.tooling.ComposeToolingApi
+import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import com.nuvio.app.controller.ControllerDirection
 import com.nuvio.app.controller.ControllerEvent
 import com.nuvio.app.controller.ControllerFocusEngine
@@ -22,7 +28,81 @@ import java.awt.Toolkit
 import java.awt.event.AWTEventListener
 import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
+import javax.swing.JTextField
+import javax.swing.SwingUtilities
+import javax.swing.text.JTextComponent
 import kotlinx.coroutines.delay
+
+internal data class FocusedEditableTextState(
+    val isFocused: Boolean,
+    val isMultiline: Boolean = false,
+)
+
+/**
+ * Returns true when an arrow key event should be left for Compose to handle instead of being
+ * consumed by global spatial/focus navigation (e.g. caret movement, text selection, or word jumps).
+ */
+internal fun shouldBypassArrowNavigation(
+    keyCode: Int,
+    hasModifier: Boolean,
+    isEditableTextFocused: Boolean,
+    isMultilineEditableText: Boolean = false,
+): Boolean {
+    if (hasModifier) return true
+    if (!isEditableTextFocused) return false
+    return when (keyCode) {
+        KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT -> true
+        KeyEvent.VK_UP, KeyEvent.VK_DOWN -> isMultilineEditableText
+        else -> false
+    }
+}
+
+internal fun findFocusedEditableText(node: SemanticsNode): FocusedEditableTextState? {
+    val config = node.config
+    val isFocused = config.getOrNull(SemanticsProperties.Focused) == true
+    if (isFocused &&
+        (config.contains(SemanticsProperties.EditableText) || config.contains(SemanticsActions.SetText))
+    ) {
+        val text = config.getOrNull(SemanticsProperties.EditableText)?.text.orEmpty()
+        return FocusedEditableTextState(
+            isFocused = true,
+            isMultiline = '\n' in text,
+        )
+    }
+    for (child in node.children) {
+        findFocusedEditableText(child)?.let { return it }
+    }
+    return null
+}
+
+@OptIn(ComposeToolingApi::class)
+private fun focusedEditableTextState(event: KeyEvent): FocusedEditableTextState {
+    val focusOwner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner
+    if (focusOwner is JTextComponent && focusOwner.isEditable) {
+        return FocusedEditableTextState(
+            isFocused = true,
+            isMultiline = focusOwner !is JTextField,
+        )
+    }
+
+    val eventWindow = event.component?.let { SwingUtilities.getWindowAncestor(it) }
+    val candidateWindows = buildList {
+        if (eventWindow is ComposeWindow) add(eventWindow)
+        java.awt.Window.getWindows()
+            .reversed()
+            .filterIsInstance<ComposeWindow>()
+            .filter { it.isShowing && it !== eventWindow }
+            .forEach(::add)
+    }
+
+    for (window in candidateWindows) {
+        val owners = runCatching { window.semanticsOwners.toList() }.getOrNull().orEmpty()
+        for (owner in owners.asReversed()) {
+            findFocusedEditableText(owner.rootSemanticsNode)?.let { return it }
+        }
+    }
+    return FocusedEditableTextState(isFocused = false)
+}
 
 /**
  * Route generation whose screen already received a seeded Compose focus. Compose keeps previous
@@ -308,6 +388,24 @@ actual fun PlatformKeyboardNavigationHost() {
                 KeyEvent.VK_UP -> ControllerDirection.Up
                 KeyEvent.VK_DOWN -> ControllerDirection.Down
                 else -> return@KeyEventDispatcher false
+            }
+
+            // Leave modified arrow keys (selection, word jump) and caret movement inside focused
+            // editable text fields to Compose instead of stealing focus out of the field.
+            val hasModifier = event.isShiftDown || event.isControlDown || event.isAltDown || event.isMetaDown
+            val editableTextState = if (hasModifier) {
+                FocusedEditableTextState(isFocused = false)
+            } else {
+                focusedEditableTextState(event)
+            }
+            if (shouldBypassArrowNavigation(
+                    keyCode = event.keyCode,
+                    hasModifier = hasModifier,
+                    isEditableTextFocused = editableTextState.isFocused,
+                    isMultilineEditableText = editableTextState.isMultiline,
+                )
+            ) {
+                return@KeyEventDispatcher false
             }
 
             if (isPlayerActive) {
