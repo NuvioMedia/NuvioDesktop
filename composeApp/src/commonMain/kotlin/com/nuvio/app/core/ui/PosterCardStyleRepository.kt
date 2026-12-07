@@ -28,6 +28,8 @@ enum class AnimatedArtworkMode {
     Off,
 }
 
+enum class WatchedPosterMode { Show, Dim, Hide }
+
 fun AnimatedArtworkMode.toDesktopAnimation(): NuvioDesktopAnimation = when (this) {
     AnimatedArtworkMode.Always -> NuvioDesktopAnimation.Always
     AnimatedArtworkMode.OnHover -> NuvioDesktopAnimation.OnHover
@@ -49,6 +51,7 @@ private data class StoredPosterCardStylePreferences(
     val homeHeroTrailerEnabled: Boolean = false,
     val alwaysShowLandscapeClearlogo: Boolean = false,
     val animatedArtworkMode: String = AnimatedArtworkMode.Always.name,
+    val watchedHomePosters: String = WatchedPosterMode.Show.name,
 )
 
 data class PosterCardStyleUiState(
@@ -65,6 +68,7 @@ data class PosterCardStyleUiState(
     val homeHeroTrailerEnabled: Boolean = false,
     val alwaysShowLandscapeClearlogo: Boolean = false,
     val animatedArtworkMode: AnimatedArtworkMode = AnimatedArtworkMode.Always,
+    val watchedHomePosters: WatchedPosterMode = WatchedPosterMode.Show,
 )
 
 object PosterCardStyleRepository {
@@ -185,6 +189,13 @@ object PosterCardStyleRepository {
         persist()
     }
 
+    fun setWatchedHomePosters(mode: WatchedPosterMode) {
+        ensureLoaded()
+        if (_uiState.value.watchedHomePosters == mode) return
+        _uiState.value = _uiState.value.copy(watchedHomePosters = mode)
+        persist()
+    }
+
     fun resetToDefaults() {
         ensureLoaded()
         val defaults = PosterCardStyleUiState(
@@ -238,6 +249,8 @@ object PosterCardStyleRepository {
                 animatedArtworkMode = AnimatedArtworkMode.entries
                     .firstOrNull { it.name == stored.animatedArtworkMode }
                     ?: AnimatedArtworkMode.Always,
+                watchedHomePosters = WatchedPosterMode.entries
+                    .firstOrNull { it.name == stored.watchedHomePosters } ?: WatchedPosterMode.Show,
             )
         } else {
             PosterCardStyleUiState()
@@ -261,6 +274,7 @@ object PosterCardStyleRepository {
                     homeHeroTrailerEnabled = _uiState.value.homeHeroTrailerEnabled,
                     alwaysShowLandscapeClearlogo = _uiState.value.alwaysShowLandscapeClearlogo,
                     animatedArtworkMode = _uiState.value.animatedArtworkMode.name,
+                    watchedHomePosters = _uiState.value.watchedHomePosters.name,
                 ),
             ),
         )

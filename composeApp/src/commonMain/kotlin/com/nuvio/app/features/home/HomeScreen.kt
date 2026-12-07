@@ -39,6 +39,7 @@ import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.heroStretchOverscroll
 import com.nuvio.app.core.ui.rememberHeroStretchState
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
+import com.nuvio.app.core.ui.WatchedPosterMode
 import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
 import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.features.addons.AddonRepository
@@ -889,8 +890,17 @@ fun HomeScreen(
     val collectionsMap = remember(visibleCollections) {
         visibleCollections.associateBy { "collection_${it.id}" }
     }
-    val sectionsMap = remember(homeUiState.sections) {
-        homeUiState.sections.associateBy(HomeCatalogSection::key)
+    val posterCardStyle = rememberPosterCardStyleUiState()
+    val watchedMode = posterCardStyle.watchedHomePosters
+    val visibleSections = if (watchedMode == WatchedPosterMode.Hide) {
+        remember(homeUiState.sections, watchedUiState.watchedKeys, fullyWatchedSeriesKeys) {
+            homeUiState.sections.withoutWatchedPosters(watchedUiState.watchedKeys, fullyWatchedSeriesKeys)
+        }
+    } else {
+        homeUiState.sections
+    }
+    val sectionsMap = remember(visibleSections) {
+        visibleSections.associateBy(HomeCatalogSection::key)
     }
     val enabledHomeItems = remember(homeSettingsUiState.items) {
         homeSettingsUiState.items.filter { it.enabled }
@@ -948,7 +958,6 @@ fun HomeScreen(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val homeSectionPadding = homeSectionHorizontalPaddingForWidth(maxWidth.value)
-        val posterCardStyle = rememberPosterCardStyleUiState()
         if (isDesktop && sectionsMap.isNotEmpty()) {
             val platformContext = coil3.compose.LocalPlatformContext.current
             val isLandscapeMode = posterCardStyle.catalogLandscapeModeEnabled
@@ -1286,6 +1295,7 @@ fun HomeScreen(
                                         onViewAllClick = viewAllClick,
                                         watchedKeys = watchedUiState.watchedKeys,
                                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                        dimWatchedPosters = watchedMode == WatchedPosterMode.Dim,
                                         onPosterClick = onPosterClick,
                                         onPosterLongClick = onPosterLongClick,
                                     )
@@ -1294,6 +1304,17 @@ fun HomeScreen(
                         }
                     }
 
+                    if (watchedMode == WatchedPosterMode.Hide && visibleSections.isEmpty() &&
+                        homeUiState.sections.any { it.items.isNotEmpty() } && !homeUiState.isLoading
+                    ) {
+                        item(key = "home_all_watched", contentType = "empty") {
+                            HomeEmptyStateCard(
+                                title = stringResource(Res.string.home_all_catalog_titles_watched),
+                                message = stringResource(Res.string.home_watched_hidden_hint),
+                                modifier = Modifier.padding(horizontal = homeSectionPadding),
+                            )
+                        }
+                    }
                     if (homeUiState.isLoading) {
                         item(key = "home_loading_more_catalogs", contentType = "skeleton") {
                             HomeSkeletonRow(

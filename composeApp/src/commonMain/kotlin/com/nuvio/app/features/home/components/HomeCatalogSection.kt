@@ -41,6 +41,7 @@ fun HomeCatalogRowSection(
     onViewAllClick: (() -> Unit)? = null,
     onPosterClick: ((MetaPreview) -> Unit)? = null,
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
+    dimWatchedPosters: Boolean = false,
 ) {
     if (sectionPadding != null) {
         HomeCatalogRowSectionContent(
@@ -48,6 +49,7 @@ fun HomeCatalogRowSection(
             entries = entries,
             watchedKeys = watchedKeys,
             fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+            dimWatchedPosters = dimWatchedPosters,
             modifier = modifier.fillMaxWidth(),
             sectionPadding = sectionPadding,
             onViewAllClick = onViewAllClick,
@@ -61,6 +63,7 @@ fun HomeCatalogRowSection(
                 entries = entries,
                 watchedKeys = watchedKeys,
                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                dimWatchedPosters = dimWatchedPosters,
                 modifier = Modifier.fillMaxWidth(),
                 sectionPadding = homeSectionHorizontalPaddingForWidth(maxWidth.value),
                 onViewAllClick = onViewAllClick,
@@ -77,6 +80,7 @@ private fun HomeCatalogRowSectionContent(
     entries: List<MetaPreview>,
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String>,
+    dimWatchedPosters: Boolean,
     modifier: Modifier,
     sectionPadding: Dp,
     onViewAllClick: (() -> Unit)?,
@@ -129,6 +133,7 @@ private fun HomeCatalogRowSectionContent(
         HomePosterCard(
             item = item,
             useLandscapeBackdropMode = posterCardStyle.catalogLandscapeModeEnabled,
+            dimWatchedPosters = dimWatchedPosters,
             isWatched = WatchingState.isPosterWatched(
                 watchedKeys = watchedKeys,
                 item = item,

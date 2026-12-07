@@ -624,6 +624,7 @@ fun NuvioPosterCard(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     hoverInteractionSource: MutableInteractionSource? = null,
+    dimArtwork: Boolean = false,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
     val tokens = MaterialTheme.nuvio
@@ -709,6 +710,9 @@ fun NuvioPosterCard(
                 )
             }
 
+            if (dimArtwork && imageUrl != null) {
+                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.6f)))
+            }
             if (!bottomLeftLogoUrl.isNullOrBlank() || !bottomLeftText.isNullOrBlank()) {
                 // Gradient scrim for readability — matching NuvioTV Modern Home style
                 Box(

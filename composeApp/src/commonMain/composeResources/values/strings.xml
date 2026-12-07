@@ -854,6 +854,12 @@
     <string name="settings_poster_hide_labels">Hide labels</string>
     <string name="settings_poster_always_show_landscape_clearlogo">Always backdrop with logo for landscape posters</string>
     <string name="settings_poster_animated_artwork">Animated artwork</string>
+    <string name="settings_poster_home_watched">Watched titles in Home catalog rows</string>
+    <string name="settings_poster_watched_show">Show</string>
+    <string name="settings_poster_watched_dim">Dim</string>
+    <string name="settings_poster_watched_hide">Hide</string>
+    <string name="home_all_catalog_titles_watched">All titles in these catalog rows are watched</string>
+    <string name="home_watched_hidden_hint">To see them again, change the watched titles setting in Poster Card Style.</string>
     <string name="settings_poster_animated_artwork_always">Always</string>
     <string name="settings_poster_animated_artwork_on_hover">On hover</string>
     <string name="settings_poster_animated_artwork_off">Off</string>

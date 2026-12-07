@@ -1,11 +1,31 @@
 package com.nuvio.app.features.home
 
 import com.nuvio.app.features.catalog.CatalogTarget
+import com.nuvio.app.features.watched.watchedItemKey
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class HomeCatalogSectionTest {
+    @Test
+    fun `hiding watched posters leaves partial shows and drops fully watched rows`() {
+        val movie = MetaPreview("tt1", "movie", "Watched movie")
+        val complete = MetaPreview("tt2", "tv", "Fully watched series")
+        val partial = MetaPreview("tt3", "series", "Partially watched series")
+        val unseen = MetaPreview("tt4", "movie", "Unwatched movie")
+        val mixed = section(40, hasMore = true).copy(items = listOf(movie, partial, complete, unseen))
+        val allWatched = mixed.copy(key = "finished", items = listOf(movie, complete))
+
+        val visible = listOf(allWatched, mixed).withoutWatchedPosters(
+            watchedKeys = setOf(watchedItemKey("movie", "tt1"), watchedItemKey("series", "tt3", 1, 1)),
+            fullyWatchedSeriesKeys = setOf(watchedItemKey("series", "tt2")),
+        )
+
+        assertEquals(listOf(mixed.copy(items = listOf(partial, unseen))), visible)
+        assertEquals(listOf(movie, partial, complete, unseen), mixed.items)
+    }
+
     @Test
     fun `can open catalog when page has more below preview limit`() {
         val section = section(

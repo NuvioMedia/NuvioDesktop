@@ -67,6 +67,8 @@ import com.nuvio.app.core.ui.NuvioActionLabel
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.AnimatedArtworkMode
+import com.nuvio.app.core.ui.WatchedPosterMode
+import com.nuvio.app.isDesktop
 import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.PosterCardStyleUiState
 import com.nuvio.app.core.ui.cardDepthVisual
@@ -109,6 +111,10 @@ import nuvio.composeapp.generated.resources.settings_poster_card_width
 import nuvio.composeapp.generated.resources.settings_poster_custom
 import nuvio.composeapp.generated.resources.settings_poster_description
 import nuvio.composeapp.generated.resources.settings_poster_animated_artwork
+import nuvio.composeapp.generated.resources.settings_poster_home_watched
+import nuvio.composeapp.generated.resources.settings_poster_watched_show
+import nuvio.composeapp.generated.resources.settings_poster_watched_dim
+import nuvio.composeapp.generated.resources.settings_poster_watched_hide
 import nuvio.composeapp.generated.resources.settings_poster_animated_artwork_always
 import nuvio.composeapp.generated.resources.settings_poster_animated_artwork_off
 import nuvio.composeapp.generated.resources.settings_poster_animated_artwork_on_hover
@@ -170,6 +176,7 @@ internal fun LazyListScope.posterCustomizationSettingsContent(
                     hideLabelsEnabled = uiState.hideLabelsEnabled,
                     alwaysShowLandscapeClearlogo = uiState.alwaysShowLandscapeClearlogo,
                     animatedArtworkMode = uiState.animatedArtworkMode,
+                    watchedHomePosters = uiState.watchedHomePosters,
                     onWidthSelected = PosterCardStyleRepository::setWidthDp,
                     onCornerRadiusSelected = PosterCardStyleRepository::setCornerRadiusDp,
                     onCatalogLandscapeModeChange = PosterCardStyleRepository::setCatalogLandscapeModeEnabled,
@@ -729,6 +736,7 @@ private fun PosterCardStyleControls(
     hideLabelsEnabled: Boolean,
     alwaysShowLandscapeClearlogo: Boolean,
     animatedArtworkMode: AnimatedArtworkMode,
+    watchedHomePosters: WatchedPosterMode,
     onWidthSelected: (Int) -> Unit,
     onCornerRadiusSelected: (Int) -> Unit,
     onCatalogLandscapeModeChange: (Boolean) -> Unit,
@@ -788,6 +796,18 @@ private fun PosterCardStyleControls(
             checked = catalogLandscapeModeEnabled,
             onCheckedChange = onCatalogLandscapeModeChange,
         )
+        if (isDesktop) {
+            PosterStyleOptionRow(
+                title = stringResource(Res.string.settings_poster_home_watched),
+                selectedValue = watchedHomePosters.ordinal,
+                options = listOf(
+                    PresetOption(stringResource(Res.string.settings_poster_watched_show), WatchedPosterMode.Show.ordinal),
+                    PresetOption(stringResource(Res.string.settings_poster_watched_dim), WatchedPosterMode.Dim.ordinal),
+                    PresetOption(stringResource(Res.string.settings_poster_watched_hide), WatchedPosterMode.Hide.ordinal),
+                ),
+                onSelected = { PosterCardStyleRepository.setWatchedHomePosters(WatchedPosterMode.entries[it]) },
+            )
+        }
         PosterToggleRow(
             title = stringResource(Res.string.settings_poster_hide_labels),
             checked = hideLabelsEnabled,

@@ -3,6 +3,7 @@ package com.nuvio.app.features.home
 import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.details.MetaExternalRating
+import com.nuvio.app.features.watching.application.WatchingState
 
 data class MetaPreview(
     val id: String,
@@ -50,6 +51,14 @@ data class HomeCatalogSection(
 
 fun HomeCatalogSection.canOpenCatalog(previewLimit: Int): Boolean =
     availableItemCount > previewLimit || hasMore
+
+internal fun List<HomeCatalogSection>.withoutWatchedPosters(
+    watchedKeys: Set<String>,
+    fullyWatchedSeriesKeys: Set<String>,
+): List<HomeCatalogSection> = mapNotNull { section ->
+    val visible = section.items.filterNot { WatchingState.isPosterWatched(watchedKeys, it, fullyWatchedSeriesKeys) }
+    if (visible.isEmpty()) null else section.copy(items = visible)
+}
 
 data class HomeUiState(
     val isLoading: Boolean = false,
