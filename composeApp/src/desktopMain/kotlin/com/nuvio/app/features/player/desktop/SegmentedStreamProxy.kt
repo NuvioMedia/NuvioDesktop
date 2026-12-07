@@ -63,7 +63,7 @@ internal object SegmentedStreamProxy {
     fun start(sourceUrl: String, headers: Map<String, String>): SegmentedStreamSession? {
         if (!isCandidate(sourceUrl)) return null
         val client = HttpClient.newBuilder()
-            .connectTimeout(java.time.Duration.ofSeconds(15))
+            .connectTimeout(java.time.Duration.ofSeconds(10))
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build()
         val resolved = resolveOrigin(client, sourceUrl, headers)
@@ -378,13 +378,25 @@ internal class SegmentedStreamSession(
         }
 
         private fun fetchSegmentWithRefresh(offset: Long, length: Long): ByteArray {
-            val urlUsed = currentOrigin.url
-            return try {
-                fetchSegment(urlUsed, offset, length)
-            } catch (error: LinkExpiredException) {
-                if (!refreshOriginLink(urlUsed)) throw error
-                fetchSegment(currentOrigin.url, offset, length)
+            var lastError: IOException? = null
+            for (attempt in 0..MAX_SEGMENT_RETRIES) {
+                if (cancelled.get() || closed || Thread.currentThread().isInterrupted) {
+                    throw InterruptedException("window cancelled before retry")
+                }
+                val urlUsed = currentOrigin.url
+                try {
+                    return fetchSegment(urlUsed, offset, length)
+                } catch (error: LinkExpiredException) {
+                    if (!refreshOriginLink(urlUsed)) throw error
+                    return fetchSegment(currentOrigin.url, offset, length)
+                } catch (error: IOException) {
+                    lastError = error
+                    if (attempt < MAX_SEGMENT_RETRIES && !cancelled.get() && !closed) {
+                        log.d { "retrying segment offset=$offset attempt=${attempt + 1}: ${error.message}" }
+                    }
+                }
             }
+            throw lastError ?: IOException("segment fetch failed offset=$offset")
         }
 
         private fun fetchSegment(originUrl: String, offset: Long, length: Long): ByteArray {
@@ -474,6 +486,7 @@ internal class SegmentedStreamSession(
         private const val ENQUEUE_POLL_MS = 200L
         private const val ORIGIN_REQUEST_TIMEOUT_SECONDS = 30L
         private const val POLL_TIMEOUT_SECONDS = 30L
+        private const val MAX_SEGMENT_RETRIES = 2
         private val log = Logger.withTag("SegmentedStreamProxy")
     }
 }
