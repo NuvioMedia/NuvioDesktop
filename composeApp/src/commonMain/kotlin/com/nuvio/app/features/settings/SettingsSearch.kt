@@ -789,11 +789,20 @@ internal fun settingsSearchEntries(
     )
 
     val posterSection = stringResource(Res.string.settings_poster_card_style)
-    listOf(
+    listOfNotNull(
         PlaybackSearchRow("poster-width", stringResource(Res.string.settings_poster_card_width)),
         PlaybackSearchRow("poster-radius", stringResource(Res.string.settings_poster_card_radius)),
         PlaybackSearchRow("poster-landscape", stringResource(Res.string.settings_poster_landscape_mode)),
         PlaybackSearchRow("poster-hide-labels", stringResource(Res.string.settings_poster_hide_labels)),
+        if (isDesktop) PlaybackSearchRow(
+            "watched-home",
+            stringResource(Res.string.settings_poster_home_watched),
+            listOf(
+                stringResource(Res.string.settings_poster_watched_show),
+                stringResource(Res.string.settings_poster_watched_dim),
+                stringResource(Res.string.settings_poster_watched_hide),
+            ).joinToString(" / "),
+        ) else null,
     ).forEach { row ->
         addRow(
             page = SettingsPage.PosterCustomization,
