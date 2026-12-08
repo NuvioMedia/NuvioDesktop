@@ -232,7 +232,7 @@ internal fun Modifier.posterCardClickable(
                     id = controllerFocusId,
                     enabled = onClick != null,
                     cornerRadius = zoomCornerRadius,
-                    focusScale = 1.07f,
+                    focusScale = 1.02f,
                     selectLabel = "Open",
                     secondaryActionLabel = if (handleLongClick != null) "Options" else null,
                     onSecondaryAction = handleLongClick,

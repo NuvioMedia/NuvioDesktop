@@ -6,6 +6,7 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,6 +23,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -145,6 +147,7 @@ private fun CastItem(
         Modifier
     }
     val clickInteractionSource = remember { MutableInteractionSource() }
+    val focused by clickInteractionSource.collectIsFocusedAsState()
 
     Column(
         modifier = modifier
@@ -152,7 +155,6 @@ private fun CastItem(
             .then(
                 if (onClick != null) {
                     Modifier
-                        .nuvioFocusBorder(CircleShape)
                         .clickable(
                         interactionSource = clickInteractionSource,
                         indication = null,
@@ -178,7 +180,7 @@ private fun CastItem(
                     shape = CircleShape,
                     surface = NuvioCardDepthSurface.Cast,
                 )
-                .nuvioFocusBorder(CircleShape),
+                .nuvioFocusBorder(CircleShape, focused),
             contentAlignment = Alignment.Center,
         ) {
             if (person.photo != null) {

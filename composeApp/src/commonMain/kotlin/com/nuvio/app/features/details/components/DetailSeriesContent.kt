@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -644,10 +645,11 @@ private fun SeasonPosterButton(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
 ) {
+    var focused by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .width(sizing.seasonPosterWidth)
-            .nuvioFocusBorder(RoundedCornerShape(sizing.seasonPosterRadius))
+            .onFocusChanged { focused = it.isFocused }
             .posterCardClickable(onClick = onClick, onLongClick = onLongClick),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -665,7 +667,8 @@ private fun SeasonPosterButton(
                         Color.White.copy(alpha = 0.1f)
                     },
                     shape = RoundedCornerShape(sizing.seasonPosterRadius),
-                ),
+                )
+                .nuvioFocusBorder(RoundedCornerShape(sizing.seasonPosterRadius), focused),
         ) {
             if (imageUrl != null) {
                 AsyncImage(
