@@ -1,5 +1,7 @@
 package com.nuvio.app
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -31,6 +33,7 @@ import com.nuvio.app.core.ui.addPlatformDecoders
 import com.nuvio.app.core.ui.configurePlatformImageLoader
 import com.nuvio.app.core.ui.desktopUiScaleForWindow
 import com.nuvio.app.core.ui.platformProvidesImageLoader
+import com.nuvio.app.core.ui.rememberFocusBringIntoViewSpec
 import com.nuvio.app.features.servers.plex.PlexArtworkInterceptor
 import com.nuvio.app.features.servers.silo.SiloArtworkInterceptor
 import com.nuvio.app.features.settings.ThemeSettingsRepository
@@ -85,6 +88,7 @@ fun App(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AppEnvironment(content: @Composable () -> Unit) {
     if (!platformProvidesImageLoader) {
@@ -139,6 +143,7 @@ internal fun AppEnvironment(content: @Composable () -> Unit) {
                 LocalPosterCardStyleUiState provides posterCardStyleUiState,
                 LocalCardDepthStyleUiState provides cardDepthStyleUiState,
                 LocalIsControllerNavigationActive provides isControllerNavigationActive,
+                LocalBringIntoViewSpec provides rememberFocusBringIntoViewSpec(),
             ) {
                 PlatformKeyboardNavigationHost()
                 content()

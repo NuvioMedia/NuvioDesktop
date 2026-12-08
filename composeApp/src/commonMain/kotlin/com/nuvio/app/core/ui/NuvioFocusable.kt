@@ -1,8 +1,12 @@
 package com.nuvio.app.core.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -19,6 +23,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
@@ -56,6 +61,23 @@ fun Modifier.nuvioFocusBorder(
         } else {
             this
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun rememberFocusBringIntoViewSpec(): BringIntoViewSpec {
+    val current = LocalBringIntoViewSpec.current
+    if (!isDesktop) return current
+    val margin = with(LocalDensity.current) { 48.dp.toPx() }
+    return remember(margin) { EdgeMarginBringIntoViewSpec(margin) }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+private class EdgeMarginBringIntoViewSpec(private val margin: Float) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val edge = if (size + margin * 2 <= containerSize) margin else 0f
+        return super.calculateScrollDistance(offset - edge, size + edge * 2, containerSize)
     }
 }
 
