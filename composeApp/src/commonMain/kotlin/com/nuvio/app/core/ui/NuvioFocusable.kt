@@ -55,9 +55,9 @@ fun Modifier.nuvioFocusBorder(
 } else {
     composed {
         val navigating = rememberIsControllerNavigationActive()
-        val tokens = MaterialTheme.nuvio
+        val palette = MaterialTheme.themePalette
         if (focused && navigating) {
-            border(width = borderWidth, color = tokens.colors.focusRing, shape = shape)
+            border(width = borderWidth, brush = palette.focusRingBrush(), shape = shape)
         } else {
             this
         }

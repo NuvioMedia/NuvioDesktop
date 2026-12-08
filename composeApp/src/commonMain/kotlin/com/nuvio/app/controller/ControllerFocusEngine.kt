@@ -59,7 +59,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.nuvio.app.controller.audio.ControllerSoundPlayer
 import com.nuvio.app.core.ui.LocalScreenActive
+import com.nuvio.app.core.ui.focusRingBrush
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.themePalette
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -2668,6 +2670,7 @@ fun Modifier.controllerFocusable(
         animationSpec = tween(durationMillis = 180),
         label = "controller_focus_sheen",
     )
+    val ringBrush = MaterialTheme.themePalette.focusRingBrush()
 
     this
         .bringIntoViewRequester(bringIntoViewRequester)
@@ -2803,8 +2806,8 @@ fun Modifier.controllerFocusable(
                 } else {
                     // Subtle Modern Focus Ring across all cards/elements:
                     // 1. Subtle drop shadow
-                    // 2. Soft diffused white glow (rgba(255, 255, 255, 0.45))
-                    // 3. Sleek thinner 1.6dp white primary border
+                    // 2. Soft diffused accent glow
+                    // 3. Sleek thinner 1.6dp accent border
                     val shadowStrokePx = 5.dp.toPx()
                     val glowStrokePx = 3.5f.dp.toPx()
                     val whiteBorderStrokePx = 1.6f.dp.toPx()
@@ -2818,12 +2821,13 @@ fun Modifier.controllerFocusable(
                         )
                         drawOutline(
                             outline = outline,
-                            color = Color.White.copy(alpha = 0.45f),
+                            brush = ringBrush,
+                            alpha = 0.45f,
                             style = Stroke(width = glowStrokePx),
                         )
                         drawOutline(
                             outline = outline,
-                            color = Color.White,
+                            brush = ringBrush,
                             style = Stroke(width = whiteBorderStrokePx),
                         )
                     } else {
@@ -2837,14 +2841,15 @@ fun Modifier.controllerFocusable(
                             style = Stroke(width = shadowStrokePx),
                         )
                         drawRoundRect(
-                            color = Color.White.copy(alpha = 0.45f),
+                            brush = ringBrush,
+                            alpha = 0.45f,
                             topLeft = Offset.Zero,
                             size = size,
                             cornerRadius = cr,
                             style = Stroke(width = glowStrokePx),
                         )
                         drawRoundRect(
-                            color = Color.White,
+                            brush = ringBrush,
                             topLeft = Offset.Zero,
                             size = size,
                             cornerRadius = cr,
