@@ -6,10 +6,13 @@ package com.nuvio.app.controller
 
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
@@ -1226,6 +1229,7 @@ object ControllerFocusEngine {
             _isTopBarVisibleByScroll.value = false
         }
 
+        val wasScrolling = activeVerticalScrollJob?.isActive == true
         activeVerticalScrollJob?.cancel()
         activeVerticalScrollJob = scope.launch {
             val vh = listState?.layoutInfo?.viewportSize?.height?.toFloat()
@@ -1338,16 +1342,21 @@ object ControllerFocusEngine {
             }
 
             if (abs(delta) > 4f) {
-                // Center the newly focused row immediately. An animated scroll (300 ms) cannot
-                // finish between key repeats, so rows used to stay pinned at the screen edge where
-                // the ring was clipped and looked like it had disappeared.
-                if (listState != null) {
-                    runCatching { listState.scrollBy(delta) }
-                } else if (gridState != null) {
-                    runCatching { gridState.scrollBy(delta) }
-                } else if (scrollState != null) {
-                    runCatching { scrollState.scrollBy(delta) }
-                }
+                val container: ScrollableState? = listState ?: gridState ?: scrollState
+                container?.let { runCatching { it.focusScrollBy(delta, animated = !wasScrolling) } }
+            }
+        }
+    }
+
+    private suspend fun ScrollableState.focusScrollBy(delta: Float, animated: Boolean) {
+        scroll(MutatePriority.UserInput) {
+            if (!animated) {
+                scrollBy(delta)
+                return@scroll
+            }
+            var scrolled = 0f
+            animate(0f, delta, animationSpec = tween(200, easing = SnappyEaseOut)) { value, _ ->
+                scrolled += scrollBy(value - scrolled)
             }
         }
     }
