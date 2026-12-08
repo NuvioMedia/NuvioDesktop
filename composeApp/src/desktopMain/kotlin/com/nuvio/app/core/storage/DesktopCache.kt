@@ -81,7 +81,7 @@ internal object DesktopCache {
                 Files.move(pending, target, StandardCopyOption.REPLACE_EXISTING)
             }
         } finally {
-            Files.deleteIfExists(pending)
+            runCatching { Files.deleteIfExists(pending) }
         }
     }
 }
