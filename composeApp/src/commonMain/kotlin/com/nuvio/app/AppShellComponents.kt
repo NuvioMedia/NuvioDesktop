@@ -956,6 +956,7 @@ private fun DesktopSidebarItem(
         modifier = Modifier
             .fillMaxWidth()
             .height(DesktopSidebarItemHeight)
+            .padding(horizontal = 6.dp, vertical = 4.dp)
             .controllerFocusable(
                 id = id,
                 zone = ControllerFocusZone.Navigation,
@@ -965,8 +966,7 @@ private fun DesktopSidebarItem(
                 scaleOnFocus = 1.03f,
                 selectLabel = label,
                 onSelect = onClick,
-            )
-            .padding(horizontal = 6.dp, vertical = 4.dp),
+            ),
         color = Color.Transparent,
         shape = RoundedCornerShape(16.dp),
     ) {
