@@ -716,7 +716,7 @@ object WatchedRepository {
 
     private fun watchedDeleteTypesCompatible(remoteType: String, localType: String): Boolean {
         if (remoteType.equals(localType, ignoreCase = true)) return true
-        return remoteType.isSeriesLikeWatchingContentType() && localType.isSeriesLikeWatchingContentType()
+        return remoteType.isSeriesLikeWatchingContentType(includeAnime = true) && localType.isSeriesLikeWatchingContentType(includeAnime = true)
     }
 
     private fun itemsForSourceSnapshot(source: WatchProgressSource): List<WatchedItem> =
@@ -974,7 +974,7 @@ object WatchedRepository {
         todayIsoDate: String,
         isEpisodeCompleted: (com.nuvio.app.features.details.MetaVideo) -> Boolean = { false },
     ) {
-        if (!meta.type.isSeriesLikeWatchingContentType()) return
+        if (!meta.type.isSeriesLikeWatchingContentType(includeAnime = true)) return
 
         ensureLoaded()
         val shouldMarkSeriesWatched = reconcileFullyWatchedSeriesState(
@@ -1017,7 +1017,7 @@ object WatchedRepository {
         },
         isEpisodeCompleted: (MetaVideo) -> Boolean = { false },
     ): Boolean {
-        if (!meta.type.isSeriesLikeWatchingContentType()) return false
+        if (!meta.type.isSeriesLikeWatchingContentType(includeAnime = true)) return false
 
         val shouldMarkSeriesWatched = calculateFullyWatchedSeriesState(
             meta = meta,
@@ -1037,7 +1037,7 @@ object WatchedRepository {
         isEpisodeWatched: (MetaVideo) -> Boolean,
         isEpisodeCompleted: (MetaVideo) -> Boolean,
     ): Boolean {
-        if (!meta.type.isSeriesLikeWatchingContentType()) return false
+        if (!meta.type.isSeriesLikeWatchingContentType(includeAnime = true)) return false
 
         ensureLoaded()
         return meta.hasWatchedAllMainSeasonEpisodes(todayIsoDate) { episode ->
@@ -1050,7 +1050,7 @@ object WatchedRepository {
         type: String,
         isFullyWatched: Boolean,
     ) {
-        if (!type.isSeriesLikeWatchingContentType()) return
+        if (!type.isSeriesLikeWatchingContentType(includeAnime = true)) return
         ensureLoaded()
         updateFullyWatchedSeriesKey(
             key = watchedItemKey(type, id),

@@ -27,7 +27,7 @@ object WatchingActions {
     private val actionScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     suspend fun togglePosterWatched(preview: MetaPreview) {
-        if (!preview.type.isSeriesLikeWatchingContentType()) {
+        if (!preview.type.isSeriesLikeWatchingContentType(includeAnime = true)) {
             WatchedRepository.toggleWatched(preview.toWatchedItem(markedAtEpochMs = 0L))
             return
         }
@@ -142,7 +142,7 @@ object WatchingActions {
         meta: MetaDetails,
         todayIsoDate: String = CurrentDateProvider.todayIsoDate(),
     ) {
-        if (!meta.type.isSeriesLikeWatchingContentType()) return
+        if (!meta.type.isSeriesLikeWatchingContentType(includeAnime = true)) return
 
         WatchedRepository.reconcileSeriesWatchedState(
             meta = meta,
@@ -192,7 +192,7 @@ object WatchingActions {
             videoId = item.videoId,
             parentMetaId = item.parentMetaId,
         )
-        if (!item.parentMetaType.isSeriesLikeWatchingContentType()) return
+        if (!item.parentMetaType.isSeriesLikeWatchingContentType(includeAnime = true)) return
         actionScope.launch {
             MetaDetailsRepository.fetch(type = item.parentMetaType, id = item.parentMetaId)
                 ?.let { meta -> reconcileSeriesWatchedState(meta) }
