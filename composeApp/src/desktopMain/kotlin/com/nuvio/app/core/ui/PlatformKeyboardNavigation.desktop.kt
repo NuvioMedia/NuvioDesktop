@@ -78,14 +78,16 @@ private fun replayEnterAsKeyEvent() {
     val target = resolveComposeInputComponent() ?: return
     target.requestFocusInWindow()
     val timestamp = System.currentTimeMillis()
-    focusManager.redispatchEvent(
-        target,
-        KeyEvent(target, KeyEvent.KEY_PRESSED, timestamp, 0, KeyEvent.VK_ENTER, KeyEvent.CHAR_UNDEFINED),
-    )
-    focusManager.redispatchEvent(
-        target,
-        KeyEvent(target, KeyEvent.KEY_RELEASED, timestamp, 0, KeyEvent.VK_ENTER, KeyEvent.CHAR_UNDEFINED),
-    )
+    javax.swing.SwingUtilities.invokeLater {
+        focusManager.redispatchEvent(
+            target,
+            KeyEvent(target, KeyEvent.KEY_PRESSED, timestamp, 0, KeyEvent.VK_ENTER, KeyEvent.CHAR_UNDEFINED),
+        )
+        focusManager.redispatchEvent(
+            target,
+            KeyEvent(target, KeyEvent.KEY_RELEASED, timestamp, 0, KeyEvent.VK_ENTER, KeyEvent.CHAR_UNDEFINED),
+        )
+    }
 }
 
 /**
