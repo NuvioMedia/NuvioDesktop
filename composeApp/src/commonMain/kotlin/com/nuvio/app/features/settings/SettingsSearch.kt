@@ -984,13 +984,6 @@ internal fun settingsSearchEntries(
             pageLabel = notificationsPage,
             section = notificationsAlerts,
         )
-        addRow(
-            page = SettingsPage.Notifications,
-            key = "notification-test",
-            title = stringResource(Res.string.settings_notifications_test_title),
-            pageLabel = notificationsPage,
-            section = stringResource(Res.string.settings_notifications_section_test),
-        )
     }
 
     addRow(
