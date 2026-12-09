@@ -74,6 +74,7 @@ struct Player {
     bool overlayActive = true;   // controls currently visible/interacting
     int fadeTicks = 0;           // extra composite ticks to render the fade-out
     bool overlayPushed = false;  // an overlay is currently set on mpv
+    std::atomic<bool> audioErrorSeen{false};
     // Native mirror of the page's cursor-hiding (CSS cursor:none never takes
     // effect on the redirected overlay window — see setOverlayCursorHidden).
     GdkCursor *cursorVisible = nullptr;  // "default", owned
@@ -1705,6 +1706,16 @@ void runEventLoop(Player *player) {
             case MPV_EVENT_LOG_MESSAGE: {
                 auto *msg = static_cast<mpv_event_log_message *>(event->data);
                 if (msg) {
+                    if (msg->log_level <= MPV_LOG_LEVEL_ERROR && msg->text) {
+                        std::string prefix = msg->prefix ? msg->prefix : "";
+                        std::string text = msg->text;
+                        std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                        if (prefix.rfind("ad", 0) == 0 || prefix.rfind("ao", 0) == 0 ||
+                            text.find("audio decoder") != std::string::npos ||
+                            text.find("audio output") != std::string::npos) {
+                            player->audioErrorSeen.store(true);
+                        }
+                    }
                     NUVIO_LOG("mpv[%s] %s: %s", msg->level, msg->prefix, msg->text);
                     sendPlayerLog(env, player, msg);
                 }
@@ -1716,7 +1727,7 @@ void runEventLoop(Player *player) {
                     player->ended.store(true);
                 }
                 if (end && end->reason == MPV_END_FILE_REASON_ERROR) {
-                    sendPlayerEvent(env, player, "mpvEndFileError", end->error);
+                    sendPlayerEvent(env, player, player->audioErrorSeen.load() ? "mpvEndFileAudioError" : "mpvEndFileError", end->error);
                 }
                 break;
             }
@@ -1890,6 +1901,7 @@ JNIEXPORT jlong JNICALL NP(create)(
         mpv_set_option_string(m, "cursor-autohide", "no");
         mpv_set_option_string(m, "keep-open", "yes");
         mpv_set_option_string(m, "sub-ass-override", "no");
+        mpv_set_option_string(m, "stop-playback-on-init-failure", "no");
         mpv_set_option_string(m, "volume-max", "200");
         mpv_set_option_string(m, "idle", "yes");
         mpv_set_option_string(m, "vo", "gpu");
@@ -2023,6 +2035,7 @@ JNIEXPORT jlong JNICALL NP(create)(
     player->running.store(true);
     player->eventThread = std::thread(runEventLoop, player);
 
+    player->audioErrorSeen.store(false);
     std::string url = jstringToUtf8(env, sourceUrl);
     const char *cmd[] = {"loadfile", url.c_str(), nullptr};
     mpv_command(player->mpv, cmd);
