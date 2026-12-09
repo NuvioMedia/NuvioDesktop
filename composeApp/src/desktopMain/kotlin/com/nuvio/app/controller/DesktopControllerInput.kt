@@ -272,14 +272,12 @@ internal object DesktopControllerInput {
         // Under XWayland, XGetInputFocus returns None (0) or PointerRoot (1) while a native
         // Wayland client (e.g. a Steam game) holds focus.
         if (inputFocusXid == X11_NONE || inputFocusXid == X11_POINTER_ROOT) return false
-        // Prefer _NET_ACTIVE_WINDOW when the WM exposes it and we resolved our own X11 window IDs.
-        // This stays true during Linux video playback even when the embedded WebKitGTK overlay
-        // holds X input focus inside the AWT frame, and returns false when another X11/XWayland
-        // client is active.
-        if (activeWindowXid != null && ownWindowXids.isNotEmpty()) {
+        if (hasActiveAwtWindow) return true
+        // During Linux video playback the WebKitGTK controls overlay holds X input focus inside
+        // our AWT frame, which can mark AWT inactive while _NET_ACTIVE_WINDOW still points to us.
+        if (activeWindowXid != null) {
             return activeWindowXid != X11_NONE && activeWindowXid in ownWindowXids
         }
-        if (hasActiveAwtWindow) return true
         return inputFocusXid != null && inputFocusXid in ownWindowXids
     }
 
@@ -287,8 +285,11 @@ internal object DesktopControllerInput {
         window is Frame && (window.extendedState and Frame.ICONIFIED) != 0
 
     private fun visibleAppWindows(): List<Window> =
-        runCatching { Window.getWindows().filter { it.isShowing && !isWindowMinimized(it) } }
-            .getOrDefault(emptyList())
+        runCatching {
+            Window.getWindows().filter { window ->
+                runCatching { window.isShowing && !isWindowMinimized(window) }.getOrDefault(false)
+            }
+        }.getOrDefault(emptyList())
 
     private fun directionsFromAxes(
         x: Float,
@@ -541,11 +542,6 @@ internal object DesktopControllerInput {
     private const val X11_POINTER_ROOT = 1L
     private const val X11_XA_WINDOW = 33L
 
-    /**
-     * Queries X11 server/root focus state on its own [Display] connection from the SDL poller
-     * thread. Only touches server-level `XGetInputFocus` and the root window's `_NET_ACTIVE_WINDOW`
-     * property, so it cannot trigger a `BadWindow` X error on foreign client windows.
-     */
     private class LinuxX11ForegroundProbe private constructor(
         private val x11: X11Library,
         private val display: Pointer,
@@ -607,11 +603,7 @@ internal object DesktopControllerInput {
                 if (DesktopHostOs.current != DesktopHostOs.LINUX) return null
                 val x11 = listOf("X11", "libX11.so.6").firstNotNullOfOrNull { name ->
                     runCatching { Native.load(name, X11Library::class.java) }.getOrNull()
-                }
-                if (x11 == null) {
-                    log.w { "libX11 not available - falling back to AWT window activity for controller foreground check" }
-                    return null
-                }
+                } ?: return null
                 val display = runCatching { x11.XOpenDisplay(null) }.getOrNull() ?: return null
                 val root = runCatching { x11.XDefaultRootWindow(display) }.getOrNull()
                     ?: run {
@@ -644,16 +636,27 @@ internal object DesktopControllerInput {
         }
         val inputFocusXid = x11Probe.queryInputFocusXid()
         if (inputFocusXid == X11_NONE || inputFocusXid == X11_POINTER_ROOT) {
-            return false
+            return resolveLinuxForeground(
+                hasVisibleWindow = true,
+                hasActiveAwtWindow = hasActiveAwtWindow,
+                ownWindowXids = emptySet(),
+                x11Available = true,
+                inputFocusXid = inputFocusXid,
+                activeWindowXid = null,
+            )
         }
-        val ownXids = windows.mapNotNullTo(HashSet()) { window ->
-            runCatching { AwtNativeViewResolver.resolveNativeViewPointer(window) and 0xFFFFFFFFL }
-                .getOrNull()
-        }
-        val activeWindowXid = if (ownXids.isNotEmpty()) {
-            x11Probe.queryNetActiveWindowXid()
+        val ownXids = if (hasActiveAwtWindow) {
+            emptySet()
         } else {
+            windows.mapNotNullTo(HashSet()) { window ->
+                runCatching { AwtNativeViewResolver.resolveNativeViewPointer(window) and 0xFFFFFFFFL }
+                    .getOrNull()
+            }
+        }
+        val activeWindowXid = if (hasActiveAwtWindow || ownXids.isEmpty()) {
             null
+        } else {
+            x11Probe.queryNetActiveWindowXid()
         }
         return resolveLinuxForeground(
             hasVisibleWindow = true,
