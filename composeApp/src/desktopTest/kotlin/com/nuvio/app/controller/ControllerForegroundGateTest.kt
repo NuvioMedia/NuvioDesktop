@@ -117,4 +117,175 @@ class ControllerForegroundGateTest {
         assertEquals(listOf<ControllerEvent>(ControllerEvent.ButtonReleased(XboxButton.A)), events)
         assertFalse(gate.allow(false, pad, analog, emptySet(), emptySet()))
     }
+
+    @Test
+    fun multiPadBlockAllReleasesEveryPadAndSuppressesHeldInputsOnReturn() {
+        val padTwo = PadState(dispatch = events::add)
+        val pads = listOf(pad, padTwo)
+
+        assertFalse(gate.beginForegroundTick())
+        pad.update(emptySet(), setOf(XboxButton.A), now = 1_000L)
+        padTwo.update(emptySet(), setOf(XboxButton.B), now = 1_000L)
+        analog.update(0f, 0.7f, now = 1_000L)
+        events.clear()
+
+        // Losing focus releases every connected pad and stops the shared scroll once.
+        gate.blockAll(pads, analog)
+        gate.blockAll(pads, analog)
+        assertEquals(
+            listOf(
+                ControllerEvent.ButtonReleased(XboxButton.A),
+                ControllerEvent.ButtonReleased(XboxButton.B),
+                ControllerEvent.AnalogScroll(0f, 0f),
+            ),
+            events,
+        )
+        events.clear()
+
+        // Returning to foreground suppresses buttons and stick deflections still held from another app.
+        assertTrue(gate.beginForegroundTick())
+        assertFalse(gate.beginForegroundTick())
+        pad.suppressHeld(setOf(ControllerDirection.Left), setOf(XboxButton.A))
+        padTwo.suppressHeld(emptySet(), setOf(XboxButton.X))
+        analog.suppressUntilCentered()
+
+        pad.update(setOf(ControllerDirection.Left), setOf(XboxButton.A), now = 2_000L)
+        padTwo.update(emptySet(), setOf(XboxButton.X), now = 2_000L)
+        analog.update(0f, 0.9f, now = 2_000L)
+        assertTrue(events.isEmpty(), "held inputs fired across pads on return: $events")
+
+        // Releasing and recentering re-arms normal input.
+        pad.update(emptySet(), emptySet(), now = 2_100L)
+        padTwo.update(emptySet(), emptySet(), now = 2_100L)
+        analog.update(0f, 0f, now = 2_100L)
+        assertTrue(events.isEmpty())
+
+        padTwo.update(emptySet(), setOf(XboxButton.X), now = 2_200L)
+        analog.update(0f, 0.5f, now = 2_200L)
+        assertEquals(
+            listOf(
+                ControllerEvent.ButtonPressed(XboxButton.X),
+                ControllerEvent.AnalogScroll(0f, 0.5f),
+            ),
+            events,
+        )
+    }
+
+    @Test
+    fun linuxForegroundBlocksWhenWindowIsHiddenOrWaylandAppHoldsFocus() {
+        assertFalse(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = false,
+                hasActiveAwtWindow = true,
+                ownWindowXids = setOf(0x1001L),
+                x11Available = true,
+                inputFocusXid = 0x1001L,
+                activeWindowXid = 0x1001L,
+            ),
+        )
+        // Wayland-native foreground app (e.g. a Steam game under KDE Plasma 6) yields None or PointerRoot.
+        assertFalse(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                hasActiveAwtWindow = true,
+                ownWindowXids = setOf(0x1001L),
+                x11Available = true,
+                inputFocusXid = 0L,
+                activeWindowXid = 0x1001L,
+            ),
+        )
+        assertFalse(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                hasActiveAwtWindow = true,
+                ownWindowXids = setOf(0x1001L),
+                x11Available = true,
+                inputFocusXid = 1L,
+                activeWindowXid = 0x1001L,
+            ),
+        )
+    }
+
+    @Test
+    fun linuxForegroundStaysTrueDuringEmbeddedPlayerOverlayFocusAndFalseForOtherX11Apps() {
+        // Embedded WebKitGTK controls overlay holds X input focus (0x2002), while _NET_ACTIVE_WINDOW
+        // still identifies our AWT top-level window (0x1001).
+        assertTrue(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                hasActiveAwtWindow = false,
+                ownWindowXids = setOf(0x1001L),
+                x11Available = true,
+                inputFocusXid = 0x2002L,
+                activeWindowXid = 0x1001L,
+            ),
+        )
+        // Another X11/XWayland window (e.g. a Proton game) is active.
+        assertFalse(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                hasActiveAwtWindow = false,
+                ownWindowXids = setOf(0x1001L),
+                x11Available = true,
+                inputFocusXid = 0x9999L,
+                activeWindowXid = 0x9999L,
+            ),
+        )
+        // Even if AWT reports stale active state, _NET_ACTIVE_WINDOW pointing at another client wins.
+        assertFalse(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                hasActiveAwtWindow = true,
+                ownWindowXids = setOf(0x1001L),
+                x11Available = true,
+                inputFocusXid = 0x9999L,
+                activeWindowXid = 0x9999L,
+            ),
+        )
+    }
+
+    @Test
+    fun linuxForegroundFallsBackCleanlyWhenX11OrNetActiveWindowIsUnavailable() {
+        assertTrue(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                hasActiveAwtWindow = true,
+                ownWindowXids = emptySet(),
+                x11Available = false,
+                inputFocusXid = null,
+                activeWindowXid = null,
+            ),
+        )
+        assertFalse(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                hasActiveAwtWindow = false,
+                ownWindowXids = emptySet(),
+                x11Available = false,
+                inputFocusXid = null,
+                activeWindowXid = null,
+            ),
+        )
+        // WM without _NET_ACTIVE_WINDOW falls back to AWT activity and own XID match.
+        assertTrue(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                hasActiveAwtWindow = true,
+                ownWindowXids = setOf(0x1001L),
+                x11Available = true,
+                inputFocusXid = 0x1001L,
+                activeWindowXid = null,
+            ),
+        )
+        assertFalse(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                hasActiveAwtWindow = false,
+                ownWindowXids = setOf(0x1001L),
+                x11Available = true,
+                inputFocusXid = 0x9999L,
+                activeWindowXid = null,
+            ),
+        )
+    }
 }
