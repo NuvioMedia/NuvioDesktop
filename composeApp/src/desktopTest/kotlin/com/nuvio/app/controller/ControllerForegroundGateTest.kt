@@ -203,22 +203,67 @@ class ControllerForegroundGateTest {
     }
 
     @Test
-    fun linuxForegroundIsFalseWhenInputFocusIsNoneOrPointerRoot() {
+    fun linuxForegroundIsFalseWhenInputFocusIsNone() {
         // Under XWayland, focusing a Wayland-native game can leave _NET_ACTIVE_WINDOW stale
-        // while XGetInputFocus drops to None (0) or PointerRoot (1).
-        for (nonWindowFocus in listOf(0L, 1L)) {
-            assertFalse(
-                DesktopControllerInput.resolveLinuxForeground(
-                    hasVisibleWindow = true,
-                    awtActive = false,
-                    nuvioWindowXids = setOf(0x1234L),
-                    x11Available = true,
-                    inputFocusXid = nonWindowFocus,
-                    activeWindowXid = 0x1234L,
-                ),
-                "expected false for inputFocusXid=$nonWindowFocus",
-            )
-        }
+        // while XGetInputFocus drops to None (0).
+        assertFalse(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                awtActive = false,
+                nuvioWindowXids = setOf(0x1234L),
+                x11Available = true,
+                inputFocusXid = 0L,
+                activeWindowXid = 0x1234L,
+            ),
+        )
+    }
+
+    @Test
+    fun linuxForegroundHandlesPointerRootForFocusFollowsMouseAndGamescope() {
+        // Focus-follows-mouse WM or gamescope with Nuvio active: allowed.
+        assertTrue(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                awtActive = true,
+                nuvioWindowXids = setOf(0x1234L),
+                x11Available = true,
+                inputFocusXid = 1L,
+                activeWindowXid = 0x1234L,
+            ),
+        )
+        // Focus-follows-mouse WM without _NET_ACTIVE_WINDOW: allowed when AWT reports active.
+        assertTrue(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                awtActive = true,
+                nuvioWindowXids = setOf(0x1234L),
+                x11Available = true,
+                inputFocusXid = 1L,
+                activeWindowXid = null,
+            ),
+        )
+        // PointerRoot with AWT inactive (e.g. stale _NET_ACTIVE_WINDOW under another app): blocked.
+        assertFalse(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                awtActive = false,
+                nuvioWindowXids = setOf(0x1234L),
+                x11Available = true,
+                inputFocusXid = 1L,
+                activeWindowXid = 0x1234L,
+            ),
+        )
+        // PointerRoot with another X11 window active: blocked.
+        assertFalse(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                awtActive = true,
+                nuvioWindowXids = setOf(0x1234L),
+                x11Available = true,
+                inputFocusXid = 1L,
+                activeWindowXid = 0x5678L,
+            ),
+        )
     }
 
     @Test

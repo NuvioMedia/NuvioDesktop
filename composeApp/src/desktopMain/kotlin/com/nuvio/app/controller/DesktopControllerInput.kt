@@ -29,6 +29,7 @@ import com.sun.jna.ptr.NativeLongByReference
 import com.sun.jna.ptr.PointerByReference
 import java.awt.Frame
 import java.awt.Window
+import java.util.IdentityHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.max
@@ -37,6 +38,7 @@ internal object DesktopControllerInput {
     private val log = Logger.withTag("ControllerInput")
 
     private const val POLL_INTERVAL_MS = 8L
+    private const val FOREGROUND_CHECK_INTERVAL_MS = 100L
     private const val RESCAN_INTERVAL_MS = 1_000L
     private const val REPEAT_FIRST_DELAY_MS = 320L
     private const val REPEAT_INTERVAL_MS = 105L
@@ -595,8 +597,11 @@ internal object DesktopControllerInput {
      * Resolves whether Nuvio is in the foreground on Linux (native X11 or XWayland).
      *
      * Uses both [inputFocusXid] (`XGetInputFocus`) and [activeWindowXid] (`_NET_ACTIVE_WINDOW`):
-     * - Under XWayland, focusing a Wayland-native app drops `XGetInputFocus` to `None`/`PointerRoot`
-     *   (or a compositor placeholder window outside [nuvioWindowXids]).
+     * - Under XWayland, focusing a Wayland-native app drops `XGetInputFocus` to `None` (or a
+     *   compositor placeholder window outside [nuvioWindowXids]).
+     * - Focus-follows-mouse WMs and gamescope can report `PointerRoot` while Nuvio is active; in
+     *   that case we require [awtActive] (and a matching `_NET_ACTIVE_WINDOW` when available) so
+     *   they keep working without leaking input on stale `_NET_ACTIVE_WINDOW`.
      * - During embedded Linux video playback, the reparented WebKitGTK controls overlay holds
      *   `XGetInputFocus` (so `awtActive` may be false), while `_NET_ACTIVE_WINDOW` stays on Nuvio's
      *   top-level AWT window XID.
@@ -611,8 +616,14 @@ internal object DesktopControllerInput {
     ): Boolean {
         if (!hasVisibleWindow) return false
         if (!x11Available) return awtActive
-        if (inputFocusXid == null || inputFocusXid == X11_NONE || inputFocusXid == X11_POINTER_ROOT) {
-            return false
+        if (inputFocusXid == null || inputFocusXid == X11_NONE) return false
+        if (inputFocusXid == X11_POINTER_ROOT) {
+            if (!awtActive) return false
+            if (activeWindowXid != null) {
+                if (activeWindowXid == X11_NONE) return false
+                if (nuvioWindowXids.isNotEmpty()) return activeWindowXid in nuvioWindowXids
+            }
+            return true
         }
         if (activeWindowXid != null) {
             if (activeWindowXid == X11_NONE) return false
@@ -623,20 +634,42 @@ internal object DesktopControllerInput {
         return awtActive
     }
 
-    private fun isSdlAppInForeground(linuxProbe: LinuxX11ForegroundProbe?): Boolean {
+    private fun isSdlAppInForeground(
+        linuxProbe: LinuxX11ForegroundProbe?,
+        windowXidCache: IdentityHashMap<Window, Long>,
+    ): Boolean {
         val visibleWindows = Window.getWindows().filter { window ->
             window.isShowing && (window !is Frame || (window.extendedState and Frame.ICONIFIED) == 0)
         }
-        if (visibleWindows.isEmpty()) return false
+        if (visibleWindows.isEmpty()) {
+            windowXidCache.clear()
+            return false
+        }
         val awtActive = visibleWindows.any { it.isActive }
         if (DesktopHostOs.current != DesktopHostOs.LINUX) return awtActive
 
-        val nuvioXids = visibleWindows.mapNotNull { window ->
-            if (!window.isDisplayable) return@mapNotNull null
-            runCatching { AwtNativeViewResolver.resolveNativeViewPointer(window) }
+        // Prune hidden/disposed windows so recreated AWT peers resolve fresh XIDs,
+        // while avoiding repeated reflection lookups for already-seen visible windows.
+        windowXidCache.keys.retainAll(visibleWindows.toSet())
+        val nuvioXids = HashSet<Long>(visibleWindows.size)
+        for (window in visibleWindows) {
+            if (!window.isDisplayable) {
+                windowXidCache.remove(window)
+                continue
+            }
+            val cached = windowXidCache[window]
+            if (cached != null) {
+                nuvioXids += cached
+                continue
+            }
+            val resolved = runCatching { AwtNativeViewResolver.resolveNativeViewPointer(window) }
                 .getOrNull()
                 ?.takeIf { it != 0L }
-        }.toSet()
+            if (resolved != null) {
+                windowXidCache[window] = resolved
+                nuvioXids += resolved
+            }
+        }
         val snapshot = linuxProbe?.query()
         return resolveLinuxForeground(
             hasVisibleWindow = true,
@@ -727,7 +760,10 @@ internal object DesktopControllerInput {
         } else {
             null
         }
+        val windowXidCache = IdentityHashMap<Window, Long>()
         var lastScan = 0L
+        var lastForegroundCheckAt = 0L
+        var appInForeground = true
 
         try {
             while (running && !Thread.currentThread().isInterrupted) {
@@ -769,7 +805,12 @@ internal object DesktopControllerInput {
                     }
                 }
 
-                if (!isSdlAppInForeground(linuxProbe)) {
+                if (lastForegroundCheckAt == 0L || now - lastForegroundCheckAt >= FOREGROUND_CHECK_INTERVAL_MS) {
+                    lastForegroundCheckAt = now
+                    appInForeground = isSdlAppInForeground(linuxProbe, windowXidCache)
+                }
+
+                if (!appInForeground) {
                     gate.onBackground(padStates.values, analog)
                 } else {
                     val returning = gate.onForeground(analog)
