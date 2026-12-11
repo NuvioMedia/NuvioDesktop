@@ -178,6 +178,10 @@ jobs:
           MACOS_ARCH: ${{ matrix.arch }}
         run: git lfs pull --include="composeApp/src/desktopMain/native/macos/runtime/${MACOS_ARCH}/**" --exclude=""
 
+      - name: Smoke-test bundled arm64 libmpv
+        if: matrix.arch == 'arm64'
+        run: bash scripts/check-macos-libmpv.sh composeApp/src/desktopMain/native/macos/runtime/arm64
+
       - name: Set up Java
         uses: actions/setup-java@v5
         with:
