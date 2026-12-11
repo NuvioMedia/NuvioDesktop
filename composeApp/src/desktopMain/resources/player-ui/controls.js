@@ -2904,10 +2904,13 @@ const renderChrome = () => {
   setVisible(chaptersButton, hasChapters);
   setTextContent(chaptersLabel, state.chaptersLabel || "Chapters");
   setActionButtonLabel("chapters", state.chaptersLabel || "Chapters");
+  const hasStreamInfo = Array.isArray(state.streamInfoSections) && state.streamInfoSections.length > 0;
+  setVisible(streamInfoButton, hasStreamInfo);
   setTextContent(streamInfoLabel, state.streamInfoLabel || "Stream info");
   setActionButtonLabel("streamInfo", state.streamInfoLabel || "Stream info");
   renderChapterMarks();
   if (!hasChapters && activeModal === "chapters") closePlayerModal(false);
+  if (!hasStreamInfo && activeModal === "streamInfo") closePlayerModal(false);
   syncActionFocusState();
 
   const playPauseLabel = isPlaying ? state.pauseLabel : state.playLabel;
@@ -3328,6 +3331,9 @@ document.querySelectorAll("[data-command]").forEach(button => {
       return;
     }
     if (command === "streamInfo") {
+      if (!Array.isArray(state.streamInfoSections) || state.streamInfoSections.length === 0) {
+        return;
+      }
       streamInfoSignature = "";
       send("streamInfo", 0);
       openPlayerModal("streamInfo");

@@ -224,6 +224,7 @@ fun TrailerPlayerPopup(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
                     .aspectRatio(16f / 9f),
+                title = headerSubtitle.ifBlank { headerType },
                 onBack = dismissSheet,
                 onToggleFullscreen = toggleFullscreen,
                 onEscapeFullscreen = dismissSheet,
