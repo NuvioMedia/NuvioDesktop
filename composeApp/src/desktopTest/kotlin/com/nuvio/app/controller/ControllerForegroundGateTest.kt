@@ -117,4 +117,239 @@ class ControllerForegroundGateTest {
         assertEquals(listOf<ControllerEvent>(ControllerEvent.ButtonReleased(XboxButton.A)), events)
         assertFalse(gate.allow(false, pad, analog, emptySet(), emptySet()))
     }
+
+    @Test
+    fun multiPadBackgroundReleasesAllPadsAndStopsScrollOnce() {
+        val pad1 = PadState(dispatch = events::add)
+        val pad2 = PadState(dispatch = events::add)
+        val sharedAnalog = AnalogScrollState(dispatch = events::add)
+        val multiGate = ForegroundGate()
+
+        assertFalse(multiGate.onForeground(sharedAnalog))
+        pad1.update(emptySet(), setOf(XboxButton.A), 1_000L)
+        pad2.update(emptySet(), setOf(XboxButton.B), 1_000L)
+        sharedAnalog.update(0f, 0.8f, 1_000L)
+        events.clear()
+
+        multiGate.onBackground(listOf(pad1, pad2), sharedAnalog)
+        multiGate.onBackground(listOf(pad1, pad2), sharedAnalog)
+
+        assertEquals(
+            listOf(
+                ControllerEvent.ButtonReleased(XboxButton.A),
+                ControllerEvent.ButtonReleased(XboxButton.B),
+                ControllerEvent.AnalogScroll(0f, 0f),
+            ),
+            events,
+        )
+    }
+
+    @Test
+    fun multiPadReturnToForegroundSuppressesHeldInputsUntilReleased() {
+        val pad1 = PadState(dispatch = events::add)
+        val pad2 = PadState(dispatch = events::add)
+        val sharedAnalog = AnalogScrollState(dispatch = events::add)
+        val multiGate = ForegroundGate()
+
+        multiGate.onBackground(listOf(pad1, pad2), sharedAnalog)
+
+        // First foreground tick: returning == true, held inputs on both pads and stick are suppressed.
+        assertTrue(multiGate.onForeground(sharedAnalog))
+        pad1.suppressHeld(setOf(ControllerDirection.Down), setOf(XboxButton.A))
+        pad1.update(setOf(ControllerDirection.Down), setOf(XboxButton.A), 100L)
+        pad2.suppressHeld(emptySet(), setOf(XboxButton.X))
+        pad2.update(emptySet(), setOf(XboxButton.X), 100L)
+        sharedAnalog.update(0f, 0.7f, 100L)
+        assertTrue(events.isEmpty(), "held inputs fired on return: $events")
+
+        // Second foreground tick: returning == false, still-held inputs stay suppressed.
+        assertFalse(multiGate.onForeground(sharedAnalog))
+        pad1.update(setOf(ControllerDirection.Down), setOf(XboxButton.A), 2_000L)
+        pad2.update(emptySet(), setOf(XboxButton.X), 2_000L)
+        sharedAnalog.update(0f, 0.7f, 2_000L)
+        assertTrue(events.isEmpty(), "held inputs fired while still held: $events")
+
+        // Release and center, then fresh presses fire normally.
+        pad1.update(emptySet(), emptySet(), 2_100L)
+        pad2.update(emptySet(), emptySet(), 2_100L)
+        sharedAnalog.update(0f, 0f, 2_100L)
+        assertTrue(events.isEmpty(), "unseen release fired: $events")
+
+        pad1.update(emptySet(), setOf(XboxButton.A), 2_200L)
+        pad2.update(emptySet(), setOf(XboxButton.X), 2_200L)
+        sharedAnalog.update(0f, 0.6f, 2_200L)
+        assertEquals(
+            listOf(
+                ControllerEvent.ButtonPressed(XboxButton.A),
+                ControllerEvent.ButtonPressed(XboxButton.X),
+                ControllerEvent.AnalogScroll(0f, 0.6f),
+            ),
+            events,
+        )
+    }
+
+    @Test
+    fun linuxForegroundIsFalseWhenNoVisibleWindowExists() {
+        assertFalse(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = false,
+                awtActive = true,
+                nuvioWindowXids = setOf(0x1234L),
+                x11Available = true,
+                inputFocusXid = 0x1234L,
+                activeWindowXid = 0x1234L,
+            ),
+        )
+    }
+
+    @Test
+    fun linuxForegroundIsFalseWhenInputFocusIsNone() {
+        // Under XWayland, focusing a Wayland-native game can leave _NET_ACTIVE_WINDOW stale
+        // while XGetInputFocus drops to None (0).
+        assertFalse(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                awtActive = false,
+                nuvioWindowXids = setOf(0x1234L),
+                x11Available = true,
+                inputFocusXid = 0L,
+                activeWindowXid = 0x1234L,
+            ),
+        )
+    }
+
+    @Test
+    fun linuxForegroundHandlesPointerRootForFocusFollowsMouseAndGamescope() {
+        // Focus-follows-mouse WM or gamescope with Nuvio active: allowed.
+        assertTrue(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                awtActive = true,
+                nuvioWindowXids = setOf(0x1234L),
+                x11Available = true,
+                inputFocusXid = 1L,
+                activeWindowXid = 0x1234L,
+            ),
+        )
+        // Focus-follows-mouse WM without _NET_ACTIVE_WINDOW: allowed when AWT reports active.
+        assertTrue(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                awtActive = true,
+                nuvioWindowXids = setOf(0x1234L),
+                x11Available = true,
+                inputFocusXid = 1L,
+                activeWindowXid = null,
+            ),
+        )
+        // PointerRoot with AWT inactive (e.g. stale _NET_ACTIVE_WINDOW under another app): blocked.
+        assertFalse(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                awtActive = false,
+                nuvioWindowXids = setOf(0x1234L),
+                x11Available = true,
+                inputFocusXid = 1L,
+                activeWindowXid = 0x1234L,
+            ),
+        )
+        // PointerRoot with another X11 window active: blocked.
+        assertFalse(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                awtActive = true,
+                nuvioWindowXids = setOf(0x1234L),
+                x11Available = true,
+                inputFocusXid = 1L,
+                activeWindowXid = 0x5678L,
+            ),
+        )
+    }
+
+    @Test
+    fun linuxForegroundIsTrueWhenActiveWindowMatchesNuvioEvenWithEmbeddedOverlayFocus() {
+        // During Linux video playback, WebKitGTK overlay holds X input focus (0x9999),
+        // while _NET_ACTIVE_WINDOW still points to Nuvio's top-level AWT window (0x1234).
+        assertTrue(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                awtActive = false,
+                nuvioWindowXids = setOf(0x1234L),
+                x11Available = true,
+                inputFocusXid = 0x9999L,
+                activeWindowXid = 0x1234L,
+            ),
+        )
+    }
+
+    @Test
+    fun linuxForegroundIsFalseWhenAnotherX11WindowIsActive() {
+        assertFalse(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                awtActive = false,
+                nuvioWindowXids = setOf(0x1234L),
+                x11Available = true,
+                inputFocusXid = 0x5678L,
+                activeWindowXid = 0x5678L,
+            ),
+        )
+        assertFalse(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                awtActive = true,
+                nuvioWindowXids = setOf(0x1234L),
+                x11Available = true,
+                inputFocusXid = 0x5678L,
+                activeWindowXid = 0L,
+            ),
+        )
+    }
+
+    @Test
+    fun linuxForegroundFallsBackWhenActiveWindowPropertyOrX11IsUnavailable() {
+        // WM without _NET_ACTIVE_WINDOW: direct input focus match succeeds.
+        assertTrue(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                awtActive = false,
+                nuvioWindowXids = setOf(0x1234L),
+                x11Available = true,
+                inputFocusXid = 0x1234L,
+                activeWindowXid = null,
+            ),
+        )
+        // WM without _NET_ACTIVE_WINDOW and foreign focus: falls back to AWT active state.
+        assertFalse(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                awtActive = false,
+                nuvioWindowXids = setOf(0x1234L),
+                x11Available = true,
+                inputFocusXid = 0x5678L,
+                activeWindowXid = null,
+            ),
+        )
+        // X11 unavailable: falls back to AWT active state.
+        assertTrue(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                awtActive = true,
+                nuvioWindowXids = emptySet(),
+                x11Available = false,
+                inputFocusXid = null,
+                activeWindowXid = null,
+            ),
+        )
+        assertFalse(
+            DesktopControllerInput.resolveLinuxForeground(
+                hasVisibleWindow = true,
+                awtActive = false,
+                nuvioWindowXids = emptySet(),
+                x11Available = false,
+                inputFocusXid = null,
+                activeWindowXid = null,
+            ),
+        )
+    }
 }

@@ -11,18 +11,25 @@
  * Both backends normalise their input into the same events and feed [ControllerManager], so the
  * spatial focus engine is platform independent.
  *
- * XInput reports the pad to every process, focused or not, so on Windows input is dropped while
+ * Both XInput and SDL2 report the pad to every process, focused or not, so input is dropped while
  * another application is in front (see [ForegroundGate]).
  */
 package com.nuvio.app.controller
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.features.player.desktop.AwtNativeViewResolver
 import com.nuvio.app.features.player.desktop.DesktopHostOs
 import com.sun.jna.Library
 import com.sun.jna.Native
+import com.sun.jna.NativeLong
 import com.sun.jna.Pointer
 import com.sun.jna.Structure
 import com.sun.jna.ptr.IntByReference
+import com.sun.jna.ptr.NativeLongByReference
+import com.sun.jna.ptr.PointerByReference
+import java.awt.Frame
+import java.awt.Window
+import java.util.IdentityHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.max
@@ -31,6 +38,7 @@ internal object DesktopControllerInput {
     private val log = Logger.withTag("ControllerInput")
 
     private const val POLL_INTERVAL_MS = 8L
+    private const val FOREGROUND_CHECK_INTERVAL_MS = 100L
     private const val RESCAN_INTERVAL_MS = 1_000L
     private const val REPEAT_FIRST_DELAY_MS = 320L
     private const val REPEAT_INTERVAL_MS = 105L
@@ -227,6 +235,28 @@ internal object DesktopControllerInput {
                 analog.suppressUntilCentered()
                 inForeground = true
             }
+            return true
+        }
+
+        /**
+         * Transitions the gate into the background, releasing held buttons across every connected
+         * pad and stopping right-stick scroll once.
+         */
+        fun onBackground(pads: Collection<PadState>, analog: AnalogScrollState) {
+            if (!inForeground) return
+            pads.forEach { it.releaseAll() }
+            analog.stop()
+            inForeground = false
+        }
+
+        /**
+         * Transitions the gate back into the foreground. Returns true on the transition tick so
+         * each connected pad can suppress inputs that were already held for another app.
+         */
+        fun onForeground(analog: AnalogScrollState): Boolean {
+            if (inForeground) return false
+            analog.suppressUntilCentered()
+            inForeground = true
             return true
         }
     }
@@ -435,6 +465,222 @@ internal object DesktopControllerInput {
 
     // ------------------------------------------------------------------ Linux/macOS: SDL2
 
+    interface X11Library : Library {
+        fun XOpenDisplay(displayName: String?): Pointer?
+        fun XCloseDisplay(display: Pointer): Int
+        fun XDefaultRootWindow(display: Pointer): NativeLong
+        fun XInternAtom(display: Pointer, atomName: String, onlyIfExists: Int): NativeLong
+        fun XGetInputFocus(
+            display: Pointer,
+            focusReturn: NativeLongByReference,
+            revertToReturn: IntByReference,
+        ): Int
+        fun XGetWindowProperty(
+            display: Pointer,
+            window: NativeLong,
+            property: NativeLong,
+            longOffset: NativeLong,
+            longLength: NativeLong,
+            delete: Int,
+            reqType: NativeLong,
+            actualTypeReturn: NativeLongByReference,
+            actualFormatReturn: IntByReference,
+            nitemsReturn: NativeLongByReference,
+            bytesAfterReturn: NativeLongByReference,
+            propReturn: PointerByReference,
+        ): Int
+        fun XFree(data: Pointer): Int
+    }
+
+    private const val X11_NONE = 0L
+    private const val X11_POINTER_ROOT = 1L
+    private const val X11_XA_WINDOW = 33L
+
+    internal data class X11FocusSnapshot(
+        val inputFocusXid: Long,
+        val activeWindowXid: Long?,
+    )
+
+    /**
+     * Dedicated X11 connection for the controller polling thread so focus queries never touch
+     * AWT/GTK Xlib state and never query foreign window XIDs (avoiding BadWindow races).
+     */
+    internal class LinuxX11ForegroundProbe private constructor(
+        private val x11: X11Library,
+        private val display: Pointer,
+        private val rootWindow: NativeLong,
+        private val netActiveWindowAtom: NativeLong,
+    ) : AutoCloseable {
+        fun query(): X11FocusSnapshot? = runCatching {
+            val focusRef = NativeLongByReference()
+            val revertRef = IntByReference()
+            x11.XGetInputFocus(display, focusRef, revertRef)
+            val inputFocusXid = focusRef.value.toLong()
+
+            val activeWindowXid = if (netActiveWindowAtom.toLong() != X11_NONE) {
+                readActiveWindowXid()
+            } else {
+                null
+            }
+            X11FocusSnapshot(
+                inputFocusXid = inputFocusXid,
+                activeWindowXid = activeWindowXid,
+            )
+        }.getOrNull()
+
+        private fun readActiveWindowXid(): Long? {
+            val actualType = NativeLongByReference()
+            val actualFormat = IntByReference()
+            val nitems = NativeLongByReference()
+            val bytesAfter = NativeLongByReference()
+            val prop = PointerByReference()
+            val status = x11.XGetWindowProperty(
+                display,
+                rootWindow,
+                netActiveWindowAtom,
+                NativeLong(0L),
+                NativeLong(1L),
+                0,
+                NativeLong(X11_XA_WINDOW),
+                actualType,
+                actualFormat,
+                nitems,
+                bytesAfter,
+                prop,
+            )
+            val data = prop.value
+            try {
+                if (status != 0 || data == null || actualFormat.value != 32 || nitems.value.toLong() < 1L) {
+                    return null
+                }
+                return data.getNativeLong(0).toLong()
+            } finally {
+                if (data != null) {
+                    runCatching { x11.XFree(data) }
+                }
+            }
+        }
+
+        override fun close() {
+            runCatching { x11.XCloseDisplay(display) }
+        }
+
+        companion object {
+            fun open(): LinuxX11ForegroundProbe? {
+                val x11 = loadX11() ?: return null
+                val display = runCatching { x11.XOpenDisplay(null) }.getOrNull()
+                if (display == null) {
+                    log.w { "XOpenDisplay failed - falling back to AWT focus detection" }
+                    return null
+                }
+                return runCatching {
+                    val root = x11.XDefaultRootWindow(display)
+                    val atom = x11.XInternAtom(display, "_NET_ACTIVE_WINDOW", 1)
+                    LinuxX11ForegroundProbe(x11, display, root, atom)
+                }.onFailure {
+                    runCatching { x11.XCloseDisplay(display) }
+                }.getOrNull()
+            }
+
+            private fun loadX11(): X11Library? {
+                for (name in listOf("X11", "libX11.so.6")) {
+                    runCatching { Native.load(name, X11Library::class.java) }
+                        .onSuccess { return it }
+                }
+                log.w { "libX11 not found - falling back to AWT focus detection" }
+                return null
+            }
+        }
+    }
+
+    /**
+     * Resolves whether Nuvio is in the foreground on Linux (native X11 or XWayland).
+     *
+     * Uses both [inputFocusXid] (`XGetInputFocus`) and [activeWindowXid] (`_NET_ACTIVE_WINDOW`):
+     * - Under XWayland, focusing a Wayland-native app drops `XGetInputFocus` to `None` (or a
+     *   compositor placeholder window outside [nuvioWindowXids]).
+     * - Focus-follows-mouse WMs and gamescope can report `PointerRoot` while Nuvio is active; in
+     *   that case we require [awtActive] (and a matching `_NET_ACTIVE_WINDOW` when available) so
+     *   they keep working without leaking input on stale `_NET_ACTIVE_WINDOW`.
+     * - During embedded Linux video playback, the reparented WebKitGTK controls overlay holds
+     *   `XGetInputFocus` (so `awtActive` may be false), while `_NET_ACTIVE_WINDOW` stays on Nuvio's
+     *   top-level AWT window XID.
+     */
+    internal fun resolveLinuxForeground(
+        hasVisibleWindow: Boolean,
+        awtActive: Boolean,
+        nuvioWindowXids: Set<Long>,
+        x11Available: Boolean,
+        inputFocusXid: Long?,
+        activeWindowXid: Long?,
+    ): Boolean {
+        if (!hasVisibleWindow) return false
+        if (!x11Available) return awtActive
+        if (inputFocusXid == null || inputFocusXid == X11_NONE) return false
+        if (inputFocusXid == X11_POINTER_ROOT) {
+            if (!awtActive) return false
+            if (activeWindowXid != null) {
+                if (activeWindowXid == X11_NONE) return false
+                if (nuvioWindowXids.isNotEmpty()) return activeWindowXid in nuvioWindowXids
+            }
+            return true
+        }
+        if (activeWindowXid != null) {
+            if (activeWindowXid == X11_NONE) return false
+            if (nuvioWindowXids.isNotEmpty()) return activeWindowXid in nuvioWindowXids
+            return awtActive
+        }
+        if (nuvioWindowXids.isNotEmpty() && inputFocusXid in nuvioWindowXids) return true
+        return awtActive
+    }
+
+    private fun isSdlAppInForeground(
+        linuxProbe: LinuxX11ForegroundProbe?,
+        windowXidCache: IdentityHashMap<Window, Long>,
+    ): Boolean {
+        val visibleWindows = Window.getWindows().filter { window ->
+            window.isShowing && (window !is Frame || (window.extendedState and Frame.ICONIFIED) == 0)
+        }
+        if (visibleWindows.isEmpty()) {
+            windowXidCache.clear()
+            return false
+        }
+        val awtActive = visibleWindows.any { it.isActive }
+        if (DesktopHostOs.current != DesktopHostOs.LINUX) return awtActive
+
+        // Prune hidden/disposed windows so recreated AWT peers resolve fresh XIDs,
+        // while avoiding repeated reflection lookups for already-seen visible windows.
+        windowXidCache.keys.retainAll(visibleWindows.toSet())
+        val nuvioXids = HashSet<Long>(visibleWindows.size)
+        for (window in visibleWindows) {
+            if (!window.isDisplayable) {
+                windowXidCache.remove(window)
+                continue
+            }
+            val cached = windowXidCache[window]
+            if (cached != null) {
+                nuvioXids += cached
+                continue
+            }
+            val resolved = runCatching { AwtNativeViewResolver.resolveNativeViewPointer(window) }
+                .getOrNull()
+                ?.takeIf { it != 0L }
+            if (resolved != null) {
+                windowXidCache[window] = resolved
+                nuvioXids += resolved
+            }
+        }
+        val snapshot = linuxProbe?.query()
+        return resolveLinuxForeground(
+            hasVisibleWindow = true,
+            awtActive = awtActive,
+            nuvioWindowXids = nuvioXids,
+            x11Available = snapshot != null,
+            inputFocusXid = snapshot?.inputFocusXid,
+            activeWindowXid = snapshot?.activeWindowXid,
+        )
+    }
+
     interface Sdl2Library : Library {
         fun SDL_Init(flags: Int): Int
         fun SDL_QuitSubSystem(flags: Int)
@@ -508,7 +754,16 @@ internal object DesktopControllerInput {
         val controllers = LinkedHashMap<Int, Pointer>()
         val padStates = HashMap<Int, PadState>()
         val analog = AnalogScrollState()
+        val gate = ForegroundGate()
+        val linuxProbe = if (DesktopHostOs.current == DesktopHostOs.LINUX) {
+            LinuxX11ForegroundProbe.open()
+        } else {
+            null
+        }
+        val windowXidCache = IdentityHashMap<Window, Long>()
         var lastScan = 0L
+        var lastForegroundCheckAt = 0L
+        var appInForeground = true
 
         try {
             while (running && !Thread.currentThread().isInterrupted) {
@@ -525,7 +780,7 @@ internal object DesktopControllerInput {
                     detached.forEach { (instanceId, pad) ->
                         runCatching { sdl.SDL_GameControllerClose(pad) }
                         controllers.remove(instanceId)
-                        padStates.remove(instanceId)
+                        padStates.remove(instanceId)?.releaseAll()
                         log.i { "controller disconnected (instance $instanceId)" }
                     }
                 }
@@ -550,64 +805,78 @@ internal object DesktopControllerInput {
                     }
                 }
 
-                if (controllers.isNotEmpty()) {
-                    sdl.SDL_GameControllerUpdate()
+                if (lastForegroundCheckAt == 0L || now - lastForegroundCheckAt >= FOREGROUND_CHECK_INTERVAL_MS) {
+                    lastForegroundCheckAt = now
+                    appInForeground = isSdlAppInForeground(linuxProbe, windowXidCache)
+                }
 
-                    var ax = 0f
-                    var ay = 0f
+                if (!appInForeground) {
+                    gate.onBackground(padStates.values, analog)
+                } else {
+                    val returning = gate.onForeground(analog)
+                    if (controllers.isNotEmpty()) {
+                        sdl.SDL_GameControllerUpdate()
 
-                    controllers.forEach { (instanceId, pad) ->
-                        val padState = padStates.getOrPut(instanceId) { PadState() }
-                        val directions = HashSet<ControllerDirection>()
-                        val buttons = HashSet<XboxButton>()
+                        var ax = 0f
+                        var ay = 0f
 
-                        fun pressed(button: Int) = sdl.SDL_GameControllerGetButton(pad, button) != 0
-                        fun axis(value: Int) = sdl.SDL_GameControllerGetAxis(pad, value) / 32768f
-                        fun trigger(value: Int) =
-                            (sdl.SDL_GameControllerGetAxis(pad, value).toInt() + 32768) / 65535f
+                        controllers.forEach { (instanceId, pad) ->
+                            val padState = padStates.getOrPut(instanceId) { PadState() }
+                            val directions = HashSet<ControllerDirection>()
+                            val buttons = HashSet<XboxButton>()
 
-                        directions += directionsFromAxes(
-                            axis(SDL_CONTROLLER_AXIS_LEFTX),
-                            axis(SDL_CONTROLLER_AXIS_LEFTY),
-                            padState.activeDirections(),
+                            fun pressed(button: Int) = sdl.SDL_GameControllerGetButton(pad, button) != 0
+                            fun axis(value: Int) = sdl.SDL_GameControllerGetAxis(pad, value) / 32768f
+                            fun trigger(value: Int) =
+                                (sdl.SDL_GameControllerGetAxis(pad, value).toInt() + 32768) / 65535f
+
+                            directions += directionsFromAxes(
+                                axis(SDL_CONTROLLER_AXIS_LEFTX),
+                                axis(SDL_CONTROLLER_AXIS_LEFTY),
+                                padState.activeDirections(),
+                            )
+                            if (pressed(SDL_CONTROLLER_BUTTON_DPAD_UP)) directions += ControllerDirection.Up
+                            if (pressed(SDL_CONTROLLER_BUTTON_DPAD_DOWN)) directions += ControllerDirection.Down
+                            if (pressed(SDL_CONTROLLER_BUTTON_DPAD_LEFT)) directions += ControllerDirection.Left
+                            if (pressed(SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) directions += ControllerDirection.Right
+
+                            if (pressed(SDL_CONTROLLER_BUTTON_A)) buttons += XboxButton.A
+                            if (pressed(SDL_CONTROLLER_BUTTON_B)) buttons += XboxButton.B
+                            if (pressed(SDL_CONTROLLER_BUTTON_X)) buttons += XboxButton.X
+                            if (pressed(SDL_CONTROLLER_BUTTON_Y)) buttons += XboxButton.Y
+                            if (pressed(SDL_CONTROLLER_BUTTON_LEFTSHOULDER)) buttons += XboxButton.LB
+                            if (pressed(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) buttons += XboxButton.RB
+                            if (pressed(SDL_CONTROLLER_BUTTON_START)) buttons += XboxButton.Menu
+                            if (pressed(SDL_CONTROLLER_BUTTON_BACK)) buttons += XboxButton.View
+                            if (pressed(SDL_CONTROLLER_BUTTON_LEFTSTICK)) buttons += XboxButton.LS
+                            if (pressed(SDL_CONTROLLER_BUTTON_RIGHTSTICK)) buttons += XboxButton.RS
+                            if (trigger(SDL_CONTROLLER_AXIS_TRIGGERLEFT) >= 0.55f) buttons += XboxButton.LT
+                            if (trigger(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) >= 0.55f) buttons += XboxButton.RT
+
+                            if (returning) {
+                                padState.suppressHeld(directions, buttons)
+                            }
+                            padState.update(directions, buttons, now)
+
+                            val padAx = axis(SDL_CONTROLLER_AXIS_RIGHTX)
+                            val padAy = axis(SDL_CONTROLLER_AXIS_RIGHTY)
+                            if (abs(padAx) > abs(ax)) ax = padAx
+                            if (abs(padAy) > abs(ay)) ay = padAy
+                        }
+
+                        analog.update(
+                            ax.takeIf { abs(it) >= ANALOG_SCROLL_DEADZONE } ?: 0f,
+                            ay.takeIf { abs(it) >= ANALOG_SCROLL_DEADZONE } ?: 0f,
+                            now,
                         )
-                        if (pressed(SDL_CONTROLLER_BUTTON_DPAD_UP)) directions += ControllerDirection.Up
-                        if (pressed(SDL_CONTROLLER_BUTTON_DPAD_DOWN)) directions += ControllerDirection.Down
-                        if (pressed(SDL_CONTROLLER_BUTTON_DPAD_LEFT)) directions += ControllerDirection.Left
-                        if (pressed(SDL_CONTROLLER_BUTTON_DPAD_RIGHT)) directions += ControllerDirection.Right
-
-                        if (pressed(SDL_CONTROLLER_BUTTON_A)) buttons += XboxButton.A
-                        if (pressed(SDL_CONTROLLER_BUTTON_B)) buttons += XboxButton.B
-                        if (pressed(SDL_CONTROLLER_BUTTON_X)) buttons += XboxButton.X
-                        if (pressed(SDL_CONTROLLER_BUTTON_Y)) buttons += XboxButton.Y
-                        if (pressed(SDL_CONTROLLER_BUTTON_LEFTSHOULDER)) buttons += XboxButton.LB
-                        if (pressed(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) buttons += XboxButton.RB
-                        if (pressed(SDL_CONTROLLER_BUTTON_START)) buttons += XboxButton.Menu
-                        if (pressed(SDL_CONTROLLER_BUTTON_BACK)) buttons += XboxButton.View
-                        if (pressed(SDL_CONTROLLER_BUTTON_LEFTSTICK)) buttons += XboxButton.LS
-                        if (pressed(SDL_CONTROLLER_BUTTON_RIGHTSTICK)) buttons += XboxButton.RS
-                        if (trigger(SDL_CONTROLLER_AXIS_TRIGGERLEFT) >= 0.55f) buttons += XboxButton.LT
-                        if (trigger(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) >= 0.55f) buttons += XboxButton.RT
-
-                        padState.update(directions, buttons, now)
-
-                        val padAx = axis(SDL_CONTROLLER_AXIS_RIGHTX)
-                        val padAy = axis(SDL_CONTROLLER_AXIS_RIGHTY)
-                        if (abs(padAx) > abs(ax)) ax = padAx
-                        if (abs(padAy) > abs(ay)) ay = padAy
                     }
-
-                    analog.update(
-                        ax.takeIf { abs(it) >= ANALOG_SCROLL_DEADZONE } ?: 0f,
-                        ay.takeIf { abs(it) >= ANALOG_SCROLL_DEADZONE } ?: 0f,
-                        now,
-                    )
                 }
 
                 val sleepMs = if (controllers.isEmpty()) 250L else POLL_INTERVAL_MS.coerceAtLeast(1L)
                 Thread.sleep(sleepMs)
             }
         } finally {
+            runCatching { linuxProbe?.close() }
             controllers.values.forEach { runCatching { sdl.SDL_GameControllerClose(it) } }
             runCatching { sdl.SDL_QuitSubSystem(SDL_INIT_JOYSTICK or SDL_INIT_GAMECONTROLLER) }
         }
