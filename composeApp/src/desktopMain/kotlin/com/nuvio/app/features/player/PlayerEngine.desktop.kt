@@ -212,6 +212,9 @@ private fun NativePlayerSurface(
     }
 
     LaunchedEffect(controller) {
+        controller.subtitleHeadersFor = { subtitleUrl ->
+            latestExternalSubtitles.value.firstOrNull { it.url == subtitleUrl }?.headers.orEmpty()
+        }
         controller.setControlCallbacks(
             onAction = { action -> latestOnPlayerControlsAction.value(action) },
             onEvent = { type, value -> latestOnPlayerControlsEvent.value(type, value) },
