@@ -23,6 +23,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.awt.SwingPanel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +37,8 @@ import com.nuvio.app.features.player.desktop.DesktopHostOs
 import com.nuvio.app.features.player.desktop.DesktopPlayerPictureInPicture
 import com.nuvio.app.features.player.desktop.NativePlayerController
 import com.nuvio.app.features.player.desktop.NativePlayerHost
+import com.nuvio.app.features.player.desktop.SegmentedStreamProxy
+import com.nuvio.app.features.player.desktop.SegmentedStreamSession
 import com.nuvio.app.features.player.desktop.desktopFullscreenChanges
 import com.nuvio.app.features.audiosync.createDesktopAudioSyncFallback
 import com.nuvio.app.features.autosync.AutoSyncMpvCoordinator
@@ -138,9 +141,35 @@ private fun NativePlayerSurface(
     val hostFirstPaintComplete = remember { mutableStateOf(false) }
     val hostFirstFullSizePaintComplete = remember { mutableStateOf(false) }
     val playbackHeaders = remember(sourceHeaders) { sanitizePlaybackHeaders(sourceHeaders) }
+    // Real-Debrid throttles single connections erratically, so candidate sources play through a
+    // local segmented proxy (see SegmentedStreamProxy). Non-candidates resolve to the original
+    // URL synchronously; candidates keep playbackUrl empty until the proxy is up so the player
+    // never attaches to a URL that is about to be replaced.
+    val segmentedSourceCandidate = remember(sourceUrl) { SegmentedStreamProxy.isCandidate(sourceUrl) }
+    var playbackUrl by remember(sourceUrl) {
+        mutableStateOf(if (segmentedSourceCandidate) "" else sourceUrl)
+    }
+    var segmentedSession by remember(sourceUrl) { mutableStateOf<SegmentedStreamSession?>(null) }
+    LaunchedEffect(sourceUrl, playbackHeaders) {
+        if (!segmentedSourceCandidate) return@LaunchedEffect
+        var created: SegmentedStreamSession? = null
+        try {
+            withContext(Dispatchers.IO) {
+                created = runCatching { SegmentedStreamProxy.start(sourceUrl, playbackHeaders) }.getOrNull()
+            }
+            segmentedSession = created
+            created = null
+            playbackUrl = segmentedSession?.localUrl ?: sourceUrl
+        } finally {
+            created?.let { runCatching { it.close() } }
+        }
+    }
+    DisposableEffect(segmentedSession) {
+        onDispose { runCatching { segmentedSession?.close() } }
+    }
     val latestExternalSubtitles = rememberUpdatedState(externalSubtitles)
     val autoSyncScope = rememberCoroutineScope()
-    val autoSyncCoordinator = remember(sourceUrl, playbackHeaders, autoSyncScope) {
+    val autoSyncCoordinator = remember(playbackUrl, playbackHeaders, autoSyncScope) {
         val subtitleHeaders: (String) -> Map<String, String> = { subtitleUrl ->
             latestExternalSubtitles.value
                 .firstOrNull { it.url == subtitleUrl }
@@ -149,7 +178,7 @@ private fun NativePlayerSurface(
         }
         AutoSyncMpvCoordinator(
             scope = autoSyncScope,
-            sourceUrl = sourceUrl,
+            sourceUrl = playbackUrl,
             sourceHeaders = playbackHeaders,
             getSubtitleHeaders = subtitleHeaders,
             getPreferredLanguage = { PlayerSettingsRepository.uiState.value.preferredSubtitleLanguage },
@@ -158,7 +187,7 @@ private fun NativePlayerSurface(
                 createDesktopAudioSyncFallback(
                     scope = autoSyncScope,
                     controller = controller,
-                    sourceUrl = sourceUrl,
+                    sourceUrl = playbackUrl,
                     sourceHeaders = playbackHeaders,
                     getSubtitleHeaders = subtitleHeaders,
                 )
@@ -240,7 +269,7 @@ private fun NativePlayerSurface(
     LaunchedEffect(
         controller,
         sourceAvailable,
-        sourceUrl,
+        playbackUrl,
         playbackHeaders,
         clearKeys,
         decoderPriority,
@@ -253,9 +282,14 @@ private fun NativePlayerSurface(
         if (!sourceAvailable || !hostFirstFullSizePaintComplete.value) {
             return@LaunchedEffect
         }
+        // Empty until the segmented proxy resolved: attaching to the raw Real-Debrid URL would
+        // race the proxy swap and gamble playback on a single throttled connection.
+        if (playbackUrl.isEmpty()) {
+            return@LaunchedEffect
+        }
         delay(16L)
         controller.attach(
-            sourceUrl = sourceUrl,
+            sourceUrl = playbackUrl,
             sourceHeaders = playbackHeaders,
             lavfOptions = clearKeys?.let(::clearKeyLavfOptions).orEmpty(),
             playWhenReady = playWhenReady,
