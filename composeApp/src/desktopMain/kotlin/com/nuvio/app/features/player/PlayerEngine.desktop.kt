@@ -78,7 +78,7 @@ actual fun PlatformPlayerSurface(
         DesktopHostOs.current == DesktopHostOs.LINUX
     ) {
         NativePlayerSurface(
-            sourceUrl = sourceUrl,
+            sourceUrl = remember(sourceUrl, sourceAudioUrl) { desktopPlaybackUrl(sourceUrl, sourceAudioUrl) },
             sourceAvailable = sourceAvailable,
             sourceHeaders = sourceHeaders,
             clearKeys = clearKeys,
