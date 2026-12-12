@@ -947,8 +947,8 @@ public:
     static void joinOrDetach(std::thread &thread) {
         if (!thread.joinable()) return;
         auto finished = std::make_shared<std::atomic_bool>(false);
-        std::thread waiter([&thread, finished]() {
-            thread.join();
+        std::thread waiter([worker = std::move(thread), finished]() mutable {
+            worker.join();
             finished->store(true);
         });
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kShutdownJoinTimeoutMs);
