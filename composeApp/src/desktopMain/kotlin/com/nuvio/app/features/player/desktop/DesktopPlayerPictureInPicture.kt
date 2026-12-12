@@ -39,6 +39,15 @@ internal object DesktopPlayerPictureInPicture {
         controller = value
     }
 
+    fun onSurfaceCreated(player: NativePlayerController) {
+        if (!isEnabled || controller !== player) return
+        val pipHost = pipWindow?.videoHolderPanel ?: return
+        if (!player.reparentSurface(pipHost)) {
+            log.w { "failed to attach the new player surface to PiP" }
+            clear()
+        }
+    }
+
     fun setWindowTitle(title: String) = onEdt {
         windowTitle = title
         pipWindow?.updateWindowTitle(title)
