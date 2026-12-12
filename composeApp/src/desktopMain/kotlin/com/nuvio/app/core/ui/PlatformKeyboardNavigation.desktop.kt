@@ -15,10 +15,15 @@ import com.nuvio.app.controller.DesktopControllerInput
 import com.nuvio.app.controller.XboxButton
 import com.nuvio.app.controller.audio.ControllerSoundPlayer
 import com.nuvio.app.controller.audio.DesktopControllerSound
+import com.nuvio.app.controller.rememberIsControllerNavigationActive
 import com.nuvio.app.features.player.PlayerCommand
 import com.nuvio.app.features.player.PlayerControllerBridge
 import java.awt.AWTEvent
+import java.awt.Component
+import java.awt.Cursor
+import java.awt.Point
 import java.awt.Toolkit
+import java.awt.Window
 import java.awt.event.AWTEventListener
 import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
@@ -126,29 +131,34 @@ private fun FocusManager.moveSpatialFocus(direction: ControllerDirection): Boole
     return false
 }
 
-private val blankCursor: java.awt.Cursor by lazy {
+private val blankCursor: Cursor by lazy {
     val transparent = java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB)
-    java.awt.Toolkit.getDefaultToolkit().createCustomCursor(transparent, java.awt.Point(0, 0), "nuvio-blank")
+    Toolkit.getDefaultToolkit().createCustomCursor(transparent, Point(0, 0), "nuvio-blank")
 }
 
-/** Hides the pointer while the user navigates with a controller/keyboard; mouse input restores it. */
-private fun applyNavigationCursor(hidden: Boolean) {
-    val windows = java.awt.Window.getWindows().filter { it.isShowing && it.isFocusableWindow }
-    if (windows.isEmpty()) return
-    val cursor = if (hidden) blankCursor else java.awt.Cursor.getDefaultCursor()
-    windows.forEach { window ->
-        window.cursor = cursor
-        resolveComposeInputComponent()?.cursor = cursor
+internal fun hideNavigationCursor(components: Collection<Component>, hidden: Cursor): () -> Unit {
+    val previous = components.associateWith { component ->
+        component.cursor.takeIf { component.isCursorSet && it.type != Cursor.HAND_CURSOR }
     }
-    if (hidden) releasePointerHover()
+    previous.keys.forEach { it.cursor = hidden }
+    return {
+        previous.forEach { (component, cursor) ->
+            if (component.cursor === hidden) component.cursor = cursor
+        }
+    }
 }
 
-private fun releasePointerHover() {
-    val pointer = runCatching { java.awt.MouseInfo.getPointerInfo()?.location }.getOrNull() ?: return
-    val queue = java.awt.Toolkit.getDefaultToolkit().systemEventQueue
-    java.awt.Window.getWindows().filter { it.isShowing }.forEach { window ->
+internal fun MouseEvent.isPointerInput(initialPosition: Point?): Boolean = when (id) {
+    MouseEvent.MOUSE_MOVED -> locationOnScreen != initialPosition
+    MouseEvent.MOUSE_DRAGGED, MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_WHEEL -> true
+    else -> false
+}
+
+private fun releasePointerHover(pointer: Point) {
+    val queue = Toolkit.getDefaultToolkit().systemEventQueue
+    Window.getWindows().filter { it.isShowing }.forEach { window ->
         val target = deepestMouseTarget(window) ?: return@forEach
-        val point = java.awt.Point(pointer)
+        val point = Point(pointer)
         javax.swing.SwingUtilities.convertPointFromScreen(point, target)
         queue.postEvent(
             MouseEvent(target, MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, point.x, point.y, 0, false),
@@ -184,25 +194,27 @@ actual fun PlatformKeyboardNavigationHost() {
         }
     }
 
-    // A real mouse move or click means the user is no longer navigating with a controller or the
-    // keyboard: hide focus rings and the controller hint toolbar.
-    DisposableEffect(Unit) {
-        val listener = AWTEventListener { event: AWTEvent ->
-            if (event is MouseEvent) {
-                when (event.id) {
-                    MouseEvent.MOUSE_MOVED,
-                    MouseEvent.MOUSE_DRAGGED,
-                    MouseEvent.MOUSE_PRESSED,
-                    MouseEvent.MOUSE_WHEEL,
-                    -> ControllerManager.notifyMouseOrKeyboardInput()
-                }
+    val navigationActive = rememberIsControllerNavigationActive()
+    DisposableEffect(navigationActive) {
+        if (!navigationActive) return@DisposableEffect onDispose {}
+        val pointer = runCatching { java.awt.MouseInfo.getPointerInfo()?.location }.getOrNull()
+        val windows = Window.getWindows().filter { it.isShowing && it.isFocusableWindow }
+        val restore = hideNavigationCursor(windows + listOfNotNull(resolveComposeInputComponent()), blankCursor)
+        pointer?.let(::releasePointerHover)
+        val listener = AWTEventListener { event ->
+            if (event is MouseEvent && event.isPointerInput(pointer)) {
+                restore()
+                ControllerManager.forceDeactivateController()
             }
         }
         Toolkit.getDefaultToolkit().addAWTEventListener(
             listener,
             AWTEvent.MOUSE_EVENT_MASK or AWTEvent.MOUSE_MOTION_EVENT_MASK or AWTEvent.MOUSE_WHEEL_EVENT_MASK,
         )
-        onDispose { Toolkit.getDefaultToolkit().removeAWTEventListener(listener) }
+        onDispose {
+            Toolkit.getDefaultToolkit().removeAWTEventListener(listener)
+            restore()
+        }
     }
 
     // Compose-driven routes (settings leaves, details) start with no focus target, which left
@@ -214,14 +226,6 @@ actual fun PlatformKeyboardNavigationHost() {
             if (FocusPresence.hasAnyFocus) return@collect
             focusManager.clearFocus(force = true)
             if (!ContentEntry.request()) focusManager.moveFocus(FocusDirection.Next)
-        }
-    }
-
-    // Hide the mouse pointer while the user navigates with a controller or the keyboard; the first
-    // real mouse movement switches navigation off again and restores it.
-    LaunchedEffect(Unit) {
-        ControllerManager.isNavigationActive.collect { active ->
-            applyNavigationCursor(active)
         }
     }
 
@@ -310,6 +314,11 @@ actual fun PlatformKeyboardNavigationHost() {
                 KeyEvent.VK_UP -> ControllerDirection.Up
                 KeyEvent.VK_DOWN -> ControllerDirection.Down
                 else -> return@KeyEventDispatcher false
+            }
+
+            val horizontal = direction == ControllerDirection.Left || direction == ControllerDirection.Right
+            if ((horizontal || event.modifiersEx != 0) && event.component?.inputMethodRequests != null) {
+                return@KeyEventDispatcher false
             }
 
             if (isPlayerActive) {

@@ -222,7 +222,7 @@ static jstring javaStringFromNSString(JNIEnv *env, NSString *value) {
 - (BOOL)isNativeLiveResize;
 - (void)configureHdrForCurrentScreenWithReason:(NSString *)reason force:(BOOL)force;
 - (void)applyHdrForPolledGamma:(NSString *)gamma primaries:(NSString *)primaries reason:(NSString *)reason force:(BOOL)force;
-- (NSEvent *)handleMediaKeyEvent:(NSEvent *)event;
+- (NSEvent *)handlePlayerKeyEvent:(NSEvent *)event;
 @end
 
 typedef CFDictionaryRef (*CoreDisplayCreateInfoDictionaryFn)(CGDirectDisplayID displayId);
@@ -1108,7 +1108,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     NSTimer *_resizeSettleTimer;
     NSTimer *_fullscreenTransitionTimer;
     NSTimer *_controlsResizeEndTimer;
-    id _mediaKeyMonitor;
+    id _playerKeyMonitor;
     id _windowTrackingMonitor;
     __weak NSWindow *_windowTrackingWindow;
     NSInteger _windowTrackingEdge;
@@ -1273,13 +1273,14 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
                                                  name:NSWindowDidExitFullScreenNotification
                                                object:nil];
     __weak MpvWebPlayer *weakSelf = self;
-    _mediaKeyMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskSystemDefined
-                                                            handler:^NSEvent *(NSEvent *event) {
+    NSEventMask playerKeys = NSEventMaskSystemDefined | NSEventMaskKeyDown;
+    _playerKeyMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:playerKeys
+                                                              handler:^NSEvent *(NSEvent *event) {
         MpvWebPlayer *strongSelf = weakSelf;
         if (!strongSelf) {
             return event;
         }
-        return [strongSelf handleMediaKeyEvent:event];
+        return [strongSelf handlePlayerKeyEvent:event];
     }];
     [self activateRemoteCommands];
     [self layoutNativeSubviews];
@@ -1791,7 +1792,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     setMpvOptionString(
         _mpv,
         "stream-lavf-o",
-        "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=%23%408,429,500,502,503,504,reconnect_delay_max=15"
+        "reconnect=1,reconnect_on_network_error=1,reconnect_on_http_error=%23%408,429,500,502,503,504,reconnect_delay_max=15"
     );
 
     if (headerLines.count > 0) {
@@ -2154,9 +2155,9 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     [_controlsResizeEndTimer invalidate];
     _controlsResizeEndTimer = nil;
     [self endWindowTracking];
-    if (_mediaKeyMonitor) {
-        [NSEvent removeMonitor:_mediaKeyMonitor];
-        _mediaKeyMonitor = nil;
+    if (_playerKeyMonitor) {
+        [NSEvent removeMonitor:_playerKeyMonitor];
+        _playerKeyMonitor = nil;
     }
     [self deactivateRemoteCommands];
     _controlsWebReady = NO;
@@ -2230,7 +2231,13 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
 - (void)setSpeed:(double)speed {
     if (!_mpv) return;
     double clamped = fmax(0.25, fmin(4.0, speed));
-    mpv_set_property(_mpv, "speed", MPV_FORMAT_DOUBLE, &clamped);
+    const bool flushBufferedAudio = _aoIsAvfoundation.load() && ![self isPaused] &&
+        fabs(clamped - _cachedSpeed.load()) >= 0.25 && [self flagProperty:"seekable" fallback:NO];
+    if (mpv_set_property(_mpv, "speed", MPV_FORMAT_DOUBLE, &clamped) < 0) return;
+    if (flushBufferedAudio) {
+        const char *command[] = {"seek", "0", "relative+exact", nullptr};
+        mpv_command_async(_mpv, 0, command);
+    }
     [self storeCachedPosition:[self estimatedPositionSeconds] at:CACurrentMediaTime()];
     _cachedSpeed.store(clamped);
 }
@@ -3037,7 +3044,16 @@ static void nuvioMpvWakeup(void *ctx) {
     }
 }
 
-- (NSEvent *)handleMediaKeyEvent:(NSEvent *)event {
+- (NSEvent *)handlePlayerKeyEvent:(NSEvent *)event {
+    if (event.type == NSEventTypeKeyDown && _controlsWebReady && event.window &&
+        event.window == _webView.window && event.window.firstResponder == _webView) {
+        NSString *characters = event.charactersIgnoringModifiers;
+        unichar key = characters.length == 1 ? [characters characterAtIndex:0] : 0;
+        if (key >= NSUpArrowFunctionKey && key <= NSRightArrowFunctionKey) {
+            [_webView keyDown:event];
+            return nil;
+        }
+    }
     if (event.type != NSEventTypeSystemDefined || event.subtype != NX_SUBTYPE_AUX_CONTROL_BUTTONS) {
         return event;
     }
