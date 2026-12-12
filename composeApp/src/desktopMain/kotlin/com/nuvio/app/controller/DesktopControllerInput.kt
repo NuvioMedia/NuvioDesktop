@@ -407,6 +407,7 @@ internal object DesktopControllerInput {
                 } ?: -1
                 if (connectedIndex == -1) continue
                 input.reset()
+                ControllerManager.updateConnectedCount(1)
                 log.i { "controller connected (xinput $connectedIndex)" }
             }
 
@@ -415,7 +416,9 @@ internal object DesktopControllerInput {
             if (rc != 0) {
                 if (rc == ERROR_DEVICE_NOT_CONNECTED) {
                     log.i { "controller disconnected" }
-                    input.reset()
+                    input.releaseAll()
+                    analog.stop()
+                    ControllerManager.updateConnectedCount(0)
                     connectedIndex = -1
                 }
                 sleepQuietly()
@@ -783,6 +786,8 @@ internal object DesktopControllerInput {
                         padStates.remove(instanceId)?.releaseAll()
                         log.i { "controller disconnected (instance $instanceId)" }
                     }
+                    if (controllers.isEmpty()) analog.stop()
+                    ControllerManager.updateConnectedCount(controllers.size)
                 }
 
                 if (now - lastScan >= RESCAN_INTERVAL_MS) {
@@ -799,6 +804,7 @@ internal object DesktopControllerInput {
                         if (controllers.containsKey(key)) continue
                         val opened = runCatching { sdl.SDL_GameControllerOpen(index) }.getOrNull() ?: continue
                         controllers[key] = opened
+                        ControllerManager.updateConnectedCount(controllers.size)
                         padStates[key] = PadState()
                         val name = runCatching { sdl.SDL_GameControllerName(opened) }.getOrNull()
                         log.i { "controller connected (instance $key): ${name ?: "unknown"}" }

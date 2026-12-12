@@ -143,11 +143,7 @@ object ControllerManager {
     private val _unhandledEvents = MutableSharedFlow<ControllerEvent>(extraBufferCapacity = 64)
     val unhandledEvents: SharedFlow<ControllerEvent> = _unhandledEvents.asSharedFlow()
 
-    @Volatile
-    private var lastControllerInputEpochMs: Long = 0L
-
     fun notifyControllerInput(): Boolean {
-        lastControllerInputEpochMs = System.currentTimeMillis()
         notifyNavigationInput()
         val transitioned = !_isControllerActive.value
         if (transitioned) {
@@ -158,24 +154,11 @@ object ControllerManager {
 
     /** Marks spatial navigation as active without enabling controller-only hint UI. */
     fun notifyNavigationInput(): Boolean {
-        lastControllerInputEpochMs = System.currentTimeMillis()
         val transitioned = !_isNavigationActive.value
         if (transitioned) {
             _isNavigationActive.value = true
         }
         return transitioned
-    }
-
-    fun notifyMouseOrKeyboardInput() {
-        // Guard against synthetic AWT mouse move events fired immediately during layout/cursor changes
-        val elapsed = System.currentTimeMillis() - lastControllerInputEpochMs
-        if (elapsed < 180L) return
-        if (_isControllerActive.value) {
-            _isControllerActive.value = false
-        }
-        if (_isNavigationActive.value) {
-            _isNavigationActive.value = false
-        }
     }
 
     fun forceDeactivateController() {
@@ -189,6 +172,7 @@ object ControllerManager {
 
     fun updateConnectedCount(count: Int) {
         _connectedControllerCount.value = count
+        if (count == 0 && _isControllerActive.value) forceDeactivateController()
     }
 
     fun updateScreenContext(context: ControllerScreenContext) {
@@ -200,7 +184,11 @@ object ControllerManager {
     }
 
     fun dispatchEvent(event: ControllerEvent) {
-        val wokeUp = notifyControllerInput()
+        val wokeUp = when (event) {
+            is ControllerEvent.ButtonReleased -> false
+            is ControllerEvent.AnalogScroll -> (event.dx != 0f || event.dy != 0f) && notifyControllerInput()
+            else -> notifyControllerInput()
+        }
         if (wokeUp && event is ControllerEvent.Navigate && !ControllerFocusEngine.deferNavigationToCompose) {
             // First movement both wakes the app into controller mode and selects the initial item,
             // so the very first D-pad press responds immediately instead of being swallowed.
