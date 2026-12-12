@@ -2558,10 +2558,21 @@ LRESULT CALLBACK containerWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPA
     }
 }
 
+std::mutex gPlayerMutex;
+std::unordered_map<jlong, std::shared_ptr<WindowsMpvWebPlayer>> gPlayers;
+jlong gNextPlayerHandle = 1;
+
+jlong registerPlayer(const std::shared_ptr<WindowsMpvWebPlayer> &player) {
+    std::lock_guard<std::mutex> lock(gPlayerMutex);
+    const jlong handle = gNextPlayerHandle++;
+    gPlayers.emplace(handle, player);
+    return handle;
+}
+
 std::shared_ptr<WindowsMpvWebPlayer> playerFromHandle(jlong handle) {
-    if (handle == 0) return nullptr;
-    auto *holder = reinterpret_cast<std::shared_ptr<WindowsMpvWebPlayer> *>(handle);
-    return holder ? *holder : nullptr;
+    std::lock_guard<std::mutex> lock(gPlayerMutex);
+    auto it = gPlayers.find(handle);
+    return it == gPlayers.end() ? nullptr : it->second;
 }
 
 } // namespace
@@ -2641,9 +2652,7 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
         return 0;
     }
 
-    auto *holder = new std::shared_ptr<WindowsMpvWebPlayer>(player);
-    jlong handle = (jlong)(intptr_t)holder;
-    return handle;
+    return registerPlayer(player);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -2664,11 +2673,14 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setWindowsDisplayS
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_dispose(JNIEnv *, jobject, jlong handle) {
-    if (handle == 0) return;
-    auto *holder = reinterpret_cast<std::shared_ptr<WindowsMpvWebPlayer> *>(handle);
-    std::shared_ptr<WindowsMpvWebPlayer> player = *holder;
-    delete holder;
-    if (player) player->shutdown();
+    std::shared_ptr<WindowsMpvWebPlayer> player;
+    {
+        std::lock_guard<std::mutex> lock(gPlayerMutex);
+        auto entry = gPlayers.extract(handle);
+        if (entry.empty()) return;
+        player = std::move(entry.mapped());
+    }
+    player->shutdown();
 }
 
 extern "C" JNIEXPORT void JNICALL
