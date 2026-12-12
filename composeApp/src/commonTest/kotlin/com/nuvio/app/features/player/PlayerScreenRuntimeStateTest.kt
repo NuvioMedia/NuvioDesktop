@@ -3,6 +3,7 @@ package com.nuvio.app.features.player
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.Modifier
 import com.nuvio.app.features.details.MetaVideo
+import com.nuvio.app.features.streams.StreamAutoPlayMode
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
@@ -27,6 +28,42 @@ class PlayerScreenRuntimeStateTest {
     @Test
     fun controlsStartHidden() {
         assertFalse(PlayerScreenRuntime(testPlayerScreenArgs()).controlsVisible)
+    }
+
+    private fun autoSelectedRuntime() = PlayerScreenRuntime(
+        testPlayerScreenArgs().copy(
+            sourceUrl = "https://example.com/video.mp4?token=expired",
+            sourceAutoSelected = true,
+        )
+    ).apply {
+        playerSettingsUiState = playerSettingsUiState.copy(
+            streamAutoPlayMode = StreamAutoPlayMode.FIRST_STREAM,
+            streamAutoPlayFallbackOnFailure = true,
+            autoSwitchPlaybackEngineOnError = false,
+        )
+    }
+
+    @Test
+    fun startupTimeoutLeavesAnExpiredLinkRefreshInCharge() = runTest {
+        val runtime = autoSelectedRuntime().apply { scope = backgroundScope }
+        assertTrue(runtime.tryRefreshExpiredLinkAfterError("expired"))
+        assertTrue(runtime.tryFallbackToNextSourceAfterError("timeout"))
+        assertNull(runtime.sourceFallbackJob)
+        assertTrue(runtime.credentialRefreshJob?.isActive == true)
+
+        runtime.credentialRefreshJob?.cancel()
+        runtime.showErrorUnlessSourceFallback("expired")
+        assertTrue(runtime.sourceFallbackJob?.isActive == true)
+    }
+
+    @Test
+    fun latePlaybackErrorDoesNotRefreshALinkDuringFallback() = runTest {
+        val runtime = autoSelectedRuntime().apply { scope = backgroundScope }
+        assertTrue(runtime.tryFallbackToNextSourceAfterError("timeout"))
+        assertTrue(runtime.tryRefreshExpiredLinkAfterError("expired"))
+        assertNull(runtime.credentialRefreshJob)
+        assertNull(runtime.credentialRefreshAttemptedSourceUrl)
+        assertTrue(runtime.sourceFallbackJob?.isActive == true)
     }
 
     @Test
