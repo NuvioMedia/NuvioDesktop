@@ -312,6 +312,11 @@ actual fun PlatformKeyboardNavigationHost() {
                 else -> return@KeyEventDispatcher false
             }
 
+            val horizontal = direction == ControllerDirection.Left || direction == ControllerDirection.Right
+            if ((horizontal || event.modifiersEx != 0) && event.component?.inputMethodRequests != null) {
+                return@KeyEventDispatcher false
+            }
+
             if (isPlayerActive) {
                 val command = when (direction) {
                     ControllerDirection.Left -> PlayerCommand.SeekBack
