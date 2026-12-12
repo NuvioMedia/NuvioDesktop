@@ -2,11 +2,52 @@ package com.nuvio.app.features.player.skip
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class PlayerNextEpisodeRulesTest {
     private fun outro(startSec: Double, endSec: Double) =
         SkipInterval(startTime = startSec, endTime = endSec, type = "outro", provider = "introdb")
+
+    private fun showCard(
+        positionMs: Long,
+        intervals: List<SkipInterval>,
+        mode: NextEpisodeThresholdMode = NextEpisodeThresholdMode.PERCENTAGE,
+    ) = PlayerNextEpisodeRules.shouldShowNextEpisodeCard(
+        positionMs = positionMs,
+        durationMs = 2_428_000L,
+        skipIntervals = intervals,
+        thresholdMode = mode,
+        thresholdPercent = 99f,
+        thresholdMinutesBeforeEnd = 0.5f,
+    )
+
+    @Test
+    fun outroFromLongerReleaseUsesPercentageThreshold() {
+        val intervals = listOf(outro(2_506.0, 2_531.0))
+        assertFalse(showCard(2_403_719L, intervals))
+        assertTrue(showCard(2_403_720L, intervals))
+    }
+
+    @Test
+    fun outroStartingAtFileEndUsesTimeThreshold() {
+        val intervals = listOf(outro(2_428.0, 2_531.0))
+        val mode = NextEpisodeThresholdMode.MINUTES_BEFORE_END
+        assertFalse(showCard(2_397_999L, intervals, mode))
+        assertTrue(showCard(2_398_000L, intervals, mode))
+    }
+
+    @Test
+    fun unreachableOutroDoesNotHidePostCreditsScene() {
+        val intervals = listOf(
+            outro(2_350.0, 2_400.0),
+            SkipInterval(startTime = 2_401.0, endTime = 2_420.0, type = "post-credits", provider = "introdb"),
+            outro(2_506.0, 2_531.0),
+        )
+        assertFalse(showCard(2_410_000L, intervals))
+        assertTrue(showCard(2_420_000L, intervals))
+    }
 
     @Test
     fun postCreditsSkipStartsAtTheOutroFollowedByAnExplicitScene() {
