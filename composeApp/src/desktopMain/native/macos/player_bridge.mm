@@ -2230,7 +2230,13 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
 - (void)setSpeed:(double)speed {
     if (!_mpv) return;
     double clamped = fmax(0.25, fmin(4.0, speed));
-    mpv_set_property(_mpv, "speed", MPV_FORMAT_DOUBLE, &clamped);
+    const bool flushBufferedAudio = _aoIsAvfoundation.load() && ![self isPaused] &&
+        fabs(clamped - _cachedSpeed.load()) >= 0.25 && [self flagProperty:"seekable" fallback:NO];
+    if (mpv_set_property(_mpv, "speed", MPV_FORMAT_DOUBLE, &clamped) < 0) return;
+    if (flushBufferedAudio) {
+        const char *command[] = {"seek", "0", "relative+exact", nullptr};
+        mpv_command_async(_mpv, 0, command);
+    }
     [self storeCachedPosition:[self estimatedPositionSeconds] at:CACurrentMediaTime()];
     _cachedSpeed.store(clamped);
 }
