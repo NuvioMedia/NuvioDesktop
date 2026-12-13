@@ -27,7 +27,7 @@ import kotlin.math.sin
  * bundled WAV files are unavailable (e.g. an unpackaged run), small PCM variants are synthesised.
  */
 internal object DesktopControllerSound : ControllerSoundPlayer.Backend {
-    private val scope = CoroutineScope(Dispatchers.Default)
+    private val scope = CoroutineScope(Dispatchers.IO.limitedParallelism(1))
 
     @Volatile
     private var navigateClip: Clip? = null
@@ -80,10 +80,12 @@ internal object DesktopControllerSound : ControllerSoundPlayer.Backend {
 
     private fun play(clip: Clip?) {
         if (clip == null) return
-        runCatching {
-            if (clip.isRunning) clip.stop()
-            clip.framePosition = 0
-            clip.start()
+        scope.launch {
+            runCatching {
+                if (clip.isRunning) clip.stop()
+                clip.framePosition = 0
+                clip.start()
+            }
         }
     }
 
