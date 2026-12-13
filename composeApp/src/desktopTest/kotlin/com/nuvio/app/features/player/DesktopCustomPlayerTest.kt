@@ -80,7 +80,7 @@ class DesktopCustomPlayerTest {
 
     private fun command(id: String): List<String> {
         val result = assertIs<ExternalPlayerIntentResult.Success>(ExternalPlayerPlatform.buildIntent(request, id))
-        return assertIs<ProcessBuilder>(result.intent).command()
+        return assertIs<DesktopPlayerIntent>(result.intent).command
     }
 
     private fun File.binary(name: String): File {

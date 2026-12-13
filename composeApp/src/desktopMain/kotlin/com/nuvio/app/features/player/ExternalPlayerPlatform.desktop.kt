@@ -65,8 +65,12 @@ internal actual object ExternalPlayerPlatform {
     ): ExternalPlayerOpenResult = when (val intent = buildIntent(request, playerId)) {
         ExternalPlayerIntentResult.NotConfigured -> ExternalPlayerOpenResult.NotConfigured
         ExternalPlayerIntentResult.Failed -> ExternalPlayerOpenResult.Failed
-        is ExternalPlayerIntentResult.Success ->
-            if (launch(intent.intent) != null) ExternalPlayerOpenResult.Opened else ExternalPlayerOpenResult.Failed
+        is ExternalPlayerIntentResult.Success -> {
+            val process = launchExternalPlayer(intent.intent) { result ->
+                result?.let { recordExternalPlaybackProgress(it, null) }
+            }
+            if (process != null) ExternalPlayerOpenResult.Opened else ExternalPlayerOpenResult.Failed
+        }
     }
 
     actual fun buildIntent(
@@ -76,16 +80,7 @@ internal actual object ExternalPlayerPlatform {
         val player = players().firstOrNull { playerId == null || it.app.id == playerId }
             ?: return ExternalPlayerIntentResult.NotConfigured
         val command = player.command(request) ?: return ExternalPlayerIntentResult.Failed
-        return ExternalPlayerIntentResult.Success(ProcessBuilder(command))
-    }
-
-    internal fun launch(intent: Any): Process? {
-        val builder = intent as? ProcessBuilder ?: return null
-        return runCatching {
-            builder.redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                .redirectError(ProcessBuilder.Redirect.DISCARD)
-                .start()
-        }.getOrNull()
+        return ExternalPlayerIntentResult.Success(DesktopPlayerIntent(command, player.protocol, request))
     }
 }
 
@@ -94,7 +89,7 @@ internal class InstalledPlayer(
     val executable: File,
     private val os: DesktopHostOs,
     private val arguments: List<String> = emptyList(),
-    private val protocol: String? = app.id,
+    val protocol: String? = app.id,
 ) {
     val app = app.copy(
         supportedHeaders = when (protocol) {
