@@ -41,10 +41,14 @@ class DesktopVideoPlayersTest {
         val gio = folder.binary("gio")
         val file = File(folder, "A movie & extras.mp4").apply { createNewFile() }
         val players = listOf("A", "B").map {
-            val args = listOf("launch", File(folder, "$it player.desktop").path)
-            val player = assertNotNull(VideoHandler(gio, it, args).toPlayer(DesktopHostOs.LINUX))
+            val entry = File(folder, "$it player.desktop").apply { createNewFile() }
+            val args = listOf("launch", entry.path)
+            val handler = VideoHandler(gio, it, args)
+            val player = assertNotNull(handler.toPlayer(DesktopHostOs.LINUX))
             val local = request.copy(sourceUrl = file.toURI().toASCIIString())
             assertEquals(listOf(gio.path) + args + file.path, player.command(local))
+            entry.delete()
+            assertNull(handler.toPlayer(DesktopHostOs.LINUX))
             player
         }
         assertEquals(2, players.distinctBy { it.app.id }.size)

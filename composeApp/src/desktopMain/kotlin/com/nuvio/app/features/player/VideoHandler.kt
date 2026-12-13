@@ -75,6 +75,7 @@ internal fun installedPlayers(
 
 internal fun VideoHandler.toPlayer(os: DesktopHostOs, custom: Boolean = false): InstalledPlayer? {
     if (!executable.isAbsolute) return null
+    if (os == DesktopHostOs.LINUX && arguments.firstOrNull() == "launch" && !File(arguments.last()).isFile) return null
     val bundle = os == DesktopHostOs.MACOS && executable.isDirectory && executable.extension.equals("app", true)
     val file = if (bundle) {
         val bundleContents = executable.resolve("Contents")
