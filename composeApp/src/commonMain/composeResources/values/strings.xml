@@ -1193,7 +1193,9 @@
     <string name="settings_playback_external_player">External Player</string>
     <string name="settings_playback_external_player_app">External Player App</string>
     <string name="settings_playback_external_player_description_android">Open new playback with Android&apos;s default video app or system chooser.</string>
-    <string name="settings_playback_external_player_install">No video players detected.</string>
+    <string name="settings_playback_external_player_install">Choose a custom player under External Player App to enable external playback.</string>
+    <string name="settings_playback_external_player_custom">Choose custom player…</string>
+    <string name="settings_playback_external_player_invalid">Choose a video player application or executable file.</string>
     <string name="settings_playback_external_player_description_desktop">External players won’t update your watch progress.</string>
     <string name="settings_playback_external_player_basic">Video link or file only</string>
     <string name="settings_playback_external_player_description_ios">Open new playback with the selected installed player.</string>

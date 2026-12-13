@@ -74,14 +74,13 @@ internal fun PlaybackPlayerSettings(
                         title = stringResource(Res.string.settings_playback_external_player_app),
                         description = selectedExternalPlayer?.name
                             ?: if (isDesktop && availableExternalPlayers.isEmpty()) {
-                                stringResource(Res.string.settings_playback_external_player_install)
+                                stringResource(Res.string.settings_playback_external_player_custom)
                             } else if (availableExternalPlayers.isEmpty()) {
                                 stringResource(Res.string.settings_playback_external_player_none_available)
                             } else {
                                 stringResource(Res.string.settings_playback_not_set)
                             },
                         isTablet = isTablet,
-                        enabled = !isDesktop || availableExternalPlayers.isNotEmpty(),
                         onClick = { showExternalPlayerAppDialog = true },
                     )
                 }
@@ -248,6 +247,7 @@ private fun ExternalPlayerSelectionDialog(
     onPlayerSelected: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    var invalidPlayer by remember { mutableStateOf(false) }
     DialogSurface(
         onDismissRequest = onDismiss,
         title = stringResource(Res.string.settings_playback_external_player_app),
@@ -277,7 +277,27 @@ private fun ExternalPlayerSelectionDialog(
             }
         }
 
+        if (invalidPlayer) {
+            Text(
+                text = stringResource(Res.string.settings_playback_external_player_invalid),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+
         DialogButtons {
+            if (isDesktop) {
+                val title = stringResource(Res.string.settings_playback_external_player_custom)
+                DialogButton(
+                    text = title,
+                    onClick = {
+                        invalidPlayer = false
+                        runCatching { ExternalPlayerPlatform.chooseCustomPlayer(title) }
+                            .onSuccess { player -> player?.let { onPlayerSelected(it.id) } }
+                            .onFailure { invalidPlayer = true }
+                    },
+                )
+            }
             DialogButton(
                 text = stringResource(Res.string.action_done),
                 onClick = onDismiss,

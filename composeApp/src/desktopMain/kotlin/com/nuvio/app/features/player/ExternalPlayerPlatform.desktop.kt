@@ -2,6 +2,9 @@ package com.nuvio.app.features.player
 
 import com.nuvio.app.features.player.desktop.DesktopHostOs
 import com.nuvio.app.features.player.desktop.DesktopPlaybackUserAgent
+import java.awt.FileDialog
+import java.awt.Frame
+import java.awt.KeyboardFocusManager
 import java.io.File
 import java.net.URI
 
@@ -14,7 +17,43 @@ internal actual object ExternalPlayerPlatform {
     private fun players(refresh: Boolean = false): List<InstalledPlayer> {
         val registered = if (refresh) null else handlers
         val current = registered ?: registeredVideoPlayers().also { handlers = it }
-        return installedPlayers(DesktopHostOs.current, handlers = current)
+        val installed = installedPlayers(DesktopHostOs.current, handlers = current)
+        val custom = PlayerSettingsStorage.loadCustomPlayerPath()?.let { customPlayer(File(it)) } ?: return installed
+        return installed.filterNot { it.executable == custom.executable } + custom
+    }
+
+    private fun customPlayer(file: File): InstalledPlayer? {
+        val name = if (file.extension.lowercase() in setOf("app", "exe")) file.nameWithoutExtension else file.name
+        return VideoHandler(file, name).toPlayer(DesktopHostOs.current, custom = true)
+    }
+
+    internal fun selectCustomPlayer(file: File): ExternalPlayerApp? {
+        val player = customPlayer(file) ?: return null
+        players().firstOrNull { it.executable == player.executable }?.let { return it.app }
+        PlayerSettingsStorage.saveCustomPlayerPath(file.absolutePath)
+        return player.app
+    }
+
+    actual fun chooseCustomPlayer(title: String): ExternalPlayerApp? {
+        val owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow as? Frame
+        val dialog = FileDialog(owner, title, FileDialog.LOAD)
+        val mac = DesktopHostOs.current == DesktopHostOs.MACOS
+        val packages = "apple.awt.use-file-dialog-packages"
+        val previous = if (mac) System.setProperty(packages, "true") else null
+        try {
+            if (mac) dialog.directory = "/Applications"
+            if (DesktopHostOs.current == DesktopHostOs.WINDOWS) {
+                dialog.setFilenameFilter { _, name -> name.endsWith(".exe", ignoreCase = true) }
+            }
+            dialog.isVisible = true
+            val file = dialog.files.firstOrNull() ?: return null
+            return requireNotNull(selectCustomPlayer(file))
+        } finally {
+            dialog.dispose()
+            if (mac) {
+                if (previous == null) System.clearProperty(packages) else System.setProperty(packages, previous)
+            }
+        }
     }
 
     actual fun availablePlayers(refresh: Boolean): List<ExternalPlayerApp> =
@@ -55,7 +94,7 @@ internal class InstalledPlayer(
     val executable: File,
     private val os: DesktopHostOs,
     private val arguments: List<String> = emptyList(),
-    private val protocol: String = app.id,
+    private val protocol: String? = app.id,
 ) {
     fun command(request: ExternalPlayerPlaybackRequest): List<String>? {
         val source = request.sourceUrl.trim()

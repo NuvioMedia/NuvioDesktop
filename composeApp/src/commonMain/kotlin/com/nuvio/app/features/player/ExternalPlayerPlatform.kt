@@ -61,6 +61,7 @@ sealed interface ExternalPlayerIntentResult {
 internal expect object ExternalPlayerPlatform {
     fun defaultPlayerId(): String?
     fun availablePlayers(refresh: Boolean = false): List<ExternalPlayerApp>
+    fun chooseCustomPlayer(title: String): ExternalPlayerApp?
     fun open(
         request: ExternalPlayerPlaybackRequest,
         playerId: String?,

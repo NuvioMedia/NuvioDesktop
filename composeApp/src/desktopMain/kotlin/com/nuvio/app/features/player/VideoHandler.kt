@@ -73,7 +73,7 @@ internal fun installedPlayers(
     return (known + discovered).distinctBy { it.app.id }
 }
 
-internal fun VideoHandler.toPlayer(os: DesktopHostOs): InstalledPlayer? {
+internal fun VideoHandler.toPlayer(os: DesktopHostOs, custom: Boolean = false): InstalledPlayer? {
     if (!executable.isAbsolute) return null
     val bundle = os == DesktopHostOs.MACOS && executable.isDirectory && executable.extension.equals("app", true)
     val file = if (bundle) {
@@ -96,12 +96,15 @@ internal fun VideoHandler.toPlayer(os: DesktopHostOs): InstalledPlayer? {
         else -> null
     }
     val key = (listOf(file.absolutePath) + arguments).joinToString("\u0000")
-    val id = protocol ?: "app-${UUID.nameUUIDFromBytes(key.encodeToByteArray())}"
+    val keyId = UUID.nameUUIDFromBytes(key.encodeToByteArray())
+    val id = if (custom) "custom-$keyId" else protocol ?: "app-$keyId"
     val label = when (protocol) {
         "mpv" -> "mpv"
         "vlc" -> "VLC"
         "iina" -> "IINA"
         else -> name
     }
-    return InstalledPlayer(ExternalPlayerApp(id, label, supportsPlaybackOptions = protocol != null), file, os, arguments)
+    val displayName = if (custom && protocol != null) "$label (${executable.parentFile.name})" else label
+    val app = ExternalPlayerApp(id, displayName, supportsPlaybackOptions = protocol != null)
+    return InstalledPlayer(app, file, os, arguments, protocol)
 }
