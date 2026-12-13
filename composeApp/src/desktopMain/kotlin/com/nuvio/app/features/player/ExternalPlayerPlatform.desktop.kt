@@ -90,12 +90,20 @@ internal actual object ExternalPlayerPlatform {
 }
 
 internal class InstalledPlayer(
-    val app: ExternalPlayerApp,
+    app: ExternalPlayerApp,
     val executable: File,
     private val os: DesktopHostOs,
     private val arguments: List<String> = emptyList(),
     private val protocol: String? = app.id,
 ) {
+    val app = app.copy(
+        supportedHeaders = when (protocol) {
+            "mpv", "iina" -> setOf("user-agent", "referer", "referrer", "origin")
+            "vlc" -> setOf("user-agent", "referer", "referrer")
+            else -> emptySet()
+        },
+    )
+
     fun command(request: ExternalPlayerPlaybackRequest): List<String>? {
         val source = request.sourceUrl.trim()
         val uri = runCatching { URI(source) }.getOrNull() ?: return null
@@ -104,22 +112,19 @@ internal class InstalledPlayer(
             "file" -> localPath(source)
             else -> null
         } ?: return null
-        val headers = sanitizePlaybackHeaders(request.sourceHeaders).mapKeys { it.key.lowercase() }
-        if (headers.values.any { value -> value.any(Char::isISOControl) }) return null
+        if (!app.acceptsHeaders(request.sourceHeaders)) return null
         if (!app.supportsPlaybackOptions) {
-            if (headers.isNotEmpty()) return null
             return if (os == DesktopHostOs.MACOS && executable.isDirectory) {
                 listOf("/usr/bin/open", "-W", "-a", executable.absolutePath, media)
             } else {
                 listOf(executable.absolutePath) + arguments + media
             }
         }
-        if (headers["origin"]?.contains(',') == true) return null
+        val headers = sanitizePlaybackHeaders(request.sourceHeaders).mapKeys { it.key.lowercase() }
         val userAgent = DesktopPlaybackUserAgent.userAgent(headers)
         val referrer = headers["referer"] ?: headers["referrer"]
         val isIina = protocol == "iina"
         val isMpv = protocol == "mpv" || isIina
-        if (headers.keys.any { it !in setOf("user-agent", "referer", "referrer") && !(isMpv && it == "origin") }) return null
         val start = request.resumePositionMs.takeIf { it > 0 }?.div(1000.0)
         val title = request.buildPlayerTitle(includeEpisodeTitle = true).filterNot(Char::isISOControl)
         val subtitles = request.subtitles.orEmpty().mapNotNull { localPath(it.url) }.distinct()

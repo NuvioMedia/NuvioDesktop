@@ -5,8 +5,18 @@ import com.nuvio.app.features.watchprogress.WatchProgressPlaybackSession
 data class ExternalPlayerApp(
     val id: String,
     val name: String,
-    val supportsPlaybackOptions: Boolean = true,
-)
+    val supportedHeaders: Set<String>? = null,
+) {
+    val supportsPlaybackOptions: Boolean get() = supportedHeaders?.isNotEmpty() != false
+
+    internal fun acceptsHeaders(headers: Map<String, String>?): Boolean {
+        if (supportedHeaders == null || headers.isNullOrEmpty()) return true
+        return sanitizePlaybackHeaders(headers).all { (key, value) ->
+            key.lowercase() in supportedHeaders && value.none(Char::isISOControl) &&
+                !(key.equals("Origin", ignoreCase = true) && ',' in value)
+        }
+    }
+}
 
 data class SubtitleInput(
     val url: String,

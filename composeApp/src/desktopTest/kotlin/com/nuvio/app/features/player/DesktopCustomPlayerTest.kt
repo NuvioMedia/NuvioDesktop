@@ -44,6 +44,9 @@ class DesktopCustomPlayerTest {
         val state = PlayerSettingsRepository.uiState.value
         assertTrue(state.externalPlayerEnabled)
         assertFalse(state.externalPlayerForwardSubtitles)
+        assertTrue(state.canOpenExternally(emptyMap()))
+        assertTrue(state.canOpenExternally(mapOf("Range" to "bytes=0-")))
+        assertFalse(state.canOpenExternally(mapOf("Referer" to "https://example.invalid/")))
         assertEquals(app.id, state.externalPlayerId)
         assertEquals(player.path, PlayerSettingsStorage.loadCustomPlayerPath())
         assertEquals(listOf(player.path, request.sourceUrl), command(app.id))

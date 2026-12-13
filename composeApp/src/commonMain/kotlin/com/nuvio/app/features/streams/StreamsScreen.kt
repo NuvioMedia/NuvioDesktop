@@ -357,7 +357,8 @@ fun StreamsScreen(
         StreamActionsHost(
             target = streamActionsTarget,
             useDesktopContextMenu = isDesktop,
-            externalPlayerSupported = AppFeaturePolicy.externalPlayerSupported && (!isDesktop || playerSettings.externalPlayerId != null),
+            externalPlayerSupported = AppFeaturePolicy.externalPlayerSupported &&
+                playerSettings.canOpenExternally(streamActionsTarget?.stream?.behaviorHints?.proxyHeaders?.request),
             externalPlayerEnabled = AppFeaturePolicy.externalPlayerSupported && playerSettings.externalPlayerEnabled,
             showDownloadAction = AppFeaturePolicy.downloadsEnabled,
             onDismiss = { streamActionsTarget = null },

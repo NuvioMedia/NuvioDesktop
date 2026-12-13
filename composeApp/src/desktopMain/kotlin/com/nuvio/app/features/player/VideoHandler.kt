@@ -106,6 +106,6 @@ internal fun VideoHandler.toPlayer(os: DesktopHostOs, custom: Boolean = false): 
         else -> name
     }
     val displayName = if (custom && protocol != null) "$label (${executable.parentFile.name})" else label
-    val app = ExternalPlayerApp(id, displayName, supportsPlaybackOptions = protocol != null)
+    val app = ExternalPlayerApp(id, displayName)
     return InstalledPlayer(app, file, os, arguments, protocol)
 }

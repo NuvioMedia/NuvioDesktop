@@ -1643,8 +1643,8 @@ private fun PlayerScreenRuntime.canOpenExternalPlayer(): Boolean =
         !ServerStreams.isServerSourceId(activeProviderAddonId) &&
         activeStream?.behaviorHints?.clearKeys == null &&
         (!isDesktop || (
-            playerSettingsUiState.externalPlayerId != null && !isPartySynced && activeTorrentInfoHash == null &&
-                activeSourceAudioUrl.isNullOrBlank() && activeStream?.serverTarget == null
+            !isPartySynced && activeTorrentInfoHash == null && activeSourceAudioUrl.isNullOrBlank() &&
+                activeStream?.serverTarget == null && playerSettingsUiState.canOpenExternally(activeSourceHeaders)
             ))
 
 private fun PlayerScreenRuntime.openInExternalPlayer() {

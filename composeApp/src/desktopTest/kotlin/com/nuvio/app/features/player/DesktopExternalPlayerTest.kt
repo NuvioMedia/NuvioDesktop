@@ -121,6 +121,20 @@ class DesktopExternalPlayerTest {
     }
 
     @Test
+    fun onlyOfferHandoffWhenThePlayerCanSendAllRequiredHeaders() {
+        val origin = mapOf("OrIgIn" to "https://example.invalid")
+        for (id in listOf("mpv", "iina", "vlc")) {
+            val player = player(id)
+            val state = PlayerSettingsUiState(externalPlayerId = id, externalPlayerApp = player.app)
+            assertTrue(state.canOpenExternally(request.sourceHeaders))
+            assertEquals(id != "vlc", state.canOpenExternally(origin))
+            assertFalse(state.canOpenExternally(mapOf("Authorization" to "private")))
+            assertFalse(state.canOpenExternally(mapOf("user-agent" to "line\nbreak")))
+        }
+        assertFalse(PlayerSettingsUiState().canOpenExternally(emptyMap()))
+    }
+
+    @Test
     fun unplayableSchemesAndUnsafeHeadersDoNotLaunch() {
         for (id in listOf("mpv", "vlc", "iina")) {
             val player = player(id)

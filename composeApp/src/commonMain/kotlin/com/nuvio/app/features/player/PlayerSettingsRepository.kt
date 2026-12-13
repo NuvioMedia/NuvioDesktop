@@ -47,6 +47,7 @@ data class PlayerSettingsUiState(
     val externalPlayerForwardSubtitles: Boolean = false,
     val externalPlayerSendSkipSegments: Boolean = false,
     val externalPlayerId: String? = ExternalPlayerPlatform.defaultPlayerId(),
+    val externalPlayerApp: ExternalPlayerApp? = null,
     val preferredAudioLanguage: String = AudioLanguageOption.DEVICE,
     val secondaryPreferredAudioLanguage: String? = null,
     val preferredSubtitleLanguage: String = SubtitleLanguageOption.NONE,
@@ -130,7 +131,10 @@ data class PlayerSettingsUiState(
     val iosGamma: Int = 0,
     val nvidiaRtxSuperResolutionEnabled: Boolean = false,
     val nvidiaRtxHdrEnabled: Boolean = false,
-)
+) {
+    internal fun canOpenExternally(headers: Map<String, String>?): Boolean =
+        !isDesktop || externalPlayerApp?.acceptsHeaders(headers) == true
+}
 
 /** How many further sources falling back may try after the auto-selected one fails, by default and at most. */
 const val DEFAULT_SOURCE_FALLBACK_MAX_SOURCES = 3
@@ -166,7 +170,7 @@ object PlayerSettingsRepository {
     private var touchGesturesEnabled = true
     private var externalPlayerEnabled = false
     private var externalPlayerForwardSubtitles = false
-    private var externalPlayerSupportsOptions = true
+    private var externalPlayerApp: ExternalPlayerApp? = null
     private var externalPlayerSendSkipSegments = false
     private var externalPlayerId: String? = ExternalPlayerPlatform.defaultPlayerId()
     private var preferredAudioLanguage = AudioLanguageOption.DEVICE
@@ -275,7 +279,7 @@ object PlayerSettingsRepository {
         touchGesturesEnabled = true
         externalPlayerEnabled = false
         externalPlayerForwardSubtitles = false
-        externalPlayerSupportsOptions = true
+        externalPlayerApp = null
         externalPlayerSendSkipSegments = false
         externalPlayerId = ExternalPlayerPlatform.defaultPlayerId()
         preferredAudioLanguage = AudioLanguageOption.DEVICE
@@ -395,9 +399,8 @@ object PlayerSettingsRepository {
             val installed = ExternalPlayerPlatform.availablePlayers()
             val selected = installed.firstOrNull { it.id == externalPlayerId }
             if (selected == null) externalPlayerEnabled = false
-            val player = selected ?: installed.firstOrNull()
-            externalPlayerId = player?.id
-            externalPlayerSupportsOptions = player?.supportsPlaybackOptions == true
+            externalPlayerApp = selected ?: installed.firstOrNull()
+            externalPlayerId = externalPlayerApp?.id
         }
         preferredAudioLanguage =
             normalizeLanguageCode(PlayerSettingsStorage.loadPreferredAudioLanguage())
@@ -651,11 +654,15 @@ object PlayerSettingsRepository {
     fun setExternalPlayerEnabled(enabled: Boolean) {
         ensureLoaded()
         val normalizedEnabled = enabled && AppFeaturePolicy.externalPlayerSupported
-        if (normalizedEnabled && (isDesktop || externalPlayerId.isNullOrBlank())) {
-            if (externalPlayerId.isNullOrBlank()) {
-                externalPlayerId = ExternalPlayerPlatform.defaultPlayerId()
-                    ?: ExternalPlayerPlatform.availablePlayers().firstOrNull()?.id
-            }
+        if (normalizedEnabled && isDesktop) {
+            val installed = ExternalPlayerPlatform.availablePlayers()
+            val player = if (externalPlayerId == null) installed.firstOrNull() else installed.find { it.id == externalPlayerId }
+            externalPlayerApp = player ?: return
+            externalPlayerId = player.id
+            PlayerSettingsStorage.saveExternalPlayerId(player.id)
+        } else if (normalizedEnabled && externalPlayerId.isNullOrBlank()) {
+            externalPlayerId = ExternalPlayerPlatform.defaultPlayerId()
+                ?: ExternalPlayerPlatform.availablePlayers().firstOrNull()?.id
             PlayerSettingsStorage.saveExternalPlayerId(externalPlayerId)
         }
         if (externalPlayerEnabled == normalizedEnabled) {
@@ -674,8 +681,7 @@ object PlayerSettingsRepository {
         val normalized = playerId?.takeIf { it.isNotBlank() }
         if (externalPlayerId == normalized) return
         if (isDesktop) {
-            externalPlayerSupportsOptions = ExternalPlayerPlatform.availablePlayers()
-                .firstOrNull { it.id == normalized }?.supportsPlaybackOptions == true
+            externalPlayerApp = ExternalPlayerPlatform.availablePlayers().firstOrNull { it.id == normalized }
         }
         externalPlayerId = normalized
         publish()
@@ -1509,9 +1515,10 @@ object PlayerSettingsRepository {
             touchGesturesEnabled = touchGesturesEnabled,
             externalPlayerEnabled = externalPlayerEnabled && AppFeaturePolicy.externalPlayerSupported,
             externalPlayerForwardSubtitles = externalPlayerForwardSubtitles &&
-                externalPlayerSupportsOptions && AppFeaturePolicy.externalPlayerSupported,
+                externalPlayerApp?.supportsPlaybackOptions != false && AppFeaturePolicy.externalPlayerSupported,
             externalPlayerSendSkipSegments = externalPlayerSendSkipSegments,
             externalPlayerId = externalPlayerId,
+            externalPlayerApp = externalPlayerApp,
             preferredAudioLanguage = preferredAudioLanguage,
             secondaryPreferredAudioLanguage = secondaryPreferredAudioLanguage,
             preferredSubtitleLanguage = preferredSubtitleLanguage,
