@@ -1520,6 +1520,7 @@ const renderAutoSyncCues = () => {
     time.textContent = cue.timeLabel || "";
     const text = document.createElement("span");
     text.className = "sync-text";
+    text.dir = "auto";
     text.textContent = cue.text || "";
     row.appendChild(time);
     row.appendChild(text);
