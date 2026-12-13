@@ -34,6 +34,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.controller.rememberIsControllerNavigationActive
 import com.nuvio.app.isDesktop
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
@@ -70,7 +71,7 @@ internal fun ShelfRow(
     Column {
         Box(Modifier.fillMaxWidth().hoverable(interaction)) {
             row()
-            if (hovered) {
+            if (hovered && !rememberIsControllerNavigationActive()) {
                 val page: (Boolean) -> Unit = { forward ->
                     val layout = state.layoutInfo
                     val width = layout.viewportSize.width - layout.beforeContentPadding - layout.afterContentPadding

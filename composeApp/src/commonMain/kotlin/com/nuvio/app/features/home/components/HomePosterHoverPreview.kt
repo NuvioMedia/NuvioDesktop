@@ -1,5 +1,6 @@
 package com.nuvio.app.features.home.components
 
+import com.nuvio.app.controller.rememberIsControllerNavigationActive
 import com.nuvio.app.core.ui.NuvioDesktopAnimation
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -137,7 +138,8 @@ internal fun HomePosterHoverPreview(
 
     val resolvedAnchor = anchorInteractionSource ?: remember { MutableInteractionSource() }
     val anchorHovered by resolvedAnchor.collectIsHoveredAsState()
-    var popupMounted by remember(item.type, item.id) { mutableStateOf(false) }
+    val navigating = rememberIsControllerNavigationActive()
+    var popupMounted by remember(item.type, item.id, navigating) { mutableStateOf(false) }
     var previewDismissedByScroll by remember(item.type, item.id) { mutableStateOf(false) }
     var pendingTrackingRemoval by remember(item.type, item.id) {
         mutableStateOf<PendingTrackingMembershipRemoval?>(null)
@@ -147,7 +149,7 @@ internal fun HomePosterHoverPreview(
         previewDismissedByScroll = false
     }
 
-    val needsHoverHost = !PosterZoomOverlayCoordinator.isVisible &&
+    val needsHoverHost = !navigating && !PosterZoomOverlayCoordinator.isVisible &&
         ((anchorHovered && !previewDismissedByScroll) || popupMounted)
 
     Box(modifier = modifier) {

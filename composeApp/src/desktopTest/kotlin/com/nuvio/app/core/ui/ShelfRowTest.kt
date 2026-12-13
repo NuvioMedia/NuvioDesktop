@@ -15,6 +15,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -28,6 +31,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.controller.LocalIsControllerNavigationActive
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_next
@@ -46,6 +50,7 @@ class ShelfRowTest {
     private lateinit var state: LazyListState
     private lateinit var page: ScrollState
     private var clicks = 0
+    private var navigating by mutableStateOf(false)
     private val row get() = compose.onNodeWithTag("row")
     private val next get() = compose.onNodeWithContentDescription(runBlocking { getString(Res.string.action_next) })
     private val previous get() = compose.onNodeWithContentDescription(runBlocking { getString(Res.string.action_previous) })
@@ -68,6 +73,18 @@ class ShelfRowTest {
         previous.assertDoesNotExist()
         next.assertDoesNotExist()
         assertEquals(0, clicks)
+    }
+
+    @Test
+    fun shelfArrowsHideDuringControllerNavigation() {
+        showRow(count = 12)
+        row.performMouseInput { enter(center) }
+        next.assertIsDisplayed()
+        compose.runOnIdle { navigating = true }
+        next.assertDoesNotExist()
+        compose.runOnIdle { navigating = false }
+        row.performMouseInput { moveTo(topLeft) }
+        next.assertIsDisplayed()
     }
 
     @Test
@@ -167,7 +184,10 @@ class ShelfRowTest {
 
     private fun showRow(count: Int, direction: LayoutDirection = LayoutDirection.Ltr, scrollbar: Boolean = false) {
         compose.setContent {
-            CompositionLocalProvider(LocalLayoutDirection provides direction) {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides direction,
+                LocalIsControllerNavigationActive provides navigating,
+            ) {
                 state = rememberLazyListState()
                 page = rememberScrollState()
                 Column(Modifier.width(400.dp).height(150.dp).verticalScroll(page)) {

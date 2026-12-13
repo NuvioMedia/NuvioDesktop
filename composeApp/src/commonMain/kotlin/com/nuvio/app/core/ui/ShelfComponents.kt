@@ -82,6 +82,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import com.nuvio.app.controller.rememberIsControllerNavigationActive
 import com.nuvio.app.isDesktop
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.home_view_all
@@ -956,7 +957,8 @@ internal fun Modifier.desktopPosterHoverScale(
 ): Modifier {
     if (!enabled || !isDesktop) return this
 
-    val hovered by interactionSource.collectIsHoveredAsState()
+    val pointerOver by interactionSource.collectIsHoveredAsState()
+    val hovered = pointerOver && !rememberIsControllerNavigationActive()
     // Avoid creating 40+ idle GraphicsLayers and spring animations for cards that have never been
     // hovered while scrolling through catalog shelves.
     var everHovered by remember(interactionSource) { mutableStateOf(false) }
@@ -976,7 +978,7 @@ internal fun Modifier.desktopPosterHoverScale(
             ),
         )
     }
-    val elevated by remember(interactionSource) {
+    val elevated by remember(interactionSource, hovered) {
         derivedStateOf { hovered || scaleAnim.value > 1.001f }
     }
 

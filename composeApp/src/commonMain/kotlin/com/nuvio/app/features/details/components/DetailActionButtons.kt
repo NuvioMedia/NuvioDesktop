@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.controller.rememberIsControllerNavigationActive
 import com.nuvio.app.core.ui.AppIconResource
 import com.nuvio.app.core.ui.appIconPainter
 import com.nuvio.app.core.ui.nuvioFocusBorder
@@ -377,7 +378,8 @@ private fun ActionTooltip(label: String, content: @Composable () -> Unit) {
         return
     }
     val interaction = remember { MutableInteractionSource() }
-    val hovered by interaction.collectIsHoveredAsState()
+    val pointerOver by interaction.collectIsHoveredAsState()
+    val hovered = pointerOver && !rememberIsControllerNavigationActive()
     val state = rememberTooltipState(isPersistent = true)
     LaunchedEffect(hovered) {
         if (hovered) {
