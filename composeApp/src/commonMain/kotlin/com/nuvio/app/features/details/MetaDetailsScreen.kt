@@ -117,7 +117,6 @@ import com.nuvio.app.core.ui.TrackingListPickerDialog
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.rememberArtworkBackdrop
 import com.nuvio.app.core.ui.heroStretchOverscroll
-import com.nuvio.app.core.ui.heroStretchZoom
 import com.nuvio.app.core.ui.rememberHeroStretchState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -208,7 +207,6 @@ import org.jetbrains.compose.resources.stringResource
 
 private val watchedMarkerDiagnosticLog = Logger.withTag("WatchedMarkerDiag")
 private const val DetailScrolledBackgroundDefaultMaxAlpha = 0.86f
-private const val DetailScrolledBackgroundCinematicMaxAlpha = 0.36f
 private const val DetailScrolledBackgroundFadeHeroFraction = 0.75f
 
 internal fun detailScrolledBackgroundProgress(scrollOffsetPx: Float, heroHeightPx: Int): Float {
@@ -1220,17 +1218,18 @@ fun MetaDetailsScreen(
                     val backgroundMode = metaScreenSettingsUiState.backgroundMode
                     val cinematicBackground = backgroundMode == MetaScreenBackgroundMode.Cinematic &&
                         !backdropUrl.isNullOrBlank()
-                    val cinematicBackdrop = rememberArtworkBackdrop(
-                        imageUrl = backdropUrl.takeIf { cinematicBackground },
-                        enabled = deferredMetaWorkAllowed,
-                    )
+                    val desktopCinematic = isDesktop && cinematicBackground
+                    val cinematicBackdrop = if (!isDesktop && cinematicBackground) {
+                        rememberArtworkBackdrop(backdropUrl, enabled = deferredMetaWorkAllowed)
+                    } else null
+                    var cinematicColor by remember(backdropUrl) { mutableStateOf<Color?>(null) }
                     val dominantColorEnabled = backgroundMode == MetaScreenBackgroundMode.DominantColor &&
                         deferredMetaWorkAllowed &&
                         !backdropUrl.isNullOrBlank()
                     val adaptiveScrollbarColorEnabled = useDesktopDetailLayout &&
                         deferredMetaWorkAllowed &&
                         !backdropUrl.isNullOrBlank()
-                    val backdropColorExtractionEnabled = dominantColorEnabled || adaptiveScrollbarColorEnabled
+                    val backdropColorExtractionEnabled = !desktopCinematic && (dominantColorEnabled || adaptiveScrollbarColorEnabled)
                     var dominantBackdropPainter by remember(meta.id, backdropUrl) {
                         mutableStateOf<Painter?>(null)
                     }
@@ -1259,7 +1258,9 @@ fun MetaDetailsScreen(
                             }
                         }
                     }
-                    val extractedDominantColor = if (dominantBackdropImageBitmap != null) {
+                    val extractedDominantColor = if (desktopCinematic) {
+                        cinematicColor ?: colorScheme.background
+                    } else if (dominantBackdropImageBitmap != null) {
                         dominantImageBitmapColorState.color
                     } else {
                         dominantPainterColorState.color
@@ -1310,7 +1311,7 @@ fun MetaDetailsScreen(
                             )
                         } else when (backgroundMode) {
                             MetaScreenBackgroundMode.Normal -> Unit
-                            MetaScreenBackgroundMode.Cinematic -> if (cinematicBackground && !useDesktopDetailLayout) {
+                            MetaScreenBackgroundMode.Cinematic -> if (!isDesktop && cinematicBackground) {
                                 ArtworkBackdrop(image = cinematicBackdrop)
                             }
                             MetaScreenBackgroundMode.DominantColor -> if (deferredMetaWorkAllowed) {
@@ -1321,7 +1322,7 @@ fun MetaDetailsScreen(
                                 )
                             }
                         }
-                        if (useDesktopDetailLayout) {
+                        if (useDesktopDetailLayout || desktopCinematic) {
                             DesktopDetailBackdrop(
                                 meta = meta,
                                 viewportHeight = viewportHeight,
@@ -1330,8 +1331,13 @@ fun MetaDetailsScreen(
                                 heroTrailerReady = heroTrailerReady,
                                 heroTrailerPlayWhenReady = heroTrailerPlayWhenReady,
                                 heroTrailerMuted = heroTrailerMuted,
+                                cinematic = desktopCinematic,
+                                heroHeightPx = heroHeightPx.intValue,
+                                listState = listState,
+                                stretchPx = { heroStretchState.stretchPx },
                                 heroGradientColor = dominantBackdropColor.takeIf { dominantColorEnabled },
-                                onBackdropLoaded = { painter -> dominantBackdropPainter = painter },
+                                onBackdropLoaded = { dominantBackdropPainter = it },
+                                onCinematicColor = { cinematicColor = it },
                                 onHeroTrailerReady = {
                                     if (!heroTrailerFinished) heroTrailerReady = true
                                 },
@@ -1343,33 +1349,10 @@ fun MetaDetailsScreen(
                                     heroTrailerReady = false
                                     heroTrailerFinished = true
                                 },
-                                modifier = Modifier.heroStretchZoom { heroStretchState.stretchPx },
                             )
+                        }
 
-                            if (backgroundMode == MetaScreenBackgroundMode.Cinematic) {
-                                DesktopDetailBackdrop(
-                                    meta = meta,
-                                    viewportHeight = viewportHeight,
-                                    heroTrailerSourceUrl = null,
-                                    heroTrailerSourceAudioUrl = null,
-                                    heroTrailerReady = false,
-                                    heroTrailerPlayWhenReady = false,
-                                    heroTrailerMuted = true,
-                                    blurBackdrop = true,
-                                    onHeroTrailerReady = {},
-                                    onHeroTrailerEnded = {},
-                                    onHeroTrailerError = {},
-                                    modifier = Modifier
-                                        .zIndex(0.25f)
-                                        .graphicsLayer {
-                                            alpha = detailScrolledBackgroundProgress(
-                                                scrollOffsetPx = detailScrollOffsetPx(),
-                                                heroHeightPx = heroHeightPx.intValue,
-                                            )
-                                        },
-                                )
-                            }
-
+                        if (useDesktopDetailLayout && !desktopCinematic) {
                             val scrolledBackgroundColor = if (dominantColorEnabled) {
                                 dominantBackdropColor
                             } else {
@@ -1383,11 +1366,6 @@ fun MetaDetailsScreen(
                                         alpha = detailScrolledBackgroundAlpha(
                                             scrollOffsetPx = detailScrollOffsetPx(),
                                             heroHeightPx = heroHeightPx.intValue,
-                                            maxAlpha = if (backgroundMode == MetaScreenBackgroundMode.Cinematic) {
-                                                DetailScrolledBackgroundCinematicMaxAlpha
-                                            } else {
-                                                DetailScrolledBackgroundDefaultMaxAlpha
-                                            },
                                         )
                                     }
                                     .background(scrolledBackgroundColor),
@@ -1578,6 +1556,7 @@ fun MetaDetailsScreen(
                                             heroTrailerReady = heroTrailerReady,
                                             heroTrailerPlayWhenReady = { heroTrailerPlayWhenReady },
                                             heroTrailerMuted = heroTrailerMuted,
+                                            cinematicBackground = desktopCinematic,
                                             heroGradientColor = dominantBackdropColor.takeIf { dominantColorEnabled },
                                             onBackdropLoaded = { painter, imageBitmap ->
                                                 dominantBackdropPainter = painter

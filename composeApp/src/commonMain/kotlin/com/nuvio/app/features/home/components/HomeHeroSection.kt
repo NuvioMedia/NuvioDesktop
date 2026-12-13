@@ -80,6 +80,12 @@ import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.trailer.TrailerPlaybackSource
 import com.nuvio.app.core.ui.FullscreenActionButton
 import com.nuvio.app.core.ui.DesktopBackdropVerticalBias
+import com.nuvio.app.core.ui.DesktopHeroTopFadeHeight
+import com.nuvio.app.core.ui.desktopHeroGradients
+import com.nuvio.app.core.ui.heroBackgroundScrollScale
+import com.nuvio.app.core.ui.heroDesktopBackgroundScrollTranslationY
+import com.nuvio.app.core.ui.heroScrollFade
+import com.nuvio.app.core.ui.heroScrollOffsetPx
 import com.nuvio.app.core.ui.NuvioDesktopImageScaling
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.NuvioTokens
@@ -109,10 +115,6 @@ private const val HERO_BACKGROUND_PARALLAX = 0.055f
 private const val HERO_BACKGROUND_SCALE = 1.14f
 private const val HERO_CONTENT_PARALLAX = 0.18f
 private const val HERO_SCROLL_PARALLAX = 0.3f
-private const val DESKTOP_HERO_SCROLL_PARALLAX = 0.38f
-private const val HERO_SCROLL_DOWN_SCALE_MULTIPLIER = 0.0001f
-private const val HERO_SCROLL_UP_SCALE_MULTIPLIER = 0.002f
-private const val HERO_SCROLL_MAX_SCALE = 1.3f
 private const val HERO_SWIPE_THRESHOLD_FRACTION = 0.16f
 private const val HERO_SWIPE_VELOCITY_THRESHOLD = 300f
 private const val HERO_AUTO_SCROLL_INTERVAL_MS = 8_000L
@@ -124,7 +126,6 @@ private const val MOBILE_HERO_MAX_HEIGHT_DP = 760f
 private const val ULTRAWIDE_HERO_VIEWPORT_HEIGHT_RATIO = 1f
 private const val DESKTOP_HERO_ULTRAWIDE_HORIZONTAL_PADDING_DP = 120f
 private const val DESKTOP_HERO_ULTRAWIDE_BOTTOM_PADDING_DP = 192f
-private const val DESKTOP_HERO_TOP_FADE_HEIGHT_DP = 160f
 private const val DESKTOP_HERO_BOTTOM_FADE_HEIGHT_DP = 300f
 
 internal data class HomeHeroLayout(
@@ -759,33 +760,11 @@ private fun DesktopHomeHeroFrame(
     onTrailerActiveChange: (Boolean) -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val opacity = NuvioTokens.Opacity
     val space = NuvioTokens.Space
     val backgroundColor = { backdrop?.color?.value ?: colorScheme.background }
     val cinematic = backdrop?.cinematic == true
     var heroTrailerMuted by rememberSaveable { mutableStateOf(true) }
     var heroTrailerPlaying by remember { mutableStateOf(false) }
-    val topFade = Modifier.heroGradient(backgroundColor) { color ->
-        Brush.verticalGradient(
-            colors = listOf(
-                color.copy(alpha = opacity.overlayHeavy),
-                Color.Transparent,
-            ),
-        )
-    }
-    val sideFade = Modifier.heroGradient(backgroundColor) { color ->
-        Brush.horizontalGradient(
-            colorStops = arrayOf(
-                0.00f to color.copy(alpha = 0.96f),
-                0.08f to color.copy(alpha = 0.90f),
-                0.16f to color.copy(alpha = 0.76f),
-                0.26f to color.copy(alpha = 0.54f),
-                0.36f to color.copy(alpha = 0.30f),
-                0.46f to color.copy(alpha = 0.12f),
-                0.54f to Color.Transparent,
-            ),
-        )
-    }
     val bottomFade = Modifier.heroGradient(backgroundColor) { color ->
         Brush.verticalGradient(
             colors = listOf(
@@ -805,8 +784,7 @@ private fun DesktopHomeHeroFrame(
     ) {
         fun scrollFade(): Float {
             if (layout.backdropHeight <= layout.heroHeight) return 0f
-            val progress = (heroScrollOffsetPx(listState, heroHeightPx) / heroHeightPx).coerceIn(0f, 1f)
-            return progress * progress
+            return heroScrollFade(heroScrollOffsetPx(listState, heroHeightPx), heroHeightPx)
         }
 
         val artworkFade = if (cinematic) {
@@ -818,7 +796,8 @@ private fun DesktopHomeHeroFrame(
             modifier = Modifier
                 .fillMaxSize()
                 .then(artworkFade)
-                .drawBehind { drawRect(backgroundColor()) },
+                .drawBehind { drawRect(backgroundColor()) }
+                .desktopHeroGradients(backgroundColor, layout.topFadeHeight),
         ) {
             HeroBackgroundLayers(
                 items = items,
@@ -841,20 +820,6 @@ private fun DesktopHomeHeroFrame(
                 muted = heroTrailerMuted,
                 onActiveChange = onTrailerActiveChange,
                 onPlayingChange = { heroTrailerPlaying = it },
-            )
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(layout.topFadeHeight)
-                    .align(Alignment.TopCenter)
-                    .then(topFade),
-            )
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(sideFade),
             )
         }
 
@@ -1300,7 +1265,7 @@ internal fun homeHeroLayout(
                 stop = DESKTOP_HERO_ULTRAWIDE_BOTTOM_PADDING_DP,
                 fraction = ultrawideProgress,
             ).dp,
-            topFadeHeight = DESKTOP_HERO_TOP_FADE_HEIGHT_DP.dp,
+            topFadeHeight = DesktopHeroTopFadeHeight,
             bottomFadeHeight = DESKTOP_HERO_BOTTOM_FADE_HEIGHT_DP.dp,
             logoWidthFraction = 0.74f,
             backgroundMotionStrength = 1f - ultrawideProgress,
@@ -1417,30 +1382,8 @@ private fun mobileHeroHeight(
     }
 }
 
-private fun heroScrollOffsetPx(
-    listState: LazyListState?,
-    heroHeightPx: Float,
-): Float = when {
-    listState == null -> 0f
-    listState.firstVisibleItemIndex > 0 -> heroHeightPx
-    else -> listState.firstVisibleItemScrollOffset.toFloat()
-}
-
-private fun heroBackgroundScrollScale(scrollOffsetPx: Float): Float {
-    val scaleIncrease = if (scrollOffsetPx < 0f) {
-        abs(scrollOffsetPx) * HERO_SCROLL_UP_SCALE_MULTIPLIER
-    } else {
-        scrollOffsetPx * HERO_SCROLL_DOWN_SCALE_MULTIPLIER
-    }
-    return (1f + scaleIncrease).coerceAtMost(HERO_SCROLL_MAX_SCALE)
-}
-
 private fun heroBackgroundScrollTranslationY(scrollOffsetPx: Float): Float {
     return scrollOffsetPx * HERO_SCROLL_PARALLAX
-}
-
-private fun heroDesktopBackgroundScrollTranslationY(scrollOffsetPx: Float): Float {
-    return scrollOffsetPx * DESKTOP_HERO_SCROLL_PARALLAX
 }
 
 private fun Modifier.homeHeroPagerGesture(

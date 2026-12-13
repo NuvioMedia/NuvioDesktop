@@ -1,7 +1,5 @@
 package com.nuvio.app.features.home.components
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
@@ -20,32 +18,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.layout.ContentScale
 import coil3.compose.LocalPlatformContext
-import com.kmpalette.from
-import com.kmpalette.palette.graphics.Palette
-import com.nuvio.app.core.ui.ArtworkFadeStart
-import com.nuvio.app.core.ui.ArtworkSample
-import com.nuvio.app.core.ui.backdropScrim
+import com.nuvio.app.core.ui.CinematicBackground
+import com.nuvio.app.core.ui.HeroArtwork
 import com.nuvio.app.core.ui.dominantBackdropBlendColor
 import com.nuvio.app.core.ui.loadArtworkThumbnail
 import com.nuvio.app.core.ui.prepareArtworkBackdrop
-import com.nuvio.app.core.ui.sampleArtwork
+import com.nuvio.app.core.ui.prepareHeroArtwork
 import com.nuvio.app.features.details.MetaScreenBackgroundMode
 import com.nuvio.app.features.home.MetaPreview
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
-internal class HeroArtwork(val sample: ArtworkSample, val dominant: Color?, blur: ImageBitmap?) {
-    var blurred by mutableStateOf(blur)
-}
 
 internal class HomeBackdropState(
     val pagerState: PagerState,
@@ -95,14 +81,7 @@ internal class HomeBackdropState(
 
     suspend fun prepare(url: String, image: coil3.Image) {
         if (!enabled || artwork[url] != null) return
-        artwork[url] = withContext(Dispatchers.Default) {
-            runCatching {
-                val sample = sampleArtwork(image) ?: return@withContext null
-                val palette = Palette.from(sample.bitmap, scale = false).generate()
-                val blur = if (mode == MetaScreenBackgroundMode.Cinematic) prepareArtworkBackdrop(sample.image) else null
-                HeroArtwork(sample, palette.dominantSwatch?.rgb?.let { Color(it) }, blur)
-            }.getOrNull()
-        }
+        artwork[url] = prepareHeroArtwork(image, mode == MetaScreenBackgroundMode.Cinematic)
     }
 }
 
@@ -154,32 +133,12 @@ internal fun HomeBackdrop(state: HomeBackdropState, listState: LazyListState) {
         return
     }
 
-    val first = rememberBlurredArtwork(state.first)
-    val second = rememberBlurredArtwork(state.second)
-    val backdrop = Modifier.fillMaxSize().drawWithContent {
-        if (!listState.canScrollBackward) {
-            clipRect(top = size.height * ArtworkFadeStart) { this@drawWithContent.drawContent() }
-        } else {
-            drawContent()
-        }
-    }
-    Box(backdrop) {
-        (first ?: second)?.let {
-            Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-        }
-        if (first != null && second != null && first !== second) {
-            Image(
-                second,
-                null,
-                Modifier.fillMaxSize().graphicsLayer {
-                    compositingStrategy = CompositingStrategy.ModulateAlpha
-                    alpha = state.progress
-                },
-                contentScale = ContentScale.Crop,
-            )
-        }
-        Box(Modifier.fillMaxSize().background(backdropScrim))
-    }
+    CinematicBackground(
+        listState = listState,
+        image = rememberBlurredArtwork(state.first),
+        next = rememberBlurredArtwork(state.second),
+        progress = { state.progress },
+    )
 }
 
 @Composable

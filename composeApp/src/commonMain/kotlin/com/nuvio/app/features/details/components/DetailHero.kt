@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -115,6 +116,24 @@ fun DetailHero(
         val heroBaseHeightPx = with(LocalDensity.current) { heroHeight.roundToPx() }
         LaunchedEffect(heroBaseHeightPx) { onHeightChanged(heroBaseHeightPx) }
 
+        val separateBackdrop = isDesktop && cinematicBackground
+        if (separateBackdrop && heroHeight < viewportHeight) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(400.dp)
+                    .offset(y = 150.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.4f to Color.Black.copy(alpha = 0.42f),
+                            0.6f to Color.Black.copy(alpha = 0.48f),
+                            1f to Color.Transparent,
+                        ),
+                    ),
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -128,7 +147,7 @@ fun DetailHero(
                     .fillMaxSize(),
                 contentAlignment = Alignment.BottomCenter,
             ) {
-                Box(
+                if (!separateBackdrop) Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .then(if (cinematicBackground) Modifier.featherArtwork() else Modifier),
