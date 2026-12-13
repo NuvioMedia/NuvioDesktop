@@ -16,6 +16,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.controller.audio.ControllerSoundSettings
+import com.nuvio.app.controller.controllerInputEnabled
+import com.nuvio.app.isDesktop
 import com.nuvio.app.core.ui.DialogButton
 import com.nuvio.app.core.ui.DialogButtons
 import com.nuvio.app.core.ui.DialogButtonStyle
@@ -45,6 +47,8 @@ import nuvio.composeapp.generated.resources.settings_advanced_section_discord
 import nuvio.composeapp.generated.resources.settings_advanced_section_controller
 import nuvio.composeapp.generated.resources.settings_advanced_section_startup
 import nuvio.composeapp.generated.resources.settings_advanced_section_windows_graphics
+import nuvio.composeapp.generated.resources.settings_advanced_controller_input
+import nuvio.composeapp.generated.resources.settings_advanced_controller_input_description
 import nuvio.composeapp.generated.resources.settings_advanced_controller_sounds
 import nuvio.composeapp.generated.resources.settings_advanced_controller_sounds_description
 import nuvio.composeapp.generated.resources.settings_advanced_sentry_reports
@@ -200,6 +204,19 @@ internal fun LazyListScope.advancedSettingsContent(
                 isTablet = isTablet,
             ) {
                 SettingsGroup(isTablet = isTablet) {
+                    if (isDesktop) {
+                        var inputEnabled by remember { mutableStateOf(controllerInputEnabled) }
+                        SettingsSwitchRow(
+                            title = stringResource(Res.string.settings_advanced_controller_input),
+                            description = stringResource(Res.string.settings_advanced_controller_input_description),
+                            checked = inputEnabled,
+                            isTablet = isTablet,
+                            onCheckedChange = {
+                                controllerInputEnabled = it
+                                inputEnabled = it
+                            },
+                        )
+                    }
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_advanced_controller_sounds),
                         description = stringResource(Res.string.settings_advanced_controller_sounds_description),

@@ -12,21 +12,50 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.controller.controllerInputEnabled
+import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.ui.DesktopEscapeShortcut
 import com.nuvio.app.core.ui.NuvioTheme
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.settings_advanced_controller_input
 import nuvio.composeapp.generated.resources.settings_playback_decoder_priority
 import org.jetbrains.compose.resources.stringResource
 import org.junit.Rule
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 class DesktopSettingsSearchTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun searchFindsTheControllerSwitchAndSavesChanges() {
+        val original = controllerInputEnabled
+        lateinit var title: String
+        compose.setContent {
+            NuvioTheme {
+                title = stringResource(Res.string.settings_advanced_controller_input)
+                SettingsScreen()
+            }
+        }
+        try {
+            compose.onNode(hasSetTextAction()).performTextInput(title)
+            val row = compose.onNode(hasText(title) and !hasSetTextAction())
+            row.performClick()
+            row.performScrollTo().performClick()
+            compose.runOnIdle {
+                assertEquals(!original, controllerInputEnabled)
+                assertEquals(!original, DesktopStorage.store("nuvio_controller_input").getBoolean("enabled"))
+            }
+        } finally {
+            controllerInputEnabled = original
+        }
+    }
 
     @Test
     fun searchSurvivesResizeAndBackReturnsToResultsBeforeClearingThem() {

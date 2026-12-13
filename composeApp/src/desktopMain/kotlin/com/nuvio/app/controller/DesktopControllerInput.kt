@@ -214,6 +214,13 @@ internal object DesktopControllerInput {
     internal class ForegroundGate {
         private var inForeground = true
 
+        fun pauseIfDisabled(pads: Collection<PadState>, analog: AnalogScrollState): Boolean {
+            if (controllerInputEnabled) return false
+            onBackground(pads, analog)
+            if (ControllerManager.isControllerActive.value) ControllerManager.forceDeactivateController()
+            return true
+        }
+
         /** Returns whether this poll's input should reach the app. */
         fun allow(
             foreground: Boolean,
@@ -388,12 +395,17 @@ internal object DesktopControllerInput {
         val xinput = loadXInput() ?: return
         val state = XInputState()
         val input = PadState()
+        val pads = listOf(input)
         val analog = AnalogScrollState()
         val gate = ForegroundGate()
         var connectedIndex = -1
         var rescanAt = 0L
 
         while (running && !Thread.currentThread().isInterrupted) {
+            if (gate.pauseIfDisabled(pads, analog)) {
+                Thread.sleep(FOREGROUND_CHECK_INTERVAL_MS)
+                continue
+            }
             val now = System.currentTimeMillis()
 
             if (connectedIndex == -1) {
@@ -770,6 +782,10 @@ internal object DesktopControllerInput {
 
         try {
             while (running && !Thread.currentThread().isInterrupted) {
+                if (gate.pauseIfDisabled(padStates.values, analog)) {
+                    Thread.sleep(FOREGROUND_CHECK_INTERVAL_MS)
+                    continue
+                }
                 val now = System.currentTimeMillis()
 
                 // Pump the SDL queue so hotplug (a second pad connecting after launch) is detected
