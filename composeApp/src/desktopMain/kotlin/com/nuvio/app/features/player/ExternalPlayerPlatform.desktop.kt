@@ -8,8 +8,17 @@ import java.net.URI
 internal actual object ExternalPlayerPlatform {
     actual fun defaultPlayerId(): String? = null
 
-    actual fun availablePlayers(): List<ExternalPlayerApp> =
-        installedPlayers().map { it.app }
+    @Volatile
+    private var handlers: List<VideoHandler>? = null
+
+    private fun players(refresh: Boolean = false): List<InstalledPlayer> {
+        val registered = if (refresh) null else handlers
+        val current = registered ?: registeredVideoPlayers().also { handlers = it }
+        return installedPlayers(DesktopHostOs.current, handlers = current)
+    }
+
+    actual fun availablePlayers(refresh: Boolean): List<ExternalPlayerApp> =
+        players(refresh).map { it.app }
 
     actual fun open(
         request: ExternalPlayerPlaybackRequest,
@@ -25,7 +34,7 @@ internal actual object ExternalPlayerPlatform {
         request: ExternalPlayerPlaybackRequest,
         playerId: String?,
     ): ExternalPlayerIntentResult {
-        val player = installedPlayers().firstOrNull { playerId == null || it.app.id == playerId }
+        val player = players().firstOrNull { playerId == null || it.app.id == playerId }
             ?: return ExternalPlayerIntentResult.NotConfigured
         val command = player.command(request) ?: return ExternalPlayerIntentResult.Failed
         return ExternalPlayerIntentResult.Success(ProcessBuilder(command))
@@ -41,54 +50,13 @@ internal actual object ExternalPlayerPlatform {
     }
 }
 
-internal fun installedPlayers(
-    os: DesktopHostOs = DesktopHostOs.current,
-    environment: Map<String, String> = System.getenv(),
-    home: File = File(System.getProperty("user.home")),
-): List<InstalledPlayer> {
-    val searchPath = environment["PATH"].orEmpty().split(File.pathSeparatorChar)
-        .map(::File).filter(File::isAbsolute)
-    val players = buildList {
-        add(ExternalPlayerApp("mpv", "mpv"))
-        add(ExternalPlayerApp("vlc", "VLC"))
-        if (os == DesktopHostOs.MACOS) add(ExternalPlayerApp("iina", "IINA"))
-    }
-    return players.mapNotNull { app ->
-        val binary = if (app.id == "iina") "iina-cli" else app.id
-        val candidates = buildList {
-            when (os) {
-                DesktopHostOs.MACOS -> {
-                    val executable = if (app.id == "vlc") "VLC" else binary
-                    val bundle = "${app.name}.app/Contents/MacOS/$executable"
-                    add(File("/Applications", bundle))
-                    add(File(home, "Applications/$bundle"))
-                    add(File("/opt/homebrew/bin", binary))
-                    add(File("/usr/local/bin", binary))
-                }
-                DesktopHostOs.WINDOWS -> {
-                    val path = if (app.id == "vlc") "VideoLAN/VLC/vlc.exe" else "mpv/mpv.exe"
-                    listOf("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432").forEach { key ->
-                        environment[key]?.let { add(File(it, path)) }
-                    }
-                    environment["LOCALAPPDATA"]?.let { add(File(it, "Programs/$path")) }
-                    add(File(home, "scoop/apps/${app.id}/current/${app.id}.exe"))
-                }
-                DesktopHostOs.LINUX -> {
-                    add(File("/usr/bin", app.id))
-                    add(File("/usr/local/bin", binary))
-                    add(File("/snap/bin", app.id))
-                }
-                DesktopHostOs.UNKNOWN -> Unit
-            }
-            val name = if (os == DesktopHostOs.WINDOWS) "$binary.exe" else binary
-            searchPath.forEach { add(File(it, name)) }
-        }
-        candidates.firstOrNull { it.isAbsolute && it.isFile && it.canExecute() }
-            ?.let { InstalledPlayer(app, it, os) }
-    }
-}
-
-internal class InstalledPlayer(val app: ExternalPlayerApp, val executable: File, private val os: DesktopHostOs) {
+internal class InstalledPlayer(
+    val app: ExternalPlayerApp,
+    val executable: File,
+    private val os: DesktopHostOs,
+    private val arguments: List<String> = emptyList(),
+    private val protocol: String = app.id,
+) {
     fun command(request: ExternalPlayerPlaybackRequest): List<String>? {
         val source = request.sourceUrl.trim()
         val uri = runCatching { URI(source) }.getOrNull() ?: return null
@@ -99,11 +67,19 @@ internal class InstalledPlayer(val app: ExternalPlayerApp, val executable: File,
         } ?: return null
         val headers = sanitizePlaybackHeaders(request.sourceHeaders).mapKeys { it.key.lowercase() }
         if (headers.values.any { value -> value.any(Char::isISOControl) }) return null
+        if (!app.supportsPlaybackOptions) {
+            if (headers.isNotEmpty()) return null
+            return if (os == DesktopHostOs.MACOS && executable.isDirectory) {
+                listOf("/usr/bin/open", "-W", "-a", executable.absolutePath, media)
+            } else {
+                listOf(executable.absolutePath) + arguments + media
+            }
+        }
         if (headers["origin"]?.contains(',') == true) return null
         val userAgent = DesktopPlaybackUserAgent.userAgent(headers)
         val referrer = headers["referer"] ?: headers["referrer"]
-        val isIina = app.id == "iina"
-        val isMpv = app.id == "mpv" || isIina
+        val isIina = protocol == "iina"
+        val isMpv = protocol == "mpv" || isIina
         if (headers.keys.any { it !in setOf("user-agent", "referer", "referrer") && !(isMpv && it == "origin") }) return null
         val start = request.resumePositionMs.takeIf { it > 0 }?.div(1000.0)
         val title = request.buildPlayerTitle(includeEpisodeTitle = true).filterNot(Char::isISOControl)

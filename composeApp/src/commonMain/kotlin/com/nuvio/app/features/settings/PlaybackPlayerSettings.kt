@@ -1,5 +1,7 @@
 package com.nuvio.app.features.settings
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,6 +13,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +27,8 @@ import com.nuvio.app.features.player.streamAutoPlayFallbackActive
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.isDesktop
 import com.nuvio.app.isIos
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 import com.nuvio.app.features.player.PlayerSettingsUiState
@@ -36,8 +41,15 @@ internal fun PlaybackPlayerSettings(
     var showExternalPlayerDialog by remember { mutableStateOf(false) }
     var showExternalPlayerAppDialog by remember { mutableStateOf(false) }
     var showPlaybackEngineDialog by remember { mutableStateOf(false) }
-    val availableExternalPlayers = remember(showExternalPlayerAppDialog, showExternalPlayerDialog) {
-        ExternalPlayerPlatform.availablePlayers()
+    var availableExternalPlayers by remember(showExternalPlayerAppDialog, showExternalPlayerDialog) {
+        mutableStateOf(ExternalPlayerPlatform.availablePlayers())
+    }
+    LaunchedEffect(showExternalPlayerAppDialog, showExternalPlayerDialog) {
+        if (isDesktop && (showExternalPlayerAppDialog || showExternalPlayerDialog)) {
+            availableExternalPlayers = withContext(Dispatchers.Default) {
+                ExternalPlayerPlatform.availablePlayers(refresh = true)
+            }
+        }
     }
     val selectedExternalPlayer = availableExternalPlayers.firstOrNull { it.id == settings.externalPlayerId }
     Column(verticalArrangement = Arrangement.spacedBy(if (isTablet) 18.dp else 12.dp)) {
@@ -73,7 +85,12 @@ internal fun PlaybackPlayerSettings(
                         onClick = { showExternalPlayerAppDialog = true },
                     )
                 }
-                if (!isIos && (settings.externalPlayerEnabled || (isDesktop && availableExternalPlayers.isNotEmpty()))) {
+                val canForward = if (isDesktop) {
+                    selectedExternalPlayer?.supportsPlaybackOptions == true
+                } else {
+                    !isIos && settings.externalPlayerEnabled
+                }
+                if (canForward) {
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_playback_external_player_forward_subtitles),
@@ -243,13 +260,16 @@ private fun ExternalPlayerSelectionDialog(
             )
         } else {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 players.forEach { player ->
                     val isSelected = player.id == selectedPlayerId
                     DialogOption(
                         text = player.name,
+                        description = if (player.supportsPlaybackOptions) null else {
+                            stringResource(Res.string.settings_playback_external_player_basic)
+                        },
                         selected = isSelected,
                         onClick = { onPlayerSelected(player.id) },
                     )

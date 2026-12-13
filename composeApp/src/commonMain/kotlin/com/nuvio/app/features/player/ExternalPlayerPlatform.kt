@@ -5,6 +5,7 @@ import com.nuvio.app.features.watchprogress.WatchProgressPlaybackSession
 data class ExternalPlayerApp(
     val id: String,
     val name: String,
+    val supportsPlaybackOptions: Boolean = true,
 )
 
 data class SubtitleInput(
@@ -59,7 +60,7 @@ sealed interface ExternalPlayerIntentResult {
 
 internal expect object ExternalPlayerPlatform {
     fun defaultPlayerId(): String?
-    fun availablePlayers(): List<ExternalPlayerApp>
+    fun availablePlayers(refresh: Boolean = false): List<ExternalPlayerApp>
     fun open(
         request: ExternalPlayerPlaybackRequest,
         playerId: String?,

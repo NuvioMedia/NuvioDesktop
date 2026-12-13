@@ -23,7 +23,7 @@ internal actual object ExternalPlayerPlatform {
 
     actual fun defaultPlayerId(): String? = AndroidSystemPlayerId
 
-    actual fun availablePlayers(): List<ExternalPlayerApp> =
+    actual fun availablePlayers(refresh: Boolean): List<ExternalPlayerApp> =
         listOf(
             ExternalPlayerApp(
                 AndroidSystemPlayerId,

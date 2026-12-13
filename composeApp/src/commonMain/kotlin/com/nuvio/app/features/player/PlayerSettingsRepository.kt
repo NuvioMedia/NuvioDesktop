@@ -166,6 +166,7 @@ object PlayerSettingsRepository {
     private var touchGesturesEnabled = true
     private var externalPlayerEnabled = false
     private var externalPlayerForwardSubtitles = false
+    private var externalPlayerSupportsOptions = true
     private var externalPlayerSendSkipSegments = false
     private var externalPlayerId: String? = ExternalPlayerPlatform.defaultPlayerId()
     private var preferredAudioLanguage = AudioLanguageOption.DEVICE
@@ -274,6 +275,7 @@ object PlayerSettingsRepository {
         touchGesturesEnabled = true
         externalPlayerEnabled = false
         externalPlayerForwardSubtitles = false
+        externalPlayerSupportsOptions = true
         externalPlayerSendSkipSegments = false
         externalPlayerId = ExternalPlayerPlatform.defaultPlayerId()
         preferredAudioLanguage = AudioLanguageOption.DEVICE
@@ -391,10 +393,11 @@ object PlayerSettingsRepository {
             ?: ExternalPlayerPlatform.defaultPlayerId()
         if (isDesktop) {
             val installed = ExternalPlayerPlatform.availablePlayers()
-            if (installed.none { it.id == externalPlayerId }) {
-                externalPlayerEnabled = false
-                externalPlayerId = installed.firstOrNull()?.id
-            }
+            val selected = installed.firstOrNull { it.id == externalPlayerId }
+            if (selected == null) externalPlayerEnabled = false
+            val player = selected ?: installed.firstOrNull()
+            externalPlayerId = player?.id
+            externalPlayerSupportsOptions = player?.supportsPlaybackOptions == true
         }
         preferredAudioLanguage =
             normalizeLanguageCode(PlayerSettingsStorage.loadPreferredAudioLanguage())
@@ -670,6 +673,10 @@ object PlayerSettingsRepository {
         ensureLoaded()
         val normalized = playerId?.takeIf { it.isNotBlank() }
         if (externalPlayerId == normalized) return
+        if (isDesktop) {
+            externalPlayerSupportsOptions = ExternalPlayerPlatform.availablePlayers()
+                .firstOrNull { it.id == normalized }?.supportsPlaybackOptions == true
+        }
         externalPlayerId = normalized
         publish()
         PlayerSettingsStorage.saveExternalPlayerId(normalized)
@@ -1501,7 +1508,8 @@ object PlayerSettingsRepository {
             holdToSpeedValue = holdToSpeedValue,
             touchGesturesEnabled = touchGesturesEnabled,
             externalPlayerEnabled = externalPlayerEnabled && AppFeaturePolicy.externalPlayerSupported,
-            externalPlayerForwardSubtitles = externalPlayerForwardSubtitles && AppFeaturePolicy.externalPlayerSupported,
+            externalPlayerForwardSubtitles = externalPlayerForwardSubtitles &&
+                externalPlayerSupportsOptions && AppFeaturePolicy.externalPlayerSupported,
             externalPlayerSendSkipSegments = externalPlayerSendSkipSegments,
             externalPlayerId = externalPlayerId,
             preferredAudioLanguage = preferredAudioLanguage,
