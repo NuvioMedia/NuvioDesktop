@@ -162,6 +162,15 @@ private val gifCodecCache = object : LinkedHashMap<String, GifCodecHolder?>(16, 
     }
 }
 
+// URLs confirmed to decode as a single still frame. Tracked separately from gifCodecCache
+// (capped at 15 heavy native codecs) so scrolling past 15 static hover cards does not evict
+// them and repeatedly re-fetch/re-decode the same still images.
+private const val MAX_STATIC_IMAGE_URLS = 2_048
+private val staticImageUrls = object : LinkedHashMap<String, Unit>(64, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?): Boolean =
+        size > MAX_STATIC_IMAGE_URLS
+}
+
 // Long-lived scope for background prefetch/decode work that should survive a single card's
 // composition (e.g. the card scrolls off-screen right after a prefetch was kicked off).
 private val gifLoaderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -173,14 +182,27 @@ private val inFlightGifLoads = mutableMapOf<String, Deferred<GifCodecHolder?>>()
 // A decoded still image can be remembered without an animation. A failed load is retryable.
 private class DecodedGif(val holder: GifCodecHolder?)
 
+private fun isGifLoadResolved(url: String): Boolean = synchronized(gifCodecCache) {
+    gifCodecCache.containsKey(url) || staticImageUrls.containsKey(url)
+}
+
 internal suspend fun loadDesktopGifCodec(url: String): GifCodecHolder? {
     val deferred = synchronized(gifCodecCache) {
+        if (staticImageUrls.containsKey(url)) return null
         if (gifCodecCache.containsKey(url)) return gifCodecCache[url]
 
         inFlightGifLoads[url] ?: gifLoaderScope.async(start = CoroutineStart.LAZY) {
             val decoded = downloadSemaphore.withPermit { loadGifContent(url) }
             if (decoded != null) {
-                synchronized(gifCodecCache) { gifCodecCache[url] = decoded.holder }
+                synchronized(gifCodecCache) {
+                    if (decoded.holder != null) {
+                        staticImageUrls.remove(url)
+                        gifCodecCache[url] = decoded.holder
+                    } else {
+                        gifCodecCache.remove(url)
+                        staticImageUrls[url] = Unit
+                    }
+                }
             }
             decoded?.holder
         }.also { load ->
@@ -198,7 +220,12 @@ internal suspend fun loadDesktopGifCodec(url: String): GifCodecHolder? {
 private suspend fun loadGifContent(url: String): DecodedGif? {
     val cachedBytes = readGifDiskCache(url)
     if (cachedBytes != null) {
-        decodeGifBytes(cachedBytes)?.let { return it }
+        decodeGifBytes(cachedBytes)?.let { decoded ->
+            if (decoded.holder == null) {
+                runCatching { Files.deleteIfExists(gifDiskCacheFile(url)) }
+            }
+            return decoded
+        }
         runCatching { Files.deleteIfExists(gifDiskCacheFile(url)) }
     }
 
@@ -213,7 +240,9 @@ private suspend fun loadGifContent(url: String): DecodedGif? {
 
         val bytes = response.body<ByteArray>()
         val decoded = decodeGifBytes(bytes) ?: return null
-        writeGifDiskCache(url, bytes)
+        if (decoded.holder != null) {
+            writeGifDiskCache(url, bytes)
+        }
         decoded
     } catch (error: CancellationException) {
         throw error
@@ -280,7 +309,7 @@ internal actual fun CollectionCardRemoteImage(
     // straight from gifCodecCache with zero network/decode delay.
     if (animateIfPossible) {
         LaunchedEffect(imageUrl) {
-            if (synchronized(gifCodecCache) { !gifCodecCache.containsKey(imageUrl) }) {
+            if (!isGifLoadResolved(imageUrl)) {
                 loadDesktopGifCodec(imageUrl)
             }
         }
@@ -292,7 +321,7 @@ internal actual fun CollectionCardRemoteImage(
         }
 
         LaunchedEffect(imageUrl) {
-            if (codecHolder == null && synchronized(gifCodecCache) { !gifCodecCache.containsKey(imageUrl) }) {
+            if (codecHolder == null && !isGifLoadResolved(imageUrl)) {
                 codecHolder = loadDesktopGifCodec(imageUrl)
             }
         }
