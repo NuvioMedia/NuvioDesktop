@@ -133,6 +133,9 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
+internal expect fun ProvideHomePrefetch(content: @Composable () -> Unit)
+
+@Composable
 fun HomeScreen(
     modifier: Modifier = Modifier,
     topChromePadding: Dp? = null,
