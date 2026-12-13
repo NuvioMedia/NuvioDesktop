@@ -715,6 +715,7 @@ internal fun DesktopHoverSidebar(
     onAddProfileRequested: () -> Unit,
     sidebarExpanded: Boolean = false,
     sidebarWidth: Dp = DesktopSidebarCollapsedWidth,
+    backgroundAlpha: Float = 1f,
     hoverSource: MutableInteractionSource = remember { MutableInteractionSource() },
     profileStackVisible: Boolean = false,
     onProfileStackVisibleChange: (Boolean) -> Unit = {},
@@ -739,7 +740,7 @@ internal fun DesktopHoverSidebar(
             .fillMaxHeight()
             .hoverable(hoverSource)
             .zIndex(NuvioTokens.Z.navigation),
-        color = tokens.colors.background,
+        color = tokens.colors.background.copy(alpha = backgroundAlpha),
         contentColor = tokens.colors.textPrimary,
     ) {
         BoxWithConstraints(

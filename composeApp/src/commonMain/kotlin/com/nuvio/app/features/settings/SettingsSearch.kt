@@ -840,8 +840,17 @@ internal fun settingsSearchEntries(
     }
 
     val homeLayoutSection = stringResource(Res.string.settings_homescreen_section_hero)
-    listOf(
+    listOfNotNull(
         PlaybackSearchRow("home-hero", stringResource(Res.string.settings_homescreen_show_hero), stringResource(Res.string.settings_homescreen_show_hero_description)),
+        if (isDesktop) PlaybackSearchRow(
+            "home-background-mode",
+            stringResource(Res.string.settings_meta_background_mode),
+            listOf(
+                stringResource(Res.string.settings_meta_background_mode_normal),
+                stringResource(Res.string.settings_meta_background_mode_cinematic),
+                stringResource(Res.string.settings_meta_background_mode_dominant),
+            ).joinToString(" · "),
+        ) else null,
         PlaybackSearchRow("home-catalog-type", stringResource(Res.string.layout_catalog_type), stringResource(Res.string.layout_catalog_type_sub)),
         PlaybackSearchRow("home-hide-unreleased", stringResource(Res.string.layout_hide_unreleased), stringResource(Res.string.layout_hide_unreleased_sub)),
         PlaybackSearchRow("home-hero-sources", stringResource(Res.string.settings_homescreen_section_hero_sources)),

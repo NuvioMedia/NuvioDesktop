@@ -109,6 +109,7 @@ import com.nuvio.app.core.ui.PosterZoomAnchor
 import com.nuvio.app.core.ui.PosterZoomAnchorHolder
 import com.nuvio.app.core.ui.PosterZoomOverlayAction
 import com.nuvio.app.core.ui.desktopPageHorizontalPaddingForWidth
+import com.nuvio.app.core.ui.dominantBackdropBlendColor
 import androidx.compose.foundation.gestures.Orientation
 import com.nuvio.app.core.ui.nuvioDesktopDragScroll
 import com.nuvio.app.core.ui.ScreenActivityEffect
@@ -2919,16 +2920,3 @@ private fun detailTabletContentMaxWidth(maxWidth: Dp, isTablet: Boolean): Dp =
     } else {
         (maxWidth * 0.6f).coerceIn(520.dp, 680.dp)
     }
-
-private fun dominantBackdropBlendColor(dominantColor: Color, backgroundColor: Color): Color =
-    backgroundColor.blendTowards(dominantColor, fraction = 0.42f)
-
-private fun Color.blendTowards(target: Color, fraction: Float): Color {
-    val clamped = fraction.coerceIn(0f, 1f)
-    return Color(
-        red = red + (target.red - red) * clamped,
-        green = green + (target.green - green) * clamped,
-        blue = blue + (target.blue - blue) * clamped,
-        alpha = alpha + (target.alpha - alpha) * clamped,
-    )
-}

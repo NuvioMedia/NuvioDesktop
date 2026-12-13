@@ -28,10 +28,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -56,6 +56,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -83,9 +86,12 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvioFocusBorder
 import com.nuvio.app.core.ui.isFullscreenActionSupported
 import com.nuvio.app.core.ui.heroStretchHeight
+import com.nuvio.app.core.ui.featherArtwork
 import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.core.ui.heroStretchZoom
+import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
 import com.nuvio.app.core.ui.ultrawideViewportProgress
+import com.nuvio.app.core.ui.verticalBarWidth
 import com.nuvio.app.core.ui.centeredVerticalBarPadding
 import com.nuvio.app.core.ui.withVerticalBar
 import com.nuvio.app.features.home.MetaPreview
@@ -133,10 +139,11 @@ internal data class HomeHeroLayout(
     val bottomFadeHeight: Dp,
     val logoWidthFraction: Float,
     val backgroundMotionStrength: Float,
+    val backdropHeight: Dp = heroHeight,
 )
 
 @Composable
-fun HomeHeroSection(
+internal fun HomeHeroSection(
     items: List<MetaPreview>,
     modifier: Modifier = Modifier,
     viewportHeight: Dp? = null,
@@ -146,21 +153,12 @@ fun HomeHeroSection(
     stretchPx: () -> Float = { 0f },
     showImdbRating: Boolean = true,
     showMdbListRatings: Boolean = false,
+    backdrop: HomeBackdropState? = null,
     onItemClick: ((MetaPreview) -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
 
-    val pagerState = key(items.size) {
-        rememberPagerState(
-            initialPage = if (items.size > 1) {
-                val middle = Int.MAX_VALUE / 2
-                middle - middle % items.size
-            } else {
-                0
-            },
-            pageCount = { if (items.size > 1) Int.MAX_VALUE else items.size },
-        )
-    }
+    val pagerState = backdrop?.pagerState ?: rememberHomeHeroPagerState(items.size)
     val coroutineScope = rememberCoroutineScope()
     var pagerDragActive by remember { mutableStateOf(false) }
     var heroTrailerActive by remember { mutableStateOf(false) }
@@ -204,7 +202,7 @@ fun HomeHeroSection(
             )
             .then(
                 if (isDesktop) {
-                    Modifier.graphicsLayer { clip = true }
+                    Modifier
                 } else {
                     Modifier.clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
                 },
@@ -236,6 +234,7 @@ fun HomeHeroSection(
                 DesktopHomeHeroFrame(
                     items = items,
                     pagerState = pagerState,
+                    backdrop = backdrop,
                     listState = listState,
                     layout = layout,
                     heroWidthPx = heroWidthPx,
@@ -283,6 +282,7 @@ private fun HeroBackgroundLayers(
     stretchPx: () -> Float,
     includePagerNeighbors: Boolean,
     desktopFrame: Boolean = false,
+    backdrop: HomeBackdropState? = null,
 ) {
     val layerPages = rememberHeroLayerPages(
         pagerState = pagerState,
@@ -295,6 +295,17 @@ private fun HeroBackgroundLayers(
         key(page) {
             val item = items[page % items.size]
             val imageUrl = item.banner ?: item.poster
+            var image by remember(imageUrl) { mutableStateOf<coil3.Image?>(null) }
+            if (backdrop?.enabled == true && !imageUrl.isNullOrBlank()) {
+                val visible by remember(pagerState, page) {
+                    derivedStateOf { abs(heroPageOffset(pagerState, page)) < 1f }
+                }
+                if (visible) {
+                    LaunchedEffect(backdrop, imageUrl, image) {
+                        image?.let { backdrop.prepare(imageUrl, it) }
+                    }
+                }
+            }
             val backgroundModifier = if (desktopFrame) {
                 Modifier
                     .fillMaxSize()
@@ -309,6 +320,10 @@ private fun HeroBackgroundLayers(
                 model = if (desktopFrame) originalTmdbImageUrl(imageUrl) else imageUrl,
                 contentDescription = item.name,
                 desktopAnimation = NuvioDesktopAnimation.Always,
+                onSuccess = if (desktopFrame) { state -> image = state.result.image } else null,
+                onError = if (backdrop?.enabled == true && !imageUrl.isNullOrBlank()) {
+                    { backdrop.failed(imageUrl) }
+                } else null,
                 modifier = backgroundModifier
                     .graphicsLayer {
                         val pageOffset = heroPageOffset(pagerState, page)
@@ -729,6 +744,7 @@ private fun DefaultHomeHeroFrame(
 private fun DesktopHomeHeroFrame(
     items: List<MetaPreview>,
     pagerState: PagerState,
+    backdrop: HomeBackdropState?,
     listState: LazyListState?,
     layout: HomeHeroLayout,
     heroWidthPx: Float,
@@ -745,35 +761,36 @@ private fun DesktopHomeHeroFrame(
     val colorScheme = MaterialTheme.colorScheme
     val opacity = NuvioTokens.Opacity
     val space = NuvioTokens.Space
-    val backgroundColor = colorScheme.background
+    val backgroundColor = { backdrop?.color?.value ?: colorScheme.background }
+    val cinematic = backdrop?.cinematic == true
     var heroTrailerMuted by rememberSaveable { mutableStateOf(true) }
     var heroTrailerPlaying by remember { mutableStateOf(false) }
-    val topFadeBrush = remember(backgroundColor, opacity.overlayHeavy) {
+    val topFade = Modifier.heroGradient(backgroundColor) { color ->
         Brush.verticalGradient(
             colors = listOf(
-                backgroundColor.copy(alpha = opacity.overlayHeavy),
+                color.copy(alpha = opacity.overlayHeavy),
                 Color.Transparent,
             ),
         )
     }
-    val sideFadeBrush = remember(backgroundColor) {
+    val sideFade = Modifier.heroGradient(backgroundColor) { color ->
         Brush.horizontalGradient(
             colorStops = arrayOf(
-                0.00f to backgroundColor.copy(alpha = 0.96f),
-                0.08f to backgroundColor.copy(alpha = 0.90f),
-                0.16f to backgroundColor.copy(alpha = 0.76f),
-                0.26f to backgroundColor.copy(alpha = 0.54f),
-                0.36f to backgroundColor.copy(alpha = 0.30f),
-                0.46f to backgroundColor.copy(alpha = 0.12f),
+                0.00f to color.copy(alpha = 0.96f),
+                0.08f to color.copy(alpha = 0.90f),
+                0.16f to color.copy(alpha = 0.76f),
+                0.26f to color.copy(alpha = 0.54f),
+                0.36f to color.copy(alpha = 0.30f),
+                0.46f to color.copy(alpha = 0.12f),
                 0.54f to Color.Transparent,
             ),
         )
     }
-    val bottomFadeBrush = remember(backgroundColor) {
+    val bottomFade = Modifier.heroGradient(backgroundColor) { color ->
         Brush.verticalGradient(
             colors = listOf(
-                backgroundColor.copy(alpha = 0f),
-                backgroundColor,
+                color.copy(alpha = 0f),
+                color,
             ),
         )
     }
@@ -781,57 +798,90 @@ private fun DesktopHomeHeroFrame(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(backgroundColor),
+            .nuvioHorizontalScrollBleed(PaddingValues(start = verticalBarWidth()))
+            .wrapContentHeight(align = Alignment.Top, unbounded = true)
+            .heroStretchHeight(layout.backdropHeight, stretchPx)
+            .clipToBounds(),
     ) {
-        HeroBackgroundLayers(
-            items = items,
-            pagerState = pagerState,
-            listState = listState,
-            layout = layout,
-            heroWidthPx = heroWidthPx,
-            heroHeightPx = heroHeightPx,
-            stretchPx = stretchPx,
-            includePagerNeighbors = includePagerNeighbors,
-            desktopFrame = true,
-        )
+        fun scrollFade(): Float {
+            if (layout.backdropHeight <= layout.heroHeight) return 0f
+            val progress = (heroScrollOffsetPx(listState, heroHeightPx) / heroHeightPx).coerceIn(0f, 1f)
+            return progress * progress
+        }
 
-        HomeHeroTrailerLayer(
-            items = items,
-            pagerState = pagerState,
-            listState = listState,
-            heroHeightPx = heroHeightPx,
-            muted = heroTrailerMuted,
-            onActiveChange = onTrailerActiveChange,
-            onPlayingChange = { heroTrailerPlaying = it },
-        )
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(layout.topFadeHeight)
-                .align(Alignment.TopCenter)
-                .background(topFadeBrush),
-        )
-
+        val artworkFade = if (cinematic) {
+            Modifier.featherArtwork(opacity = { 1f - scrollFade() })
+        } else {
+            Modifier
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(sideFadeBrush),
-        )
+                .then(artworkFade)
+                .drawBehind { drawRect(backgroundColor()) },
+        ) {
+            HeroBackgroundLayers(
+                items = items,
+                pagerState = pagerState,
+                listState = listState,
+                layout = layout,
+                heroWidthPx = heroWidthPx,
+                heroHeightPx = heroHeightPx,
+                stretchPx = stretchPx,
+                includePagerNeighbors = includePagerNeighbors,
+                desktopFrame = true,
+                backdrop = backdrop,
+            )
+
+            HomeHeroTrailerLayer(
+                items = items,
+                pagerState = pagerState,
+                listState = listState,
+                heroHeightPx = heroHeightPx,
+                muted = heroTrailerMuted,
+                onActiveChange = onTrailerActiveChange,
+                onPlayingChange = { heroTrailerPlaying = it },
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(layout.topFadeHeight)
+                    .align(Alignment.TopCenter)
+                    .then(topFade),
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(sideFade),
+            )
+        }
+
+        if (!cinematic) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(layout.bottomFadeHeight)
+                    .align(Alignment.BottomCenter)
+                    .then(bottomFade),
+            )
+            if (layout.backdropHeight > layout.heroHeight) {
+                Box(
+                    modifier = Modifier.fillMaxSize().drawBehind {
+                        drawRect(backgroundColor(), alpha = scrollFade())
+                    },
+                )
+            }
+        }
 
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(layout.bottomFadeHeight)
-                .align(Alignment.BottomCenter)
-                .background(bottomFadeBrush),
-        )
-
-        Box(
-            modifier = Modifier
-                .align(Alignment.Center)
+                .align(Alignment.TopEnd)
                 .widthIn(max = layout.contentContainerMaxWidth)
-                .fillMaxSize(),
+                .fillMaxWidth()
+                .heroStretchHeight(layout.heroHeight, stretchPx)
+                .clipToBounds(),
         ) {
             Box(
                 modifier = Modifier
@@ -902,6 +952,12 @@ private fun DesktopHomeHeroFrame(
         }
     }
 }
+
+private fun Modifier.heroGradient(color: () -> Color, gradient: (Color) -> Brush): Modifier =
+    drawWithCache {
+        val brush = gradient(color())
+        onDrawBehind { drawRect(brush) }
+    }
 
 @Composable
 private fun HeroPageIndicatorRow(
@@ -1230,6 +1286,7 @@ internal fun homeHeroLayout(
         return HomeHeroLayout(
             isTablet = true,
             heroHeight = heroHeight,
+            backdropHeight = maxOf(heroHeight, viewportHeightDp?.dp ?: heroHeight),
             contentMaxWidth = 760.dp,
             contentContainerMaxWidth = maxWidthDp.dp,
             contentWidthFraction = 0.58f,
