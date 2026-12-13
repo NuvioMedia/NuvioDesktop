@@ -111,22 +111,12 @@ fun SearchScreen(
     ScreenActivityEffect(listState) { screenActive ->
         if (!screenActive) {
             isSearchFocused = false
-            focusRequester.freeFocus()
+            if (!isDesktop) focusRequester.freeFocus()
             listState.stopScroll()
         }
     }
 
     var handledFocusRequests by rememberSaveable { mutableStateOf(0) }
-    ScreenActivityEffect(searchFocusRequestCount) { screenActive ->
-        if (screenActive && searchFocusRequestCount > 0) {
-            val fresh = searchFocusRequestCount > handledFocusRequests
-            handledFocusRequests = searchFocusRequestCount
-            if (fresh || !ControllerManager.isNavigationActive.value) {
-                focusRequester.requestFocus()
-            }
-        }
-    }
-
     LaunchedEffect(Unit) {
         AddonRepository.initialize()
         WatchedRepository.ensureLoaded()
@@ -291,10 +281,19 @@ fun SearchScreen(
                     )
                     androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(6.dp))
                     androidx.compose.foundation.layout.Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        ScreenActivityEffect(searchFocusRequestCount) { screenActive ->
+                            if (screenActive && (isDesktop || searchFocusRequestCount > 0)) {
+                                val fresh = searchFocusRequestCount > handledFocusRequests
+                                handledFocusRequests = searchFocusRequestCount
+                                if (fresh || !ControllerManager.isNavigationActive.value) {
+                                    focusRequester.requestFocus()
+                                }
+                            }
+                        }
                         NuvioInputField(
                             value = query,
                             onValueChange = {
-                                focusRequester.captureFocus()
+                                if (!isDesktop) focusRequester.captureFocus()
                                 query = it
                             },
                             placeholder = stringResource(Res.string.compose_search_placeholder),
@@ -308,11 +307,15 @@ fun SearchScreen(
                                     groupKey = "search_header",
                                     isTextInput = true,
                                     selectLabel = "Search",
+                                    secondaryActionLabel = stringResource(Res.string.compose_search_clear),
+                                    onSecondaryAction = if (isDesktop && query.isNotEmpty()) {
+                                        { query = "" }
+                                    } else null,
                                     onSelect = { focusRequester.requestFocus() },
                                 )
                                 .onFocusChanged {
                                     isSearchFocused = it.isFocused
-                                    if (query.isNotBlank()) focusRequester.captureFocus()
+                                    if (!isDesktop && query.isNotBlank()) focusRequester.captureFocus()
                                 },
                             trailingContent = if (query.isNotBlank()) {
                                 {
@@ -336,7 +339,7 @@ fun SearchScreen(
 
         if (query.isBlank()) {
             if (isSearchFocused && recentSearches.isNotEmpty()) {
-                focusRequester.captureFocus()
+                if (!isDesktop) focusRequester.captureFocus()
                 item(key = "recent_searches") {
                     SearchRecentSection(
                         recentSearches = recentSearches,
