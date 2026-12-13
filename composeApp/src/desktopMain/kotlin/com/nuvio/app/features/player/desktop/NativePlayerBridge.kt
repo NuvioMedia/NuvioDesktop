@@ -122,6 +122,7 @@ internal object NativePlayerBridge {
         width: Int,
         height: Int,
     )
+    external fun macosVideoApplications(): Array<String>
     external fun setMacosWindowFullscreen(windowViewPtr: Long, fullscreen: Boolean)
 
     external fun setSubtitleVisible(handle: Long, visible: Boolean)

@@ -666,6 +666,7 @@ val macosPlayerBridgeCommand = if (missingMacosPlayerBridgeInputs.isNotEmpty()) 
           -I${shellQuote(macosLibmpvHeaders.asFile.absolutePath)} \
           -L"${'$'}{SWIFT_LIB}" \
           -L/usr/lib/swift \
+          -framework UniformTypeIdentifiers \
           -framework AppKit \
           -framework IOKit \
           -framework OpenGL \
