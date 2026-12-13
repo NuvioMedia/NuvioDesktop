@@ -18,6 +18,7 @@ import com.nuvio.app.controller.audio.DesktopControllerSound
 import com.nuvio.app.controller.rememberIsControllerNavigationActive
 import com.nuvio.app.features.player.PlayerCommand
 import com.nuvio.app.features.player.PlayerControllerBridge
+import com.nuvio.app.features.player.desktop.DesktopHostOs
 import java.awt.AWTEvent
 import java.awt.Component
 import java.awt.Cursor
@@ -175,6 +176,20 @@ private fun deepestMouseTarget(component: java.awt.Component): java.awt.Componen
     return component.takeIf { it.isVisible && it.mouseMotionListeners.isNotEmpty() }
 }
 
+internal fun KeyEvent.navigationShortcut(mac: Boolean): XboxButton? {
+    if (isAltDown || isAltGraphDown) return null
+    if (isControlDown && keyCode == KeyEvent.VK_TAB) return if (isShiftDown) XboxButton.LB else XboxButton.RB
+    if (!isShiftDown && (isControlDown || mac && isMetaDown)) {
+        if (keyCode == KeyEvent.VK_K) return XboxButton.Y
+        if (keyCode == KeyEvent.VK_B) return XboxButton.Menu
+    }
+    if (keyCode == KeyEvent.VK_CONTEXT_MENU || (isShiftDown && keyCode == KeyEvent.VK_F10)) {
+        if (component?.inputMethodRequests != null || ControllerFocusEngine.focusedNodeSnapshot.value?.isTextInput == true) return null
+        return XboxButton.X
+    }
+    return null
+}
+
 @Composable
 actual fun PlatformKeyboardNavigationHost() {
     val focusManager = LocalFocusManager.current
@@ -281,29 +296,21 @@ actual fun PlatformKeyboardNavigationHost() {
             // handlers (Y=Search, LB/RB=Tabs, Menu=Navigation, X=Options) and are ignored inside
             // the player, where those keys belong to playback.
             if (!isPlayerActive) {
-                val shortcutButton = when {
-                    event.isControlDown && event.keyCode == KeyEvent.VK_K -> XboxButton.Y
-                    event.isControlDown && event.keyCode == KeyEvent.VK_TAB ->
-                        if (event.isShiftDown) XboxButton.LB else XboxButton.RB
-                    event.isControlDown && event.keyCode == KeyEvent.VK_B -> XboxButton.Menu
-                    event.keyCode == KeyEvent.VK_CONTEXT_MENU ||
-                        (event.isShiftDown && event.keyCode == KeyEvent.VK_F10) -> XboxButton.X
-                    else -> null
-                }
-                if (shortcutButton != null) {
-                    if (ControllerManager.dispatchKeyboardShortcut(shortcutButton)) {
-                        return@KeyEventDispatcher true
-                    }
+                val shortcut = event.navigationShortcut(DesktopHostOs.current == DesktopHostOs.MACOS)
+                if (shortcut != null && ControllerManager.dispatchKeyboardShortcut(shortcut)) {
+                    return@KeyEventDispatcher true
                 }
             }
 
             // Enter activates the spatially focused item. Fall through to Compose when the engine
             // has nothing registered, so regular buttons keep their native Enter handling.
             if (event.keyCode == KeyEvent.VK_ENTER) {
+                if (event.component?.inputMethodRequests != null) return@KeyEventDispatcher false
                 return@KeyEventDispatcher ControllerManager.dispatchKeyboardSelect()
             }
 
             if (event.keyCode == KeyEvent.VK_TAB) {
+                ControllerFocusEngine.clearFocus()
                 ControllerManager.notifyNavigationInput()
                 return@KeyEventDispatcher false
             }
@@ -337,6 +344,9 @@ actual fun PlatformKeyboardNavigationHost() {
 
             // The spatial engine drives instrumented screens (home shelves, catalog grids, sidebar).
             if (ControllerManager.dispatchKeyboardNavigation(direction)) {
+                if (event.component?.inputMethodRequests != null && ControllerFocusEngine.focusedNodeSnapshot.value?.isTextInput == false) {
+                    activeFocusManager().clearFocus()
+                }
                 return@KeyEventDispatcher true
             }
 
