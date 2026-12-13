@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -149,11 +148,10 @@ fun <T> NuvioShelfSection(
                         viewAllPillSize = viewAllPillSize,
                     )
                 }
-                LazyRow(
+                ShelfRow(
                     state = state,
                     modifier = rowModifier
-                        .nuvioHorizontalScrollBleed(LocalVerticalBarPadding.current)
-                        .nuvioDesktopDragScroll(state),
+                        .nuvioHorizontalScrollBleed(LocalVerticalBarPadding.current),
                     contentPadding = rowContentPadding.withVerticalBar(),
                     horizontalArrangement = Arrangement.spacedBy(itemSpacing),
                 ) {
