@@ -38,6 +38,20 @@ const hidden = page => page.locator("#playerRoot").evaluate(el => el.classList.c
 const commands = page => page.evaluate(() => window.events.splice(0).map(e => e.type)
   .filter(type => type !== "keepChromeVisible" && type !== "cursorActivity"));
 
+test("the wheel adjusts volume off the timeline and seeks over it or with shift", async t => {
+  const page = await player(t);
+  for (const selector of ["#volumeSlider", "#volumeButton", "#playerRoot"]) {
+    await page.dispatchEvent(selector, "wheel", { deltaY: 100 });
+    assert.deepEqual(await commands(page), ["volumeChange"]);
+  }
+  await page.dispatchEvent("#seek", "wheel", { deltaY: 100 });
+  await page.dispatchEvent("#playerRoot", "wheel", { deltaY: 100, shiftKey: true });
+  assert.deepEqual(await commands(page), ["scrubFinish", "scrubFinish"]);
+  await page.dispatchEvent("#playerRoot", "wheel", { deltaX: 4, deltaY: 0.5 });
+  await page.dispatchEvent("#playerRoot", "wheel", { deltaY: 3, ctrlKey: true });
+  assert.deepEqual(await commands(page), []);
+});
+
 test("motion reveals idle controls immediately and restarts the timer over video", async t => {
   const page = await player(t);
   await page.clock.runFor(3600);
@@ -120,4 +134,12 @@ test("Space restores the original speed on release or focus loss", async t => {
       .filter(event => event.type === "setPlaybackSpeed" || event.type === "setPlaybackStateQuiet")
       .map(event => [event.type, event.value])), [["setPlaybackSpeed", 2], ["setPlaybackSpeed", 1]]);
   }
+});
+
+test("the wheel leaves scrolling inside player menus alone", async t => {
+  const page = await player(t);
+  await page.keyboard.press("a");
+  await commands(page);
+  await page.dispatchEvent("#audioTrackList", "wheel", { deltaY: 100 });
+  assert.deepEqual(await commands(page), []);
 });
