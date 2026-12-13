@@ -638,10 +638,16 @@ internal fun settingsSearchEntries(
             if (externalPlayerSupported) PlaybackSearchRow(
                 "external-player",
                 stringResource(Res.string.settings_playback_external_player),
-                stringResource(Res.string.settings_playback_external_player_description_android),
+                stringResource(
+                    when {
+                        isDesktop -> Res.string.settings_playback_external_player_description_desktop
+                        isIos -> Res.string.settings_playback_external_player_description_ios
+                        else -> Res.string.settings_playback_external_player_description_android
+                    },
+                ),
                 page = SettingsPage.PlaybackPlayer,
             ) else null,
-            if (externalPlayerSupported && isIos) PlaybackSearchRow(
+            if (externalPlayerSupported && (isIos || isDesktop)) PlaybackSearchRow(
                 "external-player-app",
                 stringResource(Res.string.settings_playback_external_player_app),
                 page = SettingsPage.PlaybackPlayer,

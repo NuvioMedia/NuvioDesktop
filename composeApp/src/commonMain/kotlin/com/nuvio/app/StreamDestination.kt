@@ -941,7 +941,9 @@ internal fun StreamDestination(
         )
 
         // External players cannot be handed ClearKey keys.
-        if (!forceInternal && externalPlayerSupported && stream.behaviorHints.clearKeys == null && (forceExternal || playerSettings.externalPlayerEnabled)) {
+        if (!forceInternal && externalPlayerSupported && stream.behaviorHints.clearKeys == null &&
+            (!isDesktop || stream.serverTarget == null) && (forceExternal || playerSettings.externalPlayerEnabled)
+        ) {
             streamRouteScope.launch {
                 openExternalPlayback(playerLaunch)
                 StreamsRepository.cancelLoading()

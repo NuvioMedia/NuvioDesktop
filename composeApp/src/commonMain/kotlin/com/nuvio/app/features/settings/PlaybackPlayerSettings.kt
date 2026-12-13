@@ -36,7 +36,9 @@ internal fun PlaybackPlayerSettings(
     var showExternalPlayerDialog by remember { mutableStateOf(false) }
     var showExternalPlayerAppDialog by remember { mutableStateOf(false) }
     var showPlaybackEngineDialog by remember { mutableStateOf(false) }
-    val availableExternalPlayers = ExternalPlayerPlatform.availablePlayers()
+    val availableExternalPlayers = remember(showExternalPlayerAppDialog, showExternalPlayerDialog) {
+        ExternalPlayerPlatform.availablePlayers()
+    }
     val selectedExternalPlayer = availableExternalPlayers.firstOrNull { it.id == settings.externalPlayerId }
     Column(verticalArrangement = Arrangement.spacedBy(if (isTablet) 18.dp else 12.dp)) {
         SettingsSection(
@@ -54,21 +56,24 @@ internal fun PlaybackPlayerSettings(
                     isTablet = isTablet,
                     onClick = { showExternalPlayerDialog = true },
                 )
-                if (isIos && settings.externalPlayerEnabled) {
+                if (isDesktop || (isIos && settings.externalPlayerEnabled)) {
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsNavigationRow(
                         title = stringResource(Res.string.settings_playback_external_player_app),
                         description = selectedExternalPlayer?.name
-                            ?: if (availableExternalPlayers.isEmpty()) {
+                            ?: if (isDesktop && availableExternalPlayers.isEmpty()) {
+                                stringResource(Res.string.settings_playback_external_player_install)
+                            } else if (availableExternalPlayers.isEmpty()) {
                                 stringResource(Res.string.settings_playback_external_player_none_available)
                             } else {
                                 stringResource(Res.string.settings_playback_not_set)
                             },
                         isTablet = isTablet,
+                        enabled = !isDesktop || availableExternalPlayers.isNotEmpty(),
                         onClick = { showExternalPlayerAppDialog = true },
                     )
                 }
-                if (!isIos && settings.externalPlayerEnabled) {
+                if (!isIos && (settings.externalPlayerEnabled || (isDesktop && availableExternalPlayers.isNotEmpty()))) {
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_playback_external_player_forward_subtitles),
@@ -77,6 +82,8 @@ internal fun PlaybackPlayerSettings(
                         isTablet = isTablet,
                         onCheckedChange = PlayerSettingsRepository::setExternalPlayerForwardSubtitles,
                     )
+                }
+                if (!isIos && !isDesktop && settings.externalPlayerEnabled) {
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
                         title = stringResource(Res.string.settings_playback_external_player_send_skip_segments),
@@ -129,7 +136,11 @@ internal fun PlaybackPlayerSettings(
     if (showExternalPlayerDialog) {
         PlayerPreferenceDialog(
             isExternal = settings.externalPlayerEnabled,
+            canUseExternal = !isDesktop || availableExternalPlayers.isNotEmpty(),
             onPreferenceSelected = { external ->
+                if (isDesktop && external && selectedExternalPlayer == null) {
+                    PlayerSettingsRepository.setExternalPlayerId(availableExternalPlayers.firstOrNull()?.id)
+                }
                 PlayerSettingsRepository.setExternalPlayerEnabled(external)
                 showExternalPlayerDialog = false
             },
@@ -165,6 +176,7 @@ internal fun PlaybackPlayerSettings(
 @OptIn(ExperimentalMaterial3Api::class)
 private fun PlayerPreferenceDialog(
     isExternal: Boolean,
+    canUseExternal: Boolean,
     onPreferenceSelected: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -173,7 +185,13 @@ private fun PlayerPreferenceDialog(
         title = stringResource(Res.string.settings_playback_player_preference),
     ) {
         Text(
-            text = stringResource(Res.string.settings_playback_player_preference_description),
+            text = stringResource(
+                when {
+                    !canUseExternal -> Res.string.settings_playback_external_player_install
+                    isDesktop -> Res.string.settings_playback_external_player_description_desktop
+                    else -> Res.string.settings_playback_player_preference_description
+                },
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -191,6 +209,7 @@ private fun PlayerPreferenceDialog(
             DialogOption(
                 text = stringResource(Res.string.settings_playback_player_preference_external),
                 selected = isExternal,
+                enabled = canUseExternal,
                 onClick = { onPreferenceSelected(true) },
             )
         }

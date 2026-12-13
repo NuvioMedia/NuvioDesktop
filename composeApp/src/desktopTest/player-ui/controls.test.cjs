@@ -86,6 +86,19 @@ test("arrow keys adjust a focused volume slider without seeking", async t => {
   assert.deepEqual(await commands(page), ["keyboardSeekForward"]);
 });
 
+test("external player handoff is available only on supported streams", async t => {
+  const page = await player(t);
+  const external = page.locator("#externalPlayerButton");
+  assert.equal(await external.isVisible(), false);
+  await page.evaluate(() => window.playerControls({ showExternalPlayer: true, externalPlayerLabel: "Open in VLC" }));
+  assert.equal(await external.getAttribute("aria-label"), "Open in VLC");
+  assert.equal(await external.getAttribute("title"), "Open in VLC");
+  await external.click();
+  assert.deepEqual(await commands(page), ["external"]);
+  await page.evaluate(() => window.playerControls({ showExternalPlayer: false }));
+  assert.equal(await external.isVisible(), false);
+});
+
 test("space activates a focused button and only toggles playback on the video", async t => {
   const page = await player(t);
   await page.focus("#volumeButton");

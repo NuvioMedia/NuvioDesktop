@@ -477,7 +477,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         showVideoSettings = isIos,
         showSources = activeVideoId != null,
         showEpisodes = isSeries,
-        showExternalPlayer = args.onOpenInExternalPlayer != null,
+        showExternalPlayer = if (isDesktop) canOpenExternalPlayer() else args.onOpenInExternalPlayer != null,
         durationMs = playbackSnapshot.durationMs,
         positionMs = displayedPositionMs,
         bufferedPositionMs = playbackSnapshot.bufferedPositionMs.coerceAtLeast(0L),
@@ -1638,30 +1638,60 @@ private fun String.shouldLogPlayerControlsEvent(): Boolean {
         normalized == "toggle"
 }
 
+private fun PlayerScreenRuntime.canOpenExternalPlayer(): Boolean =
+    args.onOpenInExternalPlayer != null &&
+        !ServerStreams.isServerSourceId(activeProviderAddonId) &&
+        activeStream?.behaviorHints?.clearKeys == null &&
+        (!isDesktop || (
+            playerSettingsUiState.externalPlayerId != null && !isPartySynced && activeTorrentInfoHash == null &&
+                activeSourceAudioUrl.isNullOrBlank() && activeStream?.serverTarget == null
+            ))
+
 private fun PlayerScreenRuntime.openInExternalPlayer() {
     val openExternal = args.onOpenInExternalPlayer ?: return
-    val loadedSubtitles = addonSubtitles
-        .takeIf { it.isNotEmpty() }
-        ?.map { sub ->
-            SubtitleInput(
-                url = sub.url,
-                name = buildString {
-                    if (!sub.addonName.isNullOrBlank()) append("[${sub.addonName}] ")
-                    append(sub.display)
-                },
-                lang = sub.language,
-            )
+    if (!canOpenExternalPlayer() || externalLaunchJob?.isActive == true) return
+    val subtitles = when {
+        !isDesktop -> addonSubtitles
+        !playerSettingsUiState.externalPlayerForwardSubtitles -> emptyList()
+        selectedAddonSubtitle != null -> listOfNotNull(selectedAddonSubtitle)
+        else -> addonSubtitles.filter { subtitle ->
+            preferredSubtitleTargetsForSettings(playerSettingsUiState).any { language ->
+                languageMatchesPreference(subtitle.language, language)
+            }
         }
-    openExternal(
-        ExternalPlayerPlaybackRequest(
-            sourceUrl = activeSourceUrl,
-            title = title,
-            streamTitle = activeStreamTitle,
-            sourceHeaders = activeSourceHeaders,
-            resumePositionMs = playbackSnapshot.positionMs,
-            subtitles = loadedSubtitles,
-        ),
+    }.map { sub ->
+        SubtitleInput(
+            url = sub.url,
+            name = buildString {
+                if (!sub.addonName.isNullOrBlank()) append("[${sub.addonName}] ")
+                append(sub.display)
+            },
+            lang = sub.language,
+        )
+    }.ifEmpty { null }
+    val request = ExternalPlayerPlaybackRequest(
+        sourceUrl = activeSourceUrl,
+        title = title,
+        streamTitle = activeStreamTitle,
+        sourceHeaders = activeSourceHeaders,
+        resumePositionMs = playbackSnapshot.positionMs,
+        durationMs = playbackSnapshot.durationMs.takeIf { it > 0L },
+        playbackSession = playbackSession,
+        subtitles = subtitles,
+        season = activeSeasonNumber,
+        episode = activeEpisodeNumber,
+        episodeTitle = activeEpisodeTitle,
     )
+    if (!isDesktop) {
+        openExternal(request)
+        return
+    }
+    externalLaunchJob = scope.launch {
+        val cached = subtitles?.let { SubtitleCacheProvider.cacheForExternalPlayer(it) }
+        if (activeSourceUrl != request.sourceUrl || !canOpenExternalPlayer()) return@launch
+        val current = request.copy(subtitles = cached, resumePositionMs = playbackSnapshot.positionMs)
+        if (openExternal(current)) requestBack()
+    }
 }
 
 private fun PlayerScreenRuntime.buildPlayerControlFilters(

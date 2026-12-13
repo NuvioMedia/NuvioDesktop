@@ -386,9 +386,16 @@ object PlayerSettingsRepository {
         } else {
             false
         }
-        externalPlayerSendSkipSegments = PlayerSettingsStorage.loadExternalPlayerSendSkipSegments() ?: false
+        externalPlayerSendSkipSegments = !isDesktop && PlayerSettingsStorage.loadExternalPlayerSendSkipSegments() == true
         externalPlayerId = PlayerSettingsStorage.loadExternalPlayerId()
             ?: ExternalPlayerPlatform.defaultPlayerId()
+        if (isDesktop) {
+            val installed = ExternalPlayerPlatform.availablePlayers()
+            if (installed.none { it.id == externalPlayerId }) {
+                externalPlayerEnabled = false
+                externalPlayerId = installed.firstOrNull()?.id
+            }
+        }
         preferredAudioLanguage =
             normalizeLanguageCode(PlayerSettingsStorage.loadPreferredAudioLanguage())
                 ?: AudioLanguageOption.DEVICE
@@ -641,9 +648,11 @@ object PlayerSettingsRepository {
     fun setExternalPlayerEnabled(enabled: Boolean) {
         ensureLoaded()
         val normalizedEnabled = enabled && AppFeaturePolicy.externalPlayerSupported
-        if (normalizedEnabled && externalPlayerId.isNullOrBlank()) {
-            externalPlayerId = ExternalPlayerPlatform.defaultPlayerId()
-                ?: ExternalPlayerPlatform.availablePlayers().firstOrNull()?.id
+        if (normalizedEnabled && (isDesktop || externalPlayerId.isNullOrBlank())) {
+            if (externalPlayerId.isNullOrBlank()) {
+                externalPlayerId = ExternalPlayerPlatform.defaultPlayerId()
+                    ?: ExternalPlayerPlatform.availablePlayers().firstOrNull()?.id
+            }
             PlayerSettingsStorage.saveExternalPlayerId(externalPlayerId)
         }
         if (externalPlayerEnabled == normalizedEnabled) {
