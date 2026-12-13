@@ -803,7 +803,7 @@ private fun NuvioShelfSectionHeader(
                     .weight(1f)
                     .then(if (onTitleClick != null) {
                         Modifier.nuvioFocusBorder(RoundedCornerShape(NuvioTokens.Radius.md))
-                            .clickable(onClick = onTitleClick)
+                            .clickable(interactionSource = null, indication = null, onClick = onTitleClick)
                     } else Modifier),
                 style = MaterialTheme.typography.titleLarge,
                 color = tokens.colors.textPrimary,

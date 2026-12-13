@@ -1,6 +1,7 @@
 package com.nuvio.app.core.ui
 
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,14 +21,18 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.dragAndDrop
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -54,6 +59,30 @@ class ShelfRowTest {
     private val row get() = compose.onNodeWithTag("row")
     private val next get() = compose.onNodeWithContentDescription(runBlocking { getString(Res.string.action_next) })
     private val previous get() = compose.onNodeWithContentDescription(runBlocking { getString(Res.string.action_previous) })
+
+    @Test
+    fun hoveringCatalogTitleKeepsTheBackdropVisibleAndTitleClickable() {
+        val title = "Featured - Movies"
+        compose.setContent {
+            NuvioTheme {
+                NuvioShelfSection(
+                    title = title,
+                    entries = listOf(1),
+                    modifier = Modifier.width(800.dp).background(Color.Gray),
+                    onTitleClick = { clicks++ },
+                    onViewAllClick = { clicks++ },
+                ) { Spacer(Modifier.size(80.dp)) }
+            }
+        }
+        val header = compose.onNodeWithText(title)
+        fun background() = header.captureToImage().toPixelMap()[500, 10]
+        val original = background()
+        header.performMouseInput { enter(center) }
+        compose.mainClock.advanceTimeBy(300)
+        assertEquals(original, background())
+        header.performMouseInput { click() }
+        compose.runOnIdle { assertEquals(1, clicks) }
+    }
 
     @Test
     fun hoverShowsOnlyAvailableDirectionsAndPagingDoesNotOpenCards() {
