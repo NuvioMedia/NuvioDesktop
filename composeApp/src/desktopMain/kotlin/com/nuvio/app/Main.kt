@@ -90,45 +90,26 @@ fun main(args: Array<String>) {
         val wasMaximizedOnLastExit = remember { DesktopWindowModeStorage.loadWasMaximized() }
         val savedGeometry = remember { DesktopWindowModeStorage.loadWindowedGeometry() }
         val restoresMaximizedWindowPlacement = DesktopHostOs.current != DesktopHostOs.MACOS
-        val initialPlacement = when {
-            wasFullscreenOnLastExit && DesktopHostOs.current != DesktopHostOs.WINDOWS -> {
-                WindowPlacement.Fullscreen
-            }
-            wasMaximizedOnLastExit == false && savedGeometry != null -> {
-                WindowPlacement.Floating
-            }
-            restoresMaximizedWindowPlacement -> {
-                WindowPlacement.Maximized
-            }
-            else -> WindowPlacement.Floating
+        val windowedPlacement = if (restoresMaximizedWindowPlacement && (wasMaximizedOnLastExit != false || savedGeometry == null)) {
+            WindowPlacement.Maximized
+        } else {
+            WindowPlacement.Floating
         }
-        val isStartingMaximizedOrFullscreen =
-            initialPlacement == WindowPlacement.Maximized || initialPlacement == WindowPlacement.Fullscreen
-        val maxScreenBounds = remember {
-            runCatching {
-                java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
-            }.getOrNull()
-        }
-        val initialWidth = when {
-            isStartingMaximizedOrFullscreen && maxScreenBounds != null -> maxScreenBounds.width.dp
-            savedGeometry != null -> savedGeometry.width.dp
-            else -> 1280.dp
-        }
-        val initialHeight = when {
-            isStartingMaximizedOrFullscreen && maxScreenBounds != null -> maxScreenBounds.height.dp
-            savedGeometry != null -> savedGeometry.height.dp
-            else -> 820.dp
+        val initialPlacement = if (wasFullscreenOnLastExit && DesktopHostOs.current != DesktopHostOs.WINDOWS) {
+            WindowPlacement.Fullscreen
+        } else {
+            windowedPlacement
         }
         val windowState = rememberWindowState(
-            width = initialWidth,
-            height = initialHeight,
+            width = savedGeometry?.width?.dp ?: 1280.dp,
+            height = savedGeometry?.height?.dp ?: 820.dp,
             position = savedGeometry?.let { WindowPosition.Absolute(x = it.x.dp, y = it.y.dp) }
                 ?: WindowPosition.PlatformDefault,
             // Windows fullscreen is emulated natively (see DesktopAppFullscreenController)
             // rather than driven by WindowPlacement, so it's restored separately below.
             placement = initialPlacement,
         )
-        val fullscreenController = remember { DesktopAppFullscreenController() }
+        val fullscreenController = remember { DesktopAppFullscreenController(windowedPlacement) }
         val closeApplication = {
             P2pStreamingEngine.shutdown()
             DiscordPresenceManager.shutdown()
@@ -186,24 +167,25 @@ fun main(args: Array<String>) {
             LaunchedEffect(windowState) {
                 // Only persist geometry while windowed: fullscreen/native-Windows-fullscreen
                 // coordinates aren't a meaningful "windowed position" to restore later.
-                snapshotFlow { Triple(windowState.placement, windowState.position, windowState.size) }
-                    .collect { (placement, position, size) ->
-                        val isFullscreen = fullscreenController.isFullscreen(window, windowState)
-                        if (!isFullscreen && restoresMaximizedWindowPlacement) {
-                            DesktopWindowModeStorage.saveWasMaximized(placement == WindowPlacement.Maximized)
-                        }
-                        val isWindowed = placement == WindowPlacement.Floating && !isFullscreen && !windowState.isMinimized
-                        if (isWindowed && position.isSpecified) {
-                            DesktopWindowModeStorage.saveWindowedGeometry(
-                                DesktopWindowGeometry(
-                                    x = position.x.value,
-                                    y = position.y.value,
-                                    width = size.width.value,
-                                    height = size.height.value,
-                                ),
-                            )
-                        }
+                snapshotFlow {
+                    if (windowState.isMinimized) null else Triple(windowState.placement, windowState.position, windowState.size)
+                }.collect { geometry ->
+                    val (placement, position, size) = geometry ?: return@collect
+                    if (fullscreenController.isFullscreen(window, windowState)) return@collect
+                    if (restoresMaximizedWindowPlacement) {
+                        DesktopWindowModeStorage.saveWasMaximized(placement == WindowPlacement.Maximized)
                     }
+                    if (placement == WindowPlacement.Floating && position.isSpecified) {
+                        DesktopWindowModeStorage.saveWindowedGeometry(
+                            DesktopWindowGeometry(
+                                x = position.x.value,
+                                y = position.y.value,
+                                width = size.width.value,
+                                height = size.height.value,
+                            ),
+                        )
+                    }
+                }
             }
             DisposableEffect(window, windowState) {
                 val unregisterFullscreenToggle = registerDesktopAppFullscreenToggle(

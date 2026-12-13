@@ -29,6 +29,35 @@ class ControllerForegroundGateTest {
     }
 
     @Test
+    fun disablingInputReleasesButtonsAndWaitsForNeutralOnResume() {
+        val original = controllerInputEnabled
+        val pads = listOf(pad)
+        try {
+            controllerInputEnabled = true
+            poll(true, buttons = setOf(XboxButton.A), stickY = 0.9f)
+            events.clear()
+            ControllerManager.notifyControllerInput()
+            controllerInputEnabled = false
+            assertTrue(gate.pauseIfDisabled(pads, analog))
+            assertFalse(ControllerManager.isControllerActive.value)
+            assertTrue(ControllerEvent.ButtonReleased(XboxButton.A) in events)
+            assertTrue(ControllerEvent.AnalogScroll(0f, 0f) in events)
+            events.clear()
+            assertTrue(gate.pauseIfDisabled(pads, analog))
+            controllerInputEnabled = true
+            assertFalse(gate.pauseIfDisabled(pads, analog))
+            poll(true, buttons = setOf(XboxButton.A), stickY = 0.9f)
+            assertTrue(events.isEmpty())
+            poll(true)
+            poll(true, buttons = setOf(XboxButton.A))
+            assertEquals(listOf<ControllerEvent>(ControllerEvent.ButtonPressed(XboxButton.A)), events)
+        } finally {
+            controllerInputEnabled = original
+            ControllerManager.forceDeactivateController()
+        }
+    }
+
+    @Test
     fun inputReachesTheAppWhileItIsInFront() {
         poll(foreground = true, buttons = setOf(XboxButton.A))
         poll(foreground = true, directions = setOf(ControllerDirection.Up))

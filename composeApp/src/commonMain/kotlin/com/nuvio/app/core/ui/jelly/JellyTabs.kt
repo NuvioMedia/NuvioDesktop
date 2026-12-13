@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nuvio.app.core.ui.DesktopNavLabelExpansion
 import com.nuvio.app.core.ui.FloatingNavigationItem
 import com.nuvio.app.core.ui.accentBrush
 import com.nuvio.app.core.ui.gradientMask
@@ -252,8 +253,9 @@ private fun JellyTabContent(
         ) { measurables, constraints ->
             val iconPlaceable = measurables[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
             val gap = 6.dp.roundToPx()
+            val expandedWidth = constraints.maxWidth + (DesktopNavLabelExpansion * (1f - labelFraction)).roundToPx()
             val labelPlaceable = measurables[1].measure(
-                constraints.copy(minWidth = 0, minHeight = 0, maxWidth = (constraints.maxWidth - iconPlaceable.width - gap).coerceAtLeast(0)),
+                constraints.copy(minWidth = 0, minHeight = 0, maxWidth = (expandedWidth - iconPlaceable.width - gap).coerceAtLeast(0)),
             )
             val width = iconPlaceable.width + ((labelPlaceable.width + gap) * labelFraction).roundToInt()
             val height = maxOf(iconPlaceable.height, labelPlaceable.height)

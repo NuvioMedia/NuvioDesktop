@@ -471,9 +471,6 @@ let chromeInteractionLastNotedAt = 0;
 let isChromePointerInside = false;
 let isChromePointerDown = false;
 let isChromeFocusInside = false;
-let hiddenCursorTimer = 0;
-let hiddenCursorTemporarilyVisible = false;
-let cursorActivityLastSentAt = 0;
 let nativeViewportTimer = 0;
 let playerToastTimer = 0;
 let playerToastToken = 0;
@@ -537,8 +534,6 @@ const prefersReducedMotion = window.matchMedia &&
 const modalTransitionMs = prefersReducedMotion ? 1 : 240;
 const chromeAutoHideDelayMs = 3500;
 const chromeActivityThrottleMs = 300;
-const hiddenCursorHideDelayMs = 3000;
-const cursorActivityThrottleMs = 100;
 const playerToastDurationMs = 1400;
 const chromeInteractionSelector = [
   "button",
@@ -2749,51 +2744,17 @@ const clearChromeAutoHideTimer = () => {
   chromeAutoHideKey = "";
 };
 
-const shouldHideCursorForIdleChrome = () => Boolean(
-  !playbackErrorText() &&
-  !state.controlsVisible,
-);
-
-const clearHiddenCursorTimer = () => {
-  window.clearTimeout(hiddenCursorTimer);
-  hiddenCursorTimer = 0;
-};
-
-const syncHiddenCursor = () => {
-  if (!shouldHideCursorForIdleChrome()) {
-    clearHiddenCursorTimer();
-    hiddenCursorTemporarilyVisible = false;
-    root.classList.remove("cursor-hidden");
-    return;
-  }
-  root.classList.toggle("cursor-hidden", !hiddenCursorTemporarilyVisible);
-};
-
-const noteCursorActivity = () => {
-  if (!shouldHideCursorForIdleChrome()) {
-    syncHiddenCursor();
-    return;
-  }
-
-  const now = window.performance ? window.performance.now() : Date.now();
-  hiddenCursorTemporarilyVisible = true;
-  syncHiddenCursor();
-  clearHiddenCursorTimer();
-  hiddenCursorTimer = window.setTimeout(() => {
-    hiddenCursorTimer = 0;
-    hiddenCursorTemporarilyVisible = false;
-    syncHiddenCursor();
-  }, hiddenCursorHideDelayMs);
-
-  if (now - cursorActivityLastSentAt >= cursorActivityThrottleMs) {
-    cursorActivityLastSentAt = now;
-    send("cursorActivity", 0);
-  }
+const revealChrome = () => {
+  if (state.controlsVisible || playbackErrorText() || activeModal || isPipLocked) return;
+  state = { ...state, controlsVisible: true };
+  renderChrome();
+  send("cursorActivity", 0);
 };
 
 const hideChromeFromAutoTimer = () => {
   if (!canAutoHideChrome(isOpeningOverlayActive())) return;
   state = { ...state, controlsVisible: false };
+  if (isChromeInteractionTarget(document.activeElement)) focusShortcutRoot();
   renderChrome();
   send("hideChrome", 0);
 };
@@ -2837,7 +2798,7 @@ const updateChromePointerInside = inside => {
 
 const finishChromePointerInteraction = event => {
   isChromePointerDown = false;
-  if (event && event.type !== "pointercancel") {
+  if (event && event.type !== "pointercancel" && event.pointerType !== "touch") {
     isChromePointerInside = isChromeInteractionTarget(event.target);
   } else {
     isChromePointerInside = false;
@@ -2861,7 +2822,7 @@ const renderChrome = () => {
   root.classList.toggle("modal-open", Boolean(activeModal));
   root.classList.toggle("info-open", activeModal === "streamInfo");
   root.classList.toggle("source-visible", Boolean(!showError && !isPlaying && !state.isLoading && (state.streamTitle || state.providerName)));
-  syncHiddenCursor();
+  root.classList.toggle("cursor-hidden", !showError && !state.controlsVisible && !activeModal);
   const showOpening = renderOpeningOverlay(showError);
   if (state.pauseOverlayEnabled || showError) renderPauseMetadataOverlay(showOpening || showError);
   syncParentalGuide(showOpening || showError);
@@ -3219,6 +3180,7 @@ document.addEventListener("pointerdown", event => {
     send("seekForward", 0);
     return;
   }
+  isChromeFocusInside = false;
   const interactingWithChrome = isChromeInteractionTarget(event.target);
   if (interactingWithChrome) {
     isChromePointerDown = true;
@@ -3239,35 +3201,32 @@ document.addEventListener("pointerdown", event => {
 }, true);
 
 document.addEventListener("pointermove", event => {
-  noteCursorActivity();
-  const inside = isChromeInteractionTarget(event.target);
-  updateChromePointerInside(inside);
-  if (inside) {
-    noteChromeActivity();
-  }
+  revealChrome();
+  updateChromePointerInside(isChromeInteractionTarget(event.target));
+  noteChromeActivity();
 }, true);
 
 document.addEventListener("pointerup", finishChromePointerInteraction, true);
 document.addEventListener("pointercancel", finishChromePointerInteraction, true);
 document.addEventListener("dragend", clearPressedButton, true);
-document.addEventListener("pointerleave", () => {
-  updateChromePointerInside(false);
+document.addEventListener("pointerleave", event => {
+  if (!event.relatedTarget) updateChromePointerInside(false);
 }, true);
 document.addEventListener("focusin", event => {
-  isChromeFocusInside = isChromeInteractionTarget(event.target);
+  isChromeFocusInside = !isChromePointerDown &&
+    isChromeInteractionTarget(event.target) && event.target.matches(":focus-visible");
   const actionButton = event.target.closest && event.target.closest(".action-pill .action");
   if (actionButton) {
     setFocusedActionButton(actionButton, { focus: false });
   }
   if (isChromeFocusInside) {
+    revealChrome();
     noteChromeActivity(true);
   }
 }, true);
 document.addEventListener("focusout", () => {
-  window.setTimeout(() => {
-    isChromeFocusInside = isChromeInteractionTarget(document.activeElement);
-    noteChromeActivity(true);
-  }, 0);
+  isChromeFocusInside = false;
+  noteChromeActivity(true);
 }, true);
 window.addEventListener("blur", () => {
   isChromePointerInside = false;
@@ -3276,6 +3235,7 @@ window.addEventListener("blur", () => {
   clearPressedButton();
   syncChromeAutoHideTimer(isOpeningOverlayActive());
   clearSpeedBoostTimers();
+  spacePressed = false;
   clearNextEpisodeCardDrag();
   releaseFilterRowPointerCaptures();
   if (isHoldSpeedActive || isSpaceBoosting || isSpeedBoosting) {
@@ -3956,6 +3916,7 @@ let rootPointerStartY = 0;
 let pipPointerStartX = 0;
 let pipPointerStartY = 0;
 let pipPointerDown = false;
+let spacePressed = false;
 let spaceHoldTimer = null;
 let isSpaceBoosting = false;
 let pausedBeforeSpeedBoosting = false;
@@ -3988,6 +3949,7 @@ const preventClickAndStopSpeedBoost = () => {
 }
 
 const clearSpaceHoldTimerAndStopSpeedBoost = () => {
+  spacePressed = false;
   clearSpaceHoldTimer();
   if (isSpaceBoosting || isSpeedBoosting) {
     isSpaceBoosting = false;
@@ -4049,6 +4011,12 @@ root.addEventListener("contextmenu", event => {
 });
 
 root.addEventListener("pointerdown", event => {
+  if (event.pointerType === "touch" && !state.controlsVisible && !isPipLocked &&
+      !activeModal && !playbackErrorText() && !isChromeInteractionTarget(event.target)) {
+    revealChrome();
+    suppressNextRootClick = true;
+    return;
+  }
   if (!canSpeedBoostStart() || state.isInPip || playbackErrorText() || isControlsSurfaceEvent(event)) return;
   if (event.button !== 0) return;
 
@@ -4215,8 +4183,9 @@ root.addEventListener("dblclick", event => {
 });
 
 root.addEventListener("wheel", event => {
-  if (playbackErrorText() || activeModal) return;
+  if (playbackErrorText() || activeModal || isPipLocked || event.ctrlKey || event.metaKey) return;
   const isProgressTarget = Boolean(event.target.closest("#seek, .time-row, .time-pill, .scrub"));
+  if (!isProgressTarget && !event.shiftKey && Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
   const delta = event.deltaY !== 0 ? Math.sign(event.deltaY) * -1 : Math.sign(event.deltaX);
   if (delta === 0) return;
   event.preventDefault();
@@ -4234,7 +4203,7 @@ document.addEventListener("keyup", event => {
     return;
   }
   if (event.code === "Space") {
-    if (clearSpaceHoldTimerAndStopSpeedBoost()) return;
+    if (!spacePressed || clearSpaceHoldTimerAndStopSpeedBoost()) return;
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (activeModal || isTextEntryTarget(event.target)) return;
     event.preventDefault();
@@ -4286,6 +4255,8 @@ document.addEventListener("keydown", event => {
   if (isTextEntryTarget(event.target)) {
     return;
   }
+  if (event.code === "Tab") revealChrome();
+  if (event.code.startsWith("Arrow") && event.target.matches?.('input[type="range"]')) return;
 
   if ((activeModal === "episodes" || activeModal === "sources") && (event.code === "ArrowLeft" || event.code === "ArrowRight")) {
     const chips = Array.from(document.querySelectorAll('.filter-chip:not([hidden])')).filter(el => el.offsetWidth > 0 || el.offsetHeight > 0);
@@ -4565,15 +4536,12 @@ document.addEventListener("keydown", event => {
     return;
   }
 
-  if (canSpeedBoostStart() && event.code === "Space") {
+  if (event.code === "Space") {
+    if (isInteractiveControlTarget(event.target)) return;
     event.preventDefault();
-    if (event.repeat) {
-      if (!isSpeedBoosting) {
-        isSpaceBoosting = true;
-        startSpeedBoost();
-      }
-      return;
-    }
+    if (event.repeat) return;
+    spacePressed = true;
+    if (!canSpeedBoostStart()) return;
     clearSpaceHoldTimer();
     isSpaceBoosting = false;
     spaceHoldTimer = window.setTimeout(() => {

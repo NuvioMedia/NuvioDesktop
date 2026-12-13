@@ -1,5 +1,6 @@
 package com.nuvio.app.core.ui
 
+import androidx.compose.foundation.HorizontalScrollbar
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.ScrollbarStyle
 import androidx.compose.foundation.VerticalScrollbar
@@ -17,6 +18,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+
+@Composable
+internal actual fun DesktopHorizontalScrollbar(state: LazyListState, modifier: Modifier) {
+    HorizontalScrollbar(
+        adapter = rememberScrollbarAdapter(state),
+        modifier = modifier,
+        style = nuvioDesktopScrollbarStyle(null),
+    )
+}
 
 @Composable
 internal actual fun NuvioDesktopVerticalScrollbar(

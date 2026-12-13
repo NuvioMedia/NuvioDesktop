@@ -1116,6 +1116,15 @@ val downloadDesktopAudioSyncRuntime = sherpaOnnxDesktopJars.map { (jarName, jarS
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().matching { it.name == "desktopTest" }.configureEach {
     jvmArgs("--add-opens=java.desktop/java.awt.event=ALL-UNNAMED")
+    doFirst {
+        val profile = Files.createTempDirectory(temporaryDir.toPath(), "profile-").toFile()
+        systemProperty("user.home", profile.absolutePath)
+        environment("HOME", profile.absolutePath)
+        environment("XDG_CONFIG_HOME", profile.resolve("config").absolutePath)
+        environment("XDG_CACHE_HOME", profile.resolve("cache").absolutePath)
+        environment("APPDATA", profile.resolve("Roaming").absolutePath)
+        environment("LOCALAPPDATA", profile.resolve("Local").absolutePath)
+    }
 }
 
 kotlin {

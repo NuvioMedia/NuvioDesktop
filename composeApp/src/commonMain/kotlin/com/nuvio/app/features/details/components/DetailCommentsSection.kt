@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuvio.app.core.ui.SkeletonBlock
+import com.nuvio.app.core.ui.ShelfRow
 import com.nuvio.app.core.ui.nuvioDesktopDragScroll
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
@@ -123,12 +124,11 @@ fun DetailCommentsSection(
             }
 
             else -> {
-                LazyRow(
+                ShelfRow(
                     state = listState,
                     modifier = Modifier
                         .nuvioHorizontalScrollBleed(horizontalScrollPadding)
-                        .fillMaxWidth()
-                        .nuvioDesktopDragScroll(listState),
+                        .fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = horizontalScrollPadding),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {

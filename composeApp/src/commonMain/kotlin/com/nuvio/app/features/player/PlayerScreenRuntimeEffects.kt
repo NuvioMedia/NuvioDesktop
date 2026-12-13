@@ -533,6 +533,7 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
         errorMessage,
     ) {
         if (
+            isDesktop ||
             !controlsVisible ||
             isScrubbingTimeline ||
             !playbackSnapshot.isPlaying ||

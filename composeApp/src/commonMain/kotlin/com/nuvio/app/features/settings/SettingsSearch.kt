@@ -458,6 +458,17 @@ internal fun settingsSearchEntries(
             category = advancedCategory,
         )
     }
+    if (isDesktop) {
+        addRow(
+            page = SettingsPage.Advanced,
+            key = "controller-input",
+            title = stringResource(Res.string.settings_advanced_controller_input),
+            description = stringResource(Res.string.settings_advanced_controller_input_description),
+            pageLabel = advancedPage,
+            section = stringResource(Res.string.settings_advanced_section_controller),
+            category = advancedCategory,
+        )
+    }
     if (ControllerSoundSettings.isSupported) {
         addRow(
             page = SettingsPage.Advanced,
