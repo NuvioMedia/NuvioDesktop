@@ -302,7 +302,14 @@ fun SettingsScreen(
                 .takeIf { it.isEnabledByPolicy() }
                 ?: SettingsPage.Root
         }
-        val previousPage = page.previousPage()
+        var searchQuery by rememberSaveable { mutableStateOf("") }
+        var searchResultPage by rememberSaveable { mutableStateOf<String?>(null) }
+        val searching = isDesktop && page == SettingsPage.Root && searchQuery.isNotEmpty()
+        val previousPage = if (isDesktop && searchQuery.isNotEmpty() && page.name == searchResultPage) {
+            SettingsPage.Root
+        } else {
+            page.previousPage()
+        }
 
         // Settings sub-pages are Compose-driven; seed a focus target so arrows/Return work right
         // after opening a page (previously there was no ring and Return did nothing).
@@ -320,6 +327,7 @@ fun SettingsScreen(
             if (!targetPage.isEnabledByPolicy()) return
             val externalNavigator = onNavigatePage
             if (externalNavigator == null) {
+                if (searching && targetPage != SettingsPage.Root) searchResultPage = targetPage.name
                 currentPage = targetPage.name
                 return
             }
@@ -334,6 +342,10 @@ fun SettingsScreen(
         }
 
         fun navigateBack() {
+            if (searching) {
+                searchQuery = ""
+                return
+            }
             val parentPage = previousPage ?: return
             if (onNavigatePage != null && onExternalBack != null) {
                 onExternalBack()
@@ -394,11 +406,10 @@ fun SettingsScreen(
             }
         }
 
-        ScreenActivityEffect(rootActionRequests, rootActionsEnabled, page) { active ->
+        ScreenActivityEffect(rootActionRequests, rootActionsEnabled, page, searching) { active ->
             if (!active || !rootActionsEnabled) return@ScreenActivityEffect
             rootActionRequests.collect {
-                val pageToOpen = page.previousPage()
-                if (pageToOpen != null) {
+                if (previousPage != null || searching) {
                     navigateBack()
                 } else {
                     scrollToTopRequests.tryEmit(Unit)
@@ -422,7 +433,8 @@ fun SettingsScreen(
         // stack (the row focus otherwise kept an older registration active).
         key(page) {
             PlatformBackHandler(
-                enabled = screenActive && previousPage != null && (rootActionsEnabled || onExternalBack != null),
+                enabled = screenActive && isSelectedTab && (previousPage != null || searching) &&
+                    (rootActionsEnabled || onExternalBack != null),
                 onBack = ::navigateBack,
             )
         }
@@ -434,6 +446,8 @@ fun SettingsScreen(
                         page = page,
                         topChromePadding = topChromePadding,
                         scrollToTopRequests = scrollToTopRequests,
+                        settingsSearchQuery = searchQuery,
+                        onSearchQueryChange = { searchQuery = it },
                         onPageChange = ::openPage,
                         onNavigateBack = ::navigateBack,
                         showInternalHeader = showInternalHeader,
@@ -482,6 +496,8 @@ fun SettingsScreen(
                         isTabletLayout = maxWidth >= 768.dp,
                         topChromePadding = topChromePadding,
                         scrollToTopRequests = scrollToTopRequests,
+                        settingsSearchQuery = searchQuery,
+                        onSearchQueryChange = { searchQuery = it },
                         onPageChange = ::openPage,
                         onNavigateBack = ::navigateBack,
                         showInternalHeader = showInternalHeader,
@@ -543,6 +559,8 @@ private fun MobileSettingsScreen(
     isTabletLayout: Boolean = false,
     topChromePadding: Dp? = null,
     scrollToTopRequests: Flow<Unit>,
+    settingsSearchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     onPageChange: (SettingsPage) -> Unit,
     onNavigateBack: () -> Unit,
     showInternalHeader: Boolean,
@@ -594,8 +612,7 @@ private fun MobileSettingsScreen(
 ) {
     val saveableStateHolder = rememberSaveableStateHolder()
     saveableStateHolder.SaveableStateProvider(page.name) {
-        var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
-        var rootSearchVisible by rememberSaveable { mutableStateOf(false) }
+        var rootSearchVisible by rememberSaveable { mutableStateOf(isDesktop) }
         var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
         val listState = rememberLazyListState()
         ScreenActivityEffect(listState) { screenActive ->
@@ -698,7 +715,7 @@ private fun MobileSettingsScreen(
                         isTablet = false,
                         showSearchField = rootSearchVisible,
                         animateSearchField = rootSearchRevealAnimating,
-                        onQueryChange = { settingsSearchQuery = it },
+                        onQueryChange = onSearchQueryChange,
                         onTargetClick = { openSearchTarget(it) },
                     )
                     if (settingsSearchQuery.isBlank()) {
@@ -925,6 +942,8 @@ private fun TabletSettingsScreen(
     page: SettingsPage,
     topChromePadding: Dp? = null,
     scrollToTopRequests: Flow<Unit>,
+    settingsSearchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
     onPageChange: (SettingsPage) -> Unit,
     onNavigateBack: () -> Unit,
     showInternalHeader: Boolean,
@@ -1017,6 +1036,7 @@ private fun TabletSettingsScreen(
                         icon = category.icon,
                         selected = category == activeCategory,
                         onClick = {
+                            if (isDesktop) onSearchQueryChange("")
                             selectedCategory = category.name
                             if (page != SettingsPage.Root) {
                                 onPageChange(SettingsPage.Root)
@@ -1045,8 +1065,7 @@ private fun TabletSettingsScreen(
         }
 
         saveableStateHolder.SaveableStateProvider(page.name) {
-            var settingsSearchQuery by rememberSaveable { mutableStateOf("") }
-            var rootSearchVisible by rememberSaveable { mutableStateOf(false) }
+            var rootSearchVisible by rememberSaveable { mutableStateOf(isDesktop) }
             var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
             val hapticFeedback = LocalHapticFeedback.current
             val hapticScope = rememberCoroutineScope()
@@ -1149,7 +1168,7 @@ private fun TabletSettingsScreen(
                                 isTablet = true,
                                 showSearchField = rootSearchVisible,
                                 animateSearchField = rootSearchRevealAnimating,
-                                onQueryChange = { settingsSearchQuery = it },
+                                onQueryChange = onSearchQueryChange,
                                 onTargetClick = { openSearchTarget(it) },
                             )
                             if (settingsSearchQuery.isBlank()) {
