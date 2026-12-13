@@ -46,10 +46,12 @@ import com.nuvio.app.features.player.desktop.registerDesktopAppFullscreenToggle
 import com.nuvio.app.features.player.desktop.trackMaximizedBoundsForCurrentScreen
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.settings.AppIconRepository
+import com.nuvio.app.features.settings.LocalAppIconPreview
 import com.nuvio.app.features.settings.applyDesktopRendererPreference
 import com.nuvio.app.features.settings.transparentPreviewResource
+import com.nuvio.app.features.settings.windowIcons
+import com.nuvio.app.features.settings.windowsIconPreview
 import java.awt.Desktop
-import javax.imageio.ImageIO
 import java.awt.Color as AwtColor
 import javax.swing.JComponent
 
@@ -121,7 +123,8 @@ fun main(args: Array<String>) {
             onCloseRequest = closeApplication,
             title = if (smokePlayerUrl == null) "Nuvio" else "Nuvio Player Smoke",
             state = windowState,
-            icon = painterResource(appIconState.selected.transparentPreviewResource),
+            icon = remember(appIconState.selected) { windowsIconPreview(appIconState.selected) }
+                ?: painterResource(appIconState.selected.transparentPreviewResource),
             init = ::configureMacosWindowBeforePeer,
         ) {
             MacosAppMenuBar(
@@ -135,15 +138,8 @@ fun main(args: Array<String>) {
                 (window.contentPane as? JComponent)?.isOpaque = true
             }
             LaunchedEffect(window, appIconState.selected) {
-                val backgroundSuffix = "-transparent"
-                val iconPath = "icons/app-icon-${appIconState.selected.key}$backgroundSuffix.png"
-                runCatching {
-                    Thread.currentThread().contextClassLoader.getResourceAsStream(iconPath)?.use { stream ->
-                        ImageIO.read(stream)
-                    }
-                }.getOrNull()?.let { image ->
-                    window.iconImages = listOf(image)
-                }
+                val images = appIconState.selected.windowIcons()
+                if (images.isNotEmpty()) window.iconImages = images
             }
 
             LaunchedEffect(window) {
@@ -223,7 +219,10 @@ fun main(args: Array<String>) {
                     ProvideDesktopWindowInsets(
                         isFullscreen = windowState.placement == WindowPlacement.Fullscreen,
                     ) {
-                        CompositionLocalProvider(LocalLaunchIcon provides appIconState.selected) {
+                        CompositionLocalProvider(
+                            LocalLaunchIcon provides appIconState.selected,
+                            LocalAppIconPreview provides ::windowsIconPreview,
+                        ) {
                             MiddleClickAutoscroll { App() }
                         }
                     }
