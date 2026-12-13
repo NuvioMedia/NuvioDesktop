@@ -2,11 +2,37 @@ package com.nuvio.app.features.settings
 
 import com.nuvio.app.features.player.desktop.DesktopHostOs
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 internal object WindowsAppShortcutIconUpdater {
+    suspend fun refreshCachedIcon(icon: AppIconOption) {
+        if (DesktopHostOs.current != DesktopHostOs.WINDOWS) return
+        val local = System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() } ?: return
+        withContext(Dispatchers.IO) {
+            runCatching { replaceLegacyIcon(icon, Path.of(local, "Nuvio")) }
+        }
+    }
+
+    internal fun replaceLegacyIcon(icon: AppIconOption, appData: Path) {
+        val file = appData.resolve("${icon.desktopIconPath}.ico")
+        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return
+        val previous = javaClass.getResourceAsStream("/${icon.desktopIconPath}.png")?.use { it.readBytes() } ?: return
+        val headerSize = 22
+        if (Files.size(file) != headerSize + previous.size.toLong()) return
+        Files.newInputStream(file).use {
+            it.skipNBytes(headerSize.toLong())
+            if (!it.readBytes().contentEquals(previous)) return
+        }
+        javaClass.getResourceAsStream("/${icon.desktopIconPath}.ico")?.use {
+            Files.copy(it, file, StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+
     fun updateAsync(icon: AppIconOption, onComplete: () -> Unit) {
         Thread({
             try {
@@ -20,11 +46,10 @@ internal object WindowsAppShortcutIconUpdater {
     private fun update(icon: AppIconOption) {
         if (DesktopHostOs.current != DesktopHostOs.WINDOWS) return
         runCatching {
-            val resource = "icons/app-icon-${icon.key}-transparent.ico"
+            val resource = "${icon.desktopIconPath}.ico"
             val localAppData = knownFolder("LocalApplicationData") ?: return@runCatching
-            val iconDirectory = localAppData.resolve("Nuvio/icons")
-            Files.createDirectories(iconDirectory)
-            val iconFile = iconDirectory.resolve("app-icon-${icon.key}-transparent.ico")
+            val iconFile = localAppData.resolve("Nuvio").resolve(resource)
+            Files.createDirectories(iconFile.parent)
             Thread.currentThread().contextClassLoader.getResourceAsStream(resource)?.use { input ->
                 Files.copy(input, iconFile, StandardCopyOption.REPLACE_EXISTING)
             } ?: return@runCatching
