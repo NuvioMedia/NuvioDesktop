@@ -91,6 +91,42 @@ class DesktopDownloadResumeTest {
     }
 
     @Test
+    fun pausingReleasesAStalledResponse() {
+        val headersReceived = CountDownLatch(1)
+        val paused = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/video.mkv") { exchange ->
+            exchange.sendResponseHeaders(200, 2)
+            exchange.responseBody.write(1)
+            exchange.responseBody.flush()
+            release.await(15, TimeUnit.SECONDS)
+            exchange.close()
+        }
+        server.start()
+
+        val fileName = "pause-test-${System.nanoTime()}.mkv"
+        try {
+            val handle = DownloadsPlatformDownloader.start(
+                request = DownloadPlatformRequest(
+                    testItem("http://127.0.0.1:${server.address.port}/video.mkv", fileName),
+                ),
+                onProgress = { _, _ -> headersReceived.countDown() },
+                onSuccess = { _, _ -> },
+                onFailure = {},
+                onPaused = { paused.countDown() },
+            )
+            assertTrue(headersReceived.await(5, TimeUnit.SECONDS))
+            handle.cancel()
+            assertTrue(paused.await(5, TimeUnit.SECONDS))
+        } finally {
+            release.countDown()
+            server.stop(0)
+            DownloadsPlatformDownloader.removePartialFile(fileName)
+        }
+    }
+
+    @Test
     fun resumesOnlyWhenTheResponseStartsAtTheRequestedByte() {
         val payload = "complete video".encodeToByteArray()
         val rangeHeaders = mutableListOf<String?>()
