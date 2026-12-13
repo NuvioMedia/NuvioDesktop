@@ -53,6 +53,33 @@ class DesktopExternalPlayerTest {
     }
 
     @Test
+    fun iinaUsesItsCliProtocolAndEscapesSubtitlePaths() {
+        val dir = createTempDirectory().toFile()
+        try {
+            val names = if (File.separatorChar == '/') listOf("English.srt", "Two: tracks.srt") else listOf("English.srt")
+            val tracks = names.map { File(dir, it).apply { createNewFile() } }
+            val command = assertNotNull(player("iina", DesktopHostOs.MACOS).command(request.copy(
+                sourceHeaders = request.sourceHeaders + ("Origin" to "https://example.invalid"),
+                subtitles = tracks.map { SubtitleInput(it.toURI().toASCIIString(), "English", "en") },
+            )))
+            assertTrue("--no-stdin" in command)
+            assertTrue("--keep-running" in command)
+            assertTrue("--mpv-start=12.5" in command)
+            assertTrue("--mpv-resume-playback=no" in command)
+            assertTrue("--mpv-force-media-title=Episode & credits - S01E02" in command)
+            assertTrue("--mpv-user-agent=Playback test" in command)
+            assertTrue("--mpv-referrer=https://example.invalid/" in command)
+            assertTrue("--mpv-http-header-fields=Origin: https://example.invalid" in command)
+            val paths = tracks.joinToString(":") { it.absolutePath.replace(":", "\\:") }
+            assertTrue("--mpv-sub-files=$paths" in command)
+            assertFalse("--" in command)
+            assertEquals(request.sourceUrl, command.last())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun vlcUsesPerItemUserAgentAndPlatformSpecificInstanceFlags() {
         val mac = assertNotNull(player("vlc", DesktopHostOs.MACOS).command(request))
         assertTrue("--start-time=12.5" in mac)
@@ -75,10 +102,15 @@ class DesktopExternalPlayerTest {
                 subtitles = listOf(SubtitleInput(subtitle.toURI().toASCIIString(), "English", "en")),
                 resumePositionMs = 0L,
             )
-            for (id in listOf("mpv", "vlc")) {
+            for (id in listOf("mpv", "vlc", "iina")) {
                 val command = assertNotNull(player(id).command(localRequest))
                 assertEquals(file.absolutePath, command.last())
-                assertTrue("--sub-file=${subtitle.absolutePath}" in command)
+                val option = if (id == "iina") {
+                    "--mpv-sub-files=${subtitle.absolutePath.replace(":", "\\:")}"
+                } else {
+                    "--sub-file=${subtitle.absolutePath}"
+                }
+                assertTrue(option in command)
                 assertFalse(command.any { it.startsWith("--start") })
             }
             file.delete()
@@ -90,12 +122,13 @@ class DesktopExternalPlayerTest {
 
     @Test
     fun unplayableSchemesAndUnsafeHeadersDoNotLaunch() {
-        for (id in listOf("mpv", "vlc")) {
+        for (id in listOf("mpv", "vlc", "iina")) {
             val player = player(id)
             for (source in listOf("", "--version", "javascript:void(0)", "http:///missing-host", "magnet:?xt=abc")) {
                 assertNull(player.command(request.copy(sourceUrl = source)))
             }
             assertNull(player.command(request.copy(sourceHeaders = mapOf("User-Agent" to "invalid\r\nvalue"))))
+            assertNull(player.command(request.copy(sourceHeaders = mapOf("Origin" to "https://example.invalid,Extra: x"))))
             assertNull(player.command(request.copy(sourceHeaders = mapOf("Authorization" to "private"))))
         }
         assertEquals(ExternalPlayerIntentResult.NotConfigured, ExternalPlayerPlatform.buildIntent(request, "missing"))
