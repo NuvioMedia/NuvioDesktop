@@ -37,6 +37,7 @@ internal data class PlayerSurfaceSource(
     val externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     val streamType: String?,
     val initialPositionMs: Long?,
+    val initialProgressFraction: Float?,
     val initialPositionRequestKey: String?,
 )
 

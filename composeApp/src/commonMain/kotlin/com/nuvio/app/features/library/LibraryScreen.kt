@@ -1318,6 +1318,7 @@ private fun LazyListScope.librarySections(
                         item = posterItem,
                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                     ),
+                    isInLibrary = false,
                     onClick = if (entry.exiting) null else onPosterClick?.let { { it(item) } },
                     onLongClick = if (entry.exiting || entrySource == null) {
                         null

@@ -45,6 +45,18 @@ class PlayerPercentResumeTest {
         assertNull(entry.copy(progressPercent = null).percentOnlyResumeFraction(entry.lastPositionMs))
     }
 
+    @Test
+    fun aPercentageOnlyRowResumesOnceAndNeverStartsAtTheEndOfTheFile() {
+        val entry = row("simkl", percent = 40f)
+        val fraction = entry.percentOnlyResumeFraction(entry.lastPositionMs)
+        assertEquals(0.4f, fraction.resumeStartFraction(entry.playerResumePositionMs))
+        assertNull(fraction.resumeStartFraction(20_000L))
+
+        val complete = row("simkl", percent = 100f)
+        val end = complete.percentOnlyResumeFraction(complete.lastPositionMs)
+        assertNull(end.resumeStartFraction(complete.playerResumePositionMs))
+    }
+
     private fun row(providerId: String?, percent: Float?) = WatchProgressEntry(
         contentType = "movie",
         parentMetaId = "tt0000001",

@@ -31,3 +31,6 @@ internal fun WatchProgressEntry?.percentOnlyResumeFraction(positionMs: Long): Fl
     if (positionMs <= 0L || positionMs != entry.lastPositionMs) return null
     return entry.normalizedProgressPercent?.let { (it / 100f).coerceIn(0f, 1f) }
 }
+
+internal fun Float?.resumeStartFraction(startPositionMs: Long): Float? =
+    this?.takeIf { startPositionMs <= 0L && it > 0f && it < 1f }

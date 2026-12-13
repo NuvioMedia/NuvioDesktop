@@ -3,6 +3,7 @@ package com.nuvio.app.features.watching.domain
 import com.nuvio.app.core.i18n.localizedPlayLabel
 import com.nuvio.app.core.i18n.localizedResumeLabel
 import com.nuvio.app.core.i18n.localizedUpNextLabel
+import com.nuvio.app.core.media.isEpisodicType
 
 const val DefaultContinueWatchingLimit = 20
 
@@ -15,14 +16,8 @@ private val watchingProgressRecencyComparator =
         .thenBy(WatchingProgressRecord::identityKey)
         .thenBy(WatchingProgressRecord::videoId)
 
-internal fun String?.isSeriesLikeWatchingContentType(includeAnime: Boolean = false): Boolean {
-    val type = this?.trim() ?: return false
-    return type.equals("series", ignoreCase = true) ||
-        type.equals("tv", ignoreCase = true) ||
-        type.equals("show", ignoreCase = true) ||
-        type.equals("tvshow", ignoreCase = true) ||
-        (includeAnime && type.equals("anime", ignoreCase = true))
-}
+internal fun String?.isSeriesLikeWatchingContentType(includeAnime: Boolean = false): Boolean =
+    isEpisodicType(includeAnime)
 
 private fun WatchingContentRef.matchesWatchingContent(content: WatchingContentRef): Boolean {
     val bothSeriesLike = type.isSeriesLikeWatchingContentType() &&

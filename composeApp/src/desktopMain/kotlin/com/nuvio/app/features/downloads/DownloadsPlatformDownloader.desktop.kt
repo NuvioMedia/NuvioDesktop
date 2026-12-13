@@ -58,7 +58,17 @@ internal actual object DownloadsPlatformDownloader {
             while (true) {
                 val bytesBeforeAttempt = tempFile.partialLength()
                 try {
-                    val totalBytes = transferToTempFile(request, tempFile, onProgress)
+                    val source = request.item.torrentSource
+                    val totalBytes = if (source == null) {
+                        transferToTempFile(request, tempFile, onProgress)
+                    } else {
+                        transferFromTorrentStream(request.item, source, tempFile::partialLength) { streamUrl ->
+                            val localRequest = DownloadPlatformRequest(
+                                request.item.copy(sourceUrl = streamUrl, sourceHeaders = emptyMap()),
+                            )
+                            transferToTempFile(localRequest, tempFile, onProgress)
+                        }
+                    }
 
                     if (destination.exists()) {
                         destination.delete()

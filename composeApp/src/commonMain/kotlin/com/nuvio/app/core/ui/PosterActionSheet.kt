@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -18,13 +19,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.cd_in_library
 import nuvio.composeapp.generated.resources.episodes_cd_watched
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun NuvioWatchedBadge(
+    modifier: Modifier = Modifier,
+) {
+    PosterBadge(Icons.Default.Check, stringResource(Res.string.episodes_cd_watched), modifier)
+}
+
+@Composable
+private fun PosterBadge(
+    icon: ImageVector,
+    label: String,
     modifier: Modifier = Modifier,
 ) {
     val tokens = MaterialTheme.nuvio
@@ -37,8 +49,8 @@ fun NuvioWatchedBadge(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = Icons.Default.Check,
-            contentDescription = stringResource(Res.string.episodes_cd_watched),
+            imageVector = icon,
+            contentDescription = label,
             tint = palette.onSecondary,
             modifier = Modifier.size(NuvioTokens.Icon.xs),
         )
@@ -50,7 +62,15 @@ fun NuvioAnimatedWatchedBadge(
     isVisible: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    // Avoid allocating an AnimatedVisibility Transition on the 90%+ unwatched poster cards.
+    AnimatedPosterBadge(isVisible, modifier) { NuvioWatchedBadge() }
+}
+
+@Composable
+private fun AnimatedPosterBadge(
+    isVisible: Boolean,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
     val visibleState = remember { MutableTransitionState(initialState = isVisible) }
     visibleState.targetState = isVisible
     if (!visibleState.currentState && !visibleState.targetState) return
@@ -60,7 +80,7 @@ fun NuvioAnimatedWatchedBadge(
         exit = fadeOut(),
         modifier = modifier,
     ) {
-        NuvioWatchedBadge()
+        content()
     }
 }
 
@@ -69,11 +89,11 @@ fun BoxScope.NuvioPosterWatchedOverlay(
     isWatched: Boolean,
     modifier: Modifier = Modifier,
     padding: Dp = NuvioTokens.Space.s6,
+    isInLibrary: Boolean = false,
 ) {
-    NuvioAnimatedWatchedBadge(
-        isVisible = isWatched,
-        modifier = modifier
-            .align(Alignment.TopEnd)
-            .padding(padding),
-    )
+    val badgeModifier = modifier.align(Alignment.TopEnd).padding(padding)
+    NuvioAnimatedWatchedBadge(isWatched, badgeModifier)
+    AnimatedPosterBadge(isInLibrary && !isWatched, badgeModifier) {
+        PosterBadge(Icons.Default.Bookmark, stringResource(Res.string.cd_in_library))
+    }
 }

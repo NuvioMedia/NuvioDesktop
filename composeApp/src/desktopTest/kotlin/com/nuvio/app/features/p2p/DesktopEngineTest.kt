@@ -6,8 +6,13 @@ import com.nuvio.engine.NuvioStorageMode
 import com.nuvio.engine.NuvioTorrentProfile
 import com.nuvio.engine.NuvioUploadMode
 import java.io.File
+import java.net.URI
 import java.nio.file.Files
+import java.security.MessageDigest
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -103,24 +108,51 @@ class DesktopEngineTest {
     }
 
     @Test
-    fun bundledLibraryLoadsAndCreatesEngine() {
+    fun bundledEngineServesVerifiedTorrentDownloads() = runBlocking {
         val runtime = NuvioEngineRuntime.load(DesktopEngineLibrary.resolve())
-        assertEquals("0.1.7", runtime.version)
+        assertEquals("0.1.8", runtime.version)
 
         val root = Files.createTempDirectory("nuvio-engine-desktop-").toFile()
         try {
+            val payload = "Local video fixture".encodeToByteArray()
+            val sha1 = MessageDigest.getInstance("SHA-1")
+            val info = "d6:lengthi${payload.size}e4:name9:video.mkv12:piece lengthi16384e6:pieces20:".encodeToByteArray() +
+                sha1.digest(payload) + "7:privatei1ee".encodeToByteArray()
+            val hash = sha1.digest(info).toHexString()
+            val torrent = "d4:info".encodeToByteArray() + info + "e".encodeToByteArray()
+            val cache = File(root, "cache")
+            val directory = File(cache, "payload/$hash").apply { mkdirs() }
+            File(directory, "video.mkv").writeBytes(payload)
+
             val engine = runtime.create(
                 buildNuvioEngineConfig(
                     stateDirectory = File(root, "state").apply { mkdirs() },
-                    cacheDirectory = File(root, "cache").apply { mkdirs() },
+                    cacheDirectory = cache,
                     uploadEnabled = false,
                     torrentProfile = P2pTorrentProfile.BALANCED,
                     cacheSize = P2pCacheSize.NONE,
                     memoryStorageCapacityBytes = MinP2pMemoryStorageBytes,
                 ),
             )
-            engine.close()
-            assertTrue(root.isDirectory)
+            engine.use {
+                withTimeout(15_000) {
+                    assertEquals(hash, engine.addTorrent(torrent))
+                    val stream = engine.prepareDownloadStream(
+                        P2pStreamRequest(hash, fileIdx = 0),
+                        knownTorrentIds = mutableSetOf(hash),
+                        defaultTrackers = emptyList(),
+                    )
+                    try {
+                        assertEquals(0, engine.readDownloadStats(stream.id).connectedPeers)
+                        val connection = URI(stream.url).toURL().openConnection()
+                        connection.connectTimeout = 5_000
+                        connection.readTimeout = 5_000
+                        assertContentEquals(payload, connection.getInputStream().use { it.readBytes() })
+                    } finally {
+                        engine.stopStream(stream.id)
+                    }
+                }
+            }
         } finally {
             root.deleteRecursively()
         }

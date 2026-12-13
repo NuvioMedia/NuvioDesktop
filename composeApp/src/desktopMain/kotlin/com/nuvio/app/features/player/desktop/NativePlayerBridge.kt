@@ -61,6 +61,7 @@ internal object NativePlayerBridge {
         lavfOptions: String,
         playWhenReady: Boolean,
         initialPositionMs: Long,
+        initialProgressFraction: Float,
         controlsPageUrl: String,
         decoderPriority: Int,
         nvidiaRtxSuperResolutionEnabled: Boolean,

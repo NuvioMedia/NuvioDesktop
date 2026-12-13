@@ -1,5 +1,6 @@
 package com.nuvio.app.features.watching.application
 
+import com.nuvio.app.core.media.isEpisodicType
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.MetaVideo
@@ -17,7 +18,6 @@ import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watching.domain.isReleasedBy
-import com.nuvio.app.features.watching.domain.isSeriesLikeWatchingContentType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,7 +27,7 @@ object WatchingActions {
     private val actionScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     suspend fun togglePosterWatched(preview: MetaPreview) {
-        if (!preview.type.isSeriesLikeWatchingContentType()) {
+        if (!preview.type.isEpisodicType()) {
             WatchedRepository.toggleWatched(preview.toWatchedItem(markedAtEpochMs = 0L))
             return
         }
@@ -142,7 +142,7 @@ object WatchingActions {
         meta: MetaDetails,
         todayIsoDate: String = CurrentDateProvider.todayIsoDate(),
     ) {
-        if (!meta.type.isSeriesLikeWatchingContentType()) return
+        if (!meta.type.isEpisodicType()) return
 
         WatchedRepository.reconcileSeriesWatchedState(
             meta = meta,
@@ -192,7 +192,7 @@ object WatchingActions {
             videoId = item.videoId,
             parentMetaId = item.parentMetaId,
         )
-        if (!item.parentMetaType.isSeriesLikeWatchingContentType()) return
+        if (!item.parentMetaType.isEpisodicType()) return
         actionScope.launch {
             MetaDetailsRepository.fetch(type = item.parentMetaType, id = item.parentMetaId)
                 ?.let { meta -> reconcileSeriesWatchedState(meta) }

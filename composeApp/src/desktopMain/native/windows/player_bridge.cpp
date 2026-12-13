@@ -897,6 +897,7 @@ public:
     // ClearKey keys for FFmpeg's DASH/MP4/HLS demuxers (see clearKeyLavfOptions), set before
     // initialize() starts the UI thread that reads it. Never logged.
     std::string lavfOptions;
+    float initialProgressFraction = 0.0f;
 
     void initialize(
         HWND host,
@@ -1924,9 +1925,13 @@ private:
             audioErrorSeen = false;
             std::vector<const char *> loadCommand = {"loadfile", sourceUrl.c_str()};
             std::string loadOptions;
-            if (initialPositionMs > 0) {
+            if (initialPositionMs > 0 || initialProgressFraction > 0) {
                 char startBuffer[64];
-                std::snprintf(startBuffer, sizeof(startBuffer), "start=%.3f", (double)initialPositionMs / 1000.0);
+                if (initialPositionMs > 0) {
+                    std::snprintf(startBuffer, sizeof(startBuffer), "start=%.3f", (double)initialPositionMs / 1000.0);
+                } else {
+                    std::snprintf(startBuffer, sizeof(startBuffer), "start=%.4f%%", initialProgressFraction * 100.0);
+                }
                 loadOptions = startBuffer;
                 loadCommand.push_back("replace");
                 loadCommand.push_back("-1");
@@ -2595,6 +2600,7 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
     jstring lavfOptions,
     jboolean playWhenReady,
     jlong initialPositionMs,
+    jfloat initialProgressFraction,
     jstring controlsPageUrl,
     jint decoderPriority,
     jboolean nvidiaRtxSuperResolutionEnabled,
@@ -2630,6 +2636,7 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
 
     auto player = std::make_shared<WindowsMpvWebPlayer>();
     player->lavfOptions = jstringToUtf8(env, lavfOptions);
+    player->initialProgressFraction = initialProgressFraction;
     try {
         player->initialize(
             hostHwnd,

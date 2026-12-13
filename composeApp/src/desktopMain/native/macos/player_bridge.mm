@@ -133,6 +133,7 @@ static jstring javaStringFromNSString(JNIEnv *env, NSString *value) {
                      lavfOptions:(NSString *)lavfOptions
                    playWhenReady:(BOOL)playWhenReady
                 initialPositionMs:(long long)initialPositionMs
+          initialProgressFraction:(float)initialProgressFraction
                       controlsUrl:(NSString *)controlsUrl
                    decoderPriority:(int)decoderPriority
                            javaVm:(JavaVM *)javaVm
@@ -1187,6 +1188,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
                      lavfOptions:(NSString *)lavfOptions
                    playWhenReady:(BOOL)playWhenReady
                 initialPositionMs:(long long)initialPositionMs
+          initialProgressFraction:(float)initialProgressFraction
                       controlsUrl:(NSString *)controlsUrl
                    decoderPriority:(int)decoderPriority
                            javaVm:(JavaVM *)javaVm
@@ -1293,6 +1295,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
                  lavfOptions:lavfOptions
                 playWhenReady:playWhenReady
              initialPositionMs:initialPositionMs
+       initialProgressFraction:initialProgressFraction
               decoderPriority:decoderPriority];
     _timer = [NSTimer scheduledTimerWithTimeInterval:0.5
                                              target:self
@@ -1742,6 +1745,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
                lavfOptions:(NSString *)lavfOptions
               playWhenReady:(BOOL)playWhenReady
            initialPositionMs:(long long)initialPositionMs
+     initialProgressFraction:(float)initialProgressFraction
             decoderPriority:(int)decoderPriority {
     // libmpv requires LC_NUMERIC=C: non-"C" locales that use comma decimals
     // make mpv_create fail. The JVM formats numbers through java.util.Locale,
@@ -1826,9 +1830,13 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     _audioErrorSeen = NO;
     std::vector<const char *> command = {"loadfile", sourceUrl.UTF8String};
     std::string loadOptions;
-    if (initialPositionMs > 0) {
+    if (initialPositionMs > 0 || initialProgressFraction > 0) {
         char startBuffer[64];
-        snprintf(startBuffer, sizeof(startBuffer), "start=%.3f", (double)initialPositionMs / 1000.0);
+        if (initialPositionMs > 0) {
+            snprintf(startBuffer, sizeof(startBuffer), "start=%.3f", (double)initialPositionMs / 1000.0);
+        } else {
+            snprintf(startBuffer, sizeof(startBuffer), "start=%.4f%%", initialProgressFraction * 100.0);
+        }
         loadOptions = startBuffer;
         command.push_back("replace");
         command.push_back("-1");
@@ -3388,6 +3396,7 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
     jstring lavfOptions,
     jboolean playWhenReady,
     jlong initialPositionMs,
+    jfloat initialProgressFraction,
     jstring controlsPageUrl,
     jint decoderPriority,
     jboolean nvidiaRtxSuperResolutionEnabled,
@@ -3439,6 +3448,7 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
                      lavfOptions:[NSString stringWithUTF8String:lavf.c_str()]
                    playWhenReady:playWhenReady == JNI_TRUE
                 initialPositionMs:initialPositionMs
+          initialProgressFraction:initialProgressFraction
                      controlsUrl:[NSString stringWithUTF8String:controls.c_str()]
                  decoderPriority:decoderPriority
                           javaVm:javaVm
