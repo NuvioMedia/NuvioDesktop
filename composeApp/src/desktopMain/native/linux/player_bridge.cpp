@@ -74,6 +74,7 @@ struct Player {
     bool overlayActive = true;   // controls currently visible/interacting
     int fadeTicks = 0;           // extra composite ticks to render the fade-out
     bool overlayPushed = false;  // an overlay is currently set on mpv
+    bool canScaleOverlay = false;
     std::atomic<bool> audioErrorSeen{false};
     // Native mirror of the page's cursor-hiding (CSS cursor:none never takes
     // effect on the redirected overlay window — see setOverlayCursorHidden).
@@ -660,6 +661,34 @@ void releaseSnapshots(Player *player) {
     player->snapSurf = player->snapSurfPrev = nullptr;
 }
 
+const mpv_node *mpvField(const mpv_node &node, const char *key, mpv_format format) {
+    if (node.format != MPV_FORMAT_NODE_MAP) return nullptr;
+    const auto &map = *node.u.list;
+    for (int i = 0; i < map.num; ++i) {
+        if (map.values[i].format == format && std::strcmp(map.keys[i], key) == 0)
+            return &map.values[i];
+    }
+    return nullptr;
+}
+
+bool supportsOverlayScaling(mpv_handle *mpv) {
+    mpv_node commands{};
+    if (mpv_get_property(mpv, "command-list", MPV_FORMAT_NODE, &commands) < 0) return false;
+    bool supported = false;
+    if (commands.format == MPV_FORMAT_NODE_ARRAY) {
+        for (int i = 0; i < commands.u.list->num; ++i) {
+            const auto &command = commands.u.list->values[i];
+            const auto *name = mpvField(command, "name", MPV_FORMAT_STRING);
+            if (!name || std::strcmp(name->u.string, "overlay-add") != 0) continue;
+            const auto *args = mpvField(command, "args", MPV_FORMAT_NODE_ARRAY);
+            supported = args && args->u.list->num >= 11;
+            break;
+        }
+    }
+    mpv_free_node_contents(&commands);
+    return supported;
+}
+
 // Ties a snapshot request to the generation it was issued under, so callbacks
 // from abandoned (watchdog-reset / torn-down) requests can be told apart from
 // the live one and dropped without touching any player state.
@@ -701,14 +730,15 @@ void onOverlaySnapshot(GObject *src, GAsyncResult *res, gpointer data) {
 }
 
 void presentOverlaySurface(Player *player, cairo_surface_t *surf) {
+    const int width = cairo_image_surface_get_width(surf);
+    const int height = cairo_image_surface_get_height(surf);
     if (cairo_image_surface_get_format(surf) != CAIRO_FORMAT_ARGB32 ||
-        cairo_image_surface_get_width(surf) <= 0 ||
-        cairo_image_surface_get_height(surf) <= 0 || !player->mpv) {
+        width <= 0 || height <= 0 || !player->mpv) {
         cairo_surface_destroy(surf);
         return;
     }
-    int displayW = cairo_image_surface_get_width(surf);
-    int displayH = cairo_image_surface_get_height(surf);
+    int displayW = width;
+    int displayH = height;
     // Drop snapshots taken at a stale size (requested mid-resize): pushing one
     // would paint mis-scaled controls over the video. The overlay was already
     // removed when the mismatch was detected; the next tick requests a fresh
@@ -718,27 +748,29 @@ void presentOverlaySurface(Player *player, cairo_surface_t *surf) {
         XWindowAttributes wa;
         if (ovGw && player->overlayXid &&
             XGetWindowAttributes(GDK_WINDOW_XDISPLAY(ovGw), player->overlayXid, &wa)) {
-            const int scale = gdk_window_get_scale_factor(ovGw);
-            if (cairo_image_surface_get_width(surf) !=
-                    gtk_widget_get_allocated_width(GTK_WIDGET(player->webview)) * scale ||
-                cairo_image_surface_get_height(surf) !=
-                    gtk_widget_get_allocated_height(GTK_WIDGET(player->webview)) * scale) {
+            displayW = wa.width;
+            displayH = wa.height;
+            int expectedW = displayW;
+            int expectedH = displayH;
+            if (player->canScaleOverlay) {
+                const int scale = gdk_window_get_scale_factor(ovGw);
+                expectedW = gtk_widget_get_allocated_width(GTK_WIDGET(player->webview)) * scale;
+                expectedH = gtk_widget_get_allocated_height(GTK_WIDGET(player->webview)) * scale;
+            }
+            if (width != expectedW || height != expectedH) {
                 cairo_surface_destroy(surf);
                 return;
             }
-            displayW = wa.width;
-            displayH = wa.height;
         }
     }
     cairo_surface_flush(surf);
     cairo_surface_t *cur = player->snapSurf;
     if (cur && player->overlayPushed &&
-        cairo_image_surface_get_width(cur) == cairo_image_surface_get_width(surf) &&
-        cairo_image_surface_get_height(cur) == cairo_image_surface_get_height(surf) &&
+        cairo_image_surface_get_width(cur) == width &&
+        cairo_image_surface_get_height(cur) == height &&
         cairo_image_surface_get_stride(cur) == cairo_image_surface_get_stride(surf) &&
         memcmp(cairo_image_surface_get_data(cur), cairo_image_surface_get_data(surf),
-               (size_t)cairo_image_surface_get_stride(surf) *
-                   cairo_image_surface_get_height(surf)) == 0) {
+               (size_t)cairo_image_surface_get_stride(surf) * height) == 0) {
         cairo_surface_destroy(surf);
         if (player->snapStill < 1000) player->snapStill++;
         if (player->snapStill >= 3) {
@@ -762,19 +794,23 @@ void presentOverlaySurface(Player *player, cairo_surface_t *surf) {
     char addr[32], sw[16], sh[16], sstride[16], dw[16], dh[16];
     snprintf(addr, sizeof addr, "&%zu",
              (size_t)(uintptr_t)cairo_image_surface_get_data(surf));
-    snprintf(sw, sizeof sw, "%d", cairo_image_surface_get_width(surf));
-    snprintf(sh, sizeof sh, "%d", cairo_image_surface_get_height(surf));
+    snprintf(sw, sizeof sw, "%d", width);
+    snprintf(sh, sizeof sh, "%d", height);
     snprintf(sstride, sizeof sstride, "%d", cairo_image_surface_get_stride(surf));
     snprintf(dw, sizeof dw, "%d", displayW);
     snprintf(dh, sizeof dh, "%d", displayH);
     const char *cmd[] = {"overlay-add", "0", "0", "0", addr, "0",
-                         "bgra", sw, sh, sstride, dw, dh, nullptr};
+                         "bgra", sw, sh, sstride, player->canScaleOverlay ? dw : nullptr,
+                         player->canScaleOverlay ? dh : nullptr, nullptr};
     // No add is queued (checked above), so every earlier add has copied its
     // pixels and snapSurfPrev can be freed below.
     uint64_t seq = player->overlaySeqIssued.fetch_add(1) + 1;
     player->overlayAsyncAt = g_get_monotonic_time();
-    if (mpv_command_async(player->mpv, (kOverlayReplyTag << 32) | (seq & 0xffffffffu), cmd) < 0)
+    if (mpv_command_async(player->mpv, (kOverlayReplyTag << 32) | (seq & 0xffffffffu), cmd) < 0) {
         markOverlayDone(player, seq);
+        cairo_surface_destroy(surf);
+        return;
+    }
     player->overlayPushed = true;
     if (player->snapSurfPrev) cairo_surface_destroy(player->snapSurfPrev);
     player->snapSurfPrev = player->snapSurf;
@@ -1339,7 +1375,7 @@ gboolean createWebviewOnGtk(gpointer data) {
                      }),
                      player);
 
-    {
+    if (player->canScaleOverlay) {
         // Keep the input window full-size, but allocate only one device pixel per
         // logical layout pixel to WebKit. Layout zoom preserves the original CSS
         // viewport after mpv stretches the bitmap back to the host dimensions.
@@ -1394,6 +1430,8 @@ gboolean createWebviewOnGtk(gpointer data) {
             gdk_event_free(copy);
             return TRUE;
         })), wv);
+    } else if (!adopted) {
+        gtk_container_add(GTK_CONTAINER(win), GTK_WIDGET(wv));
     }
 
     // Make sure the overlay actually asks the X server for pointer/keyboard
@@ -2102,6 +2140,7 @@ JNIEXPORT jlong JNICALL NP(create)(
         return 0;
     }
     NUVIO_LOG("mpv initialized OK");
+    player->canScaleOverlay = supportsOverlayScaling(player->mpv);
 
     if (eventSink != nullptr) {
         player->eventSink = env->NewGlobalRef(eventSink);
