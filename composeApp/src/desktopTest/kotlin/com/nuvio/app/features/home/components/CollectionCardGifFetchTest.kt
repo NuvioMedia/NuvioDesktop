@@ -72,6 +72,36 @@ class CollectionCardGifFetchTest {
         }
     }
 
+    @Test
+    fun staticSingleFrameImageIsNotSavedToGifDiskCacheOrRefetchedPastCodecLimit() = runBlocking {
+        val requests = AtomicInteger()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/static/") { exchange ->
+            requests.incrementAndGet()
+            exchange.sendResponseHeaders(200, staticPng.size.toLong())
+            exchange.responseBody.use { it.write(staticPng) }
+        }
+        server.start()
+        val baseUrl = "http://127.0.0.1:${server.address.port}/static"
+        val urls = (0 until 20).map { "$baseUrl/$it.png" }
+        try {
+            urls.forEach { url ->
+                assertNull(loadDesktopGifCodec(url))
+                val key = MessageDigest.getInstance("SHA-256").digest(url.toByteArray())
+                    .joinToString("") { "%02x".format(it) }
+                val cacheFile = DesktopStorage.cacheDir.resolve("gif-cache").resolve("$key.gif")
+                assertFalse(Files.exists(cacheFile), "Static single-frame image should not consume gif-cache disk slots")
+            }
+            assertEquals(20, requests.get())
+
+            // Revisiting the earliest URL after loading >15 static cards must not re-fetch it.
+            assertNull(loadDesktopGifCodec(urls.first()))
+            assertEquals(20, requests.get(), "Earlier static URL was evicted after 15 cards and re-fetched")
+        } finally {
+            server.stop(0)
+        }
+    }
+
     private suspend fun withGifFixture(
         firstStatus: Int = 200,
         beforeResponse: () -> Unit = {},
@@ -101,5 +131,10 @@ class CollectionCardGifFetchTest {
 
     private val gif = Base64.getDecoder().decode(
         "R0lGODlhAgACAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAFAAAACwAAAAAAgACAAAIBgABCAQQEAAh+QQBFAABACwAAAAAAgACAIEAgAAAAAAAAAAAAAAIBgABCAQQEAA7",
+    )
+
+    // Minimal valid 1x1 single-frame PNG.
+    private val staticPng = Base64.getDecoder().decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=",
     )
 }
