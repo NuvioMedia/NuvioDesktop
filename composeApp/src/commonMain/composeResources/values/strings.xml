@@ -857,6 +857,10 @@
     <string name="settings_poster_card_radius">Corner Radius</string>
     <string name="settings_poster_card_style">POSTER CARD STYLE</string>
     <string name="settings_poster_card_width">Width</string>
+    <string name="settings_poster_resolution">Catalog poster resolution</string>
+    <string name="settings_poster_resolution_auto">Automatic</string>
+    <string name="settings_poster_resolution_original">Original (640 px)</string>
+    <string name="settings_poster_resolution_description">Automatic saves memory by matching the image resolution to the poster size and display scale on this device.</string>
     <string name="settings_poster_custom">Custom</string>
     <string name="settings_poster_description">Tune card width and corner radius.</string>
     <string name="settings_poster_hide_labels">Hide labels</string>
