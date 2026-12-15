@@ -36,6 +36,14 @@ private val desktopUpdaterHttpClient: HttpClient = HttpClient.newBuilder()
 actual object AppUpdaterPlatform {
     private val currentOs: DesktopUpdaterOs = DesktopUpdaterOs.current()
     private val store = DesktopStorage.store(desktopUpdaterPreferencesName)
+
+    init {
+        // A downloaded installer is only kept in memory by AppUpdater. If the
+        // app exits after launching an installer, any file left in this
+        // directory is stale when the next app instance starts.
+        clearUpdaterDirectory(updatesDir())
+    }
+
     actual val isDebugBuild: Boolean = false
     actual val hasSingleUpdateChannel: Boolean = true
 
@@ -154,11 +162,7 @@ actual object AppUpdaterPlatform {
         File(DesktopStorage.rootDir.resolve("updates").also { it.createDirectories() }.toUri())
 
     private fun clearDir(dirPath: File) {
-        if (dirPath.exists() and dirPath.isDirectory) {
-            dirPath.listFiles()?.forEach { file ->
-                file.deleteRecursively()
-            }
-        }
+        clearUpdaterDirectory(dirPath)
     }
 
     private fun launchInstaller(updateFile: File) {
@@ -180,6 +184,14 @@ actual object AppUpdaterPlatform {
         thread(name = "nuvio-updater-exit", isDaemon = true) {
             Thread.sleep(500)
             exitProcess(0)
+        }
+    }
+}
+
+internal fun clearUpdaterDirectory(dir: File) {
+    if (dir.exists() && dir.isDirectory) {
+        dir.listFiles()?.forEach { file ->
+            file.deleteRecursively()
         }
     }
 }

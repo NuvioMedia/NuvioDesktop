@@ -6,8 +6,30 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.io.path.createTempDirectory
 
 class LinuxUpdateInstallTest {
+
+    @Test
+    fun `stale updater files are removed when the desktop updater starts`() {
+        val updatesDir = createTempDirectory("nuvio-updates-test").toFile()
+        try {
+            val staleDmg = File(updatesDir, "Nuvio-old.dmg").apply { writeText("stale") }
+            val stalePart = File(updatesDir, "Nuvio-old.dmg.part").apply { writeText("partial") }
+            val nestedDirectory = File(updatesDir, "old-download").apply { mkdirs() }
+            File(nestedDirectory, "payload").writeText("stale")
+
+            clearUpdaterDirectory(updatesDir)
+
+            assertTrue(updatesDir.exists())
+            assertTrue(updatesDir.listFiles().isNullOrEmpty())
+            assertFalse(staleDmg.exists())
+            assertFalse(stalePart.exists())
+            assertFalse(nestedDirectory.exists())
+        } finally {
+            updatesDir.deleteRecursively()
+        }
+    }
 
     // The asset names of a real release, in the order the GitHub API returns them.
     private val releaseAssets = listOf(
