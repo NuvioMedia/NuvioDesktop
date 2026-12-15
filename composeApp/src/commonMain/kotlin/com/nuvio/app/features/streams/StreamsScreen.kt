@@ -71,7 +71,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.ui.platform.LocalClipboardManager
+import com.nuvio.app.core.ui.rememberCopyTextToClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.window.Popup
@@ -97,7 +97,8 @@ import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.rememberBottomSheetState
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.nuvioSafeBottomPadding
 import com.nuvio.app.core.ui.shimmer
@@ -190,7 +191,7 @@ fun StreamsScreen(
         }
     }
     val isEpisode = seasonNumber != null && episodeNumber != null
-    val clipboardManager = LocalClipboardManager.current
+    val copyToClipboard = rememberCopyTextToClipboard()
     val streamLinkCopiedText = stringResource(Res.string.streams_link_copied)
     val noDirectStreamLinkText = stringResource(Res.string.streams_no_direct_link)
     var streamActionsTarget by remember(videoId) { mutableStateOf<StreamActionsTarget?>(null) }
@@ -365,7 +366,7 @@ fun StreamsScreen(
             onCopyLink = { stream ->
                 val directUrl = stream.playableDirectUrl ?: stream.externalOpenUrl
                 if (!directUrl.isNullOrBlank()) {
-                    clipboardManager.setText(AnnotatedString(directUrl))
+                    copyToClipboard(directUrl)
                     NuvioToastController.show(streamLinkCopiedText)
                 } else if (DirectDebridPlaybackResolver.shouldResolveToPlayableStream(stream)) {
                     downloadScope.launch {
@@ -378,7 +379,7 @@ fun StreamsScreen(
                             is DirectDebridPlayableResult.Success -> {
                                 val resolvedUrl = resolved.stream.playableDirectUrl
                                 if (!resolvedUrl.isNullOrBlank()) {
-                                    clipboardManager.setText(AnnotatedString(resolvedUrl))
+                                    copyToClipboard(resolvedUrl)
                                     NuvioToastController.show(streamLinkCopiedText)
                                 } else {
                                     NuvioToastController.show(noDirectStreamLinkText)
@@ -1365,7 +1366,7 @@ private fun StreamActionsSheet(
 ) {
     if (stream == null) return
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden, enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded))
     val coroutineScope = rememberCoroutineScope()
 
     NuvioModalBottomSheet(

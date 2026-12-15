@@ -41,7 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.platform.LocalClipboardManager
+import com.nuvio.app.core.ui.rememberCopyTextToClipboard
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -1306,7 +1306,7 @@ private fun DebridDeviceAuthDialog(
     onDismiss: () -> Unit,
 ) {
     val uriHandler = LocalUriHandler.current
-    val clipboardManager = LocalClipboardManager.current
+    val copyToClipboard = rememberCopyTextToClipboard()
     val isConnected = currentValue.isNotBlank()
     var restartNonce by rememberSaveable(provider.id) { mutableStateOf(0) }
     var session by remember(provider.id, restartNonce, isConnected) { mutableStateOf<DebridDeviceAuthorization?>(null) }
@@ -1457,7 +1457,7 @@ private fun DebridDeviceAuthDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            clipboardManager.setText(AnnotatedString(activeSession.userCode))
+                            copyToClipboard(activeSession.userCode)
                             statusMessage = codeCopiedMessage
                         },
                     shape = RoundedCornerShape(12.dp),

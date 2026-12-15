@@ -4,7 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.platform.LocalClipboardManager
+import com.nuvio.app.core.ui.rememberCopyTextToClipboard
 import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.network.ServerConfigurationRepository
@@ -81,7 +81,7 @@ internal fun PlayerScreenRuntime.rememberPartyControlsState(): PlayerControlPart
     val available by PartyRepository.available.collectAsStateWithLifecycle()
     val notice = rememberPartyNotice()
     val avatar = rememberProfileAvatar()
-    val clipboard = LocalClipboardManager.current
+    val copyToClipboard = rememberCopyTextToClipboard()
     val party = partyState.party
     val invite = party?.let {
         stringResource(Res.string.party_invite_message, formatPartyCode(it.code), partyInviteLink(it.code))
@@ -90,7 +90,7 @@ internal fun PlayerScreenRuntime.rememberPartyControlsState(): PlayerControlPart
     SideEffect {
         copyPartyInvite = {
             if (invite != null) {
-                clipboard.setText(AnnotatedString(invite))
+                copyToClipboard(invite)
                 showPartyMessage(copiedLabel)
             }
         }

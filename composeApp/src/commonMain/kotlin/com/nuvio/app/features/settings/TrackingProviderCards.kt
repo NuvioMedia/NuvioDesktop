@@ -45,7 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.LocalClipboardManager
+import com.nuvio.app.core.ui.rememberCopyTextToClipboard
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -369,7 +369,7 @@ internal fun TrackingProviderCard(
     onDisconnect: () -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
-    val clipboardManager = LocalClipboardManager.current
+    val copyToClipboard = rememberCopyTextToClipboard()
     val uriHandler = LocalUriHandler.current
     val actionScope = rememberCoroutineScope()
     val displayedApprovalCode = authorizationCode ?: approvalCode
@@ -450,7 +450,7 @@ internal fun TrackingProviderCard(
                             code = code,
                             url = approvalUrl,
                             onCopy = {
-                                clipboardManager.setText(AnnotatedString(code))
+                                copyToClipboard(code)
                                 localStatusMessage = approvalCodeCopiedMessage
                             },
                         )

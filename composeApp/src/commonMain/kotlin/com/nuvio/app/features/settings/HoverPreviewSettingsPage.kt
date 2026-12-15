@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableFloatStateOf
@@ -167,11 +169,25 @@ private fun HoverPreviewDelaySlider(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val delaySliderState = remember(delayMillis) {
+            SliderState(
+                value = delayMillis.toFloat(),
+                steps = calculateSteps(
+                    MinHoverPreviewOpenDelayMillis.toFloat(),
+                    MaxHoverPreviewOpenDelayMillis.toFloat(),
+                    HoverPreviewOpenDelayStepMillis.toFloat(),
+                ),
+                trackRange = MinHoverPreviewOpenDelayMillis.toFloat()..MaxHoverPreviewOpenDelayMillis.toFloat(),
+            )
+        }
+        @OptIn(ExperimentalMaterial3Api::class)
         Slider(
-            value = sliderValue,
+            state = delaySliderState,
             onValueChange = {
                 if (enabled) {
-                    sliderValue = snapToStep(it, HoverPreviewOpenDelayStepMillis.toFloat())
+                    val snapped = snapToStep(it, HoverPreviewOpenDelayStepMillis.toFloat())
+                    sliderValue = snapped
+                    delaySliderState.value = snapped
                 }
             },
             onValueChangeFinished = {
@@ -180,12 +196,6 @@ private fun HoverPreviewDelaySlider(
                 }
             },
             enabled = enabled,
-            valueRange = MinHoverPreviewOpenDelayMillis.toFloat()..MaxHoverPreviewOpenDelayMillis.toFloat(),
-            steps = calculateSteps(
-                MinHoverPreviewOpenDelayMillis.toFloat(),
-                MaxHoverPreviewOpenDelayMillis.toFloat(),
-                HoverPreviewOpenDelayStepMillis.toFloat(),
-            ),
             colors = SliderDefaults.colors(
                 thumbColor = MaterialTheme.colorScheme.primary,
                 activeTrackColor = MaterialTheme.colorScheme.primary,
@@ -235,11 +245,25 @@ private fun HoverPreviewTrailerStartSlider(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        val trailerStartSliderState = remember(startSeconds) {
+            SliderState(
+                value = startSeconds.toFloat(),
+                steps = calculateSteps(
+                    MinHoverPreviewTrailerStartSeconds.toFloat(),
+                    MaxHoverPreviewTrailerStartSeconds.toFloat(),
+                    HoverPreviewTrailerStartStepSeconds.toFloat(),
+                ),
+                trackRange = MinHoverPreviewTrailerStartSeconds.toFloat()..MaxHoverPreviewTrailerStartSeconds.toFloat(),
+            )
+        }
+        @OptIn(ExperimentalMaterial3Api::class)
         Slider(
-            value = sliderValue,
+            state = trailerStartSliderState,
             onValueChange = {
                 if (enabled) {
-                    sliderValue = snapToStep(it, HoverPreviewTrailerStartStepSeconds.toFloat())
+                    val snapped = snapToStep(it, HoverPreviewTrailerStartStepSeconds.toFloat())
+                    sliderValue = snapped
+                    trailerStartSliderState.value = snapped
                 }
             },
             onValueChangeFinished = {
@@ -248,12 +272,6 @@ private fun HoverPreviewTrailerStartSlider(
                 }
             },
             enabled = enabled,
-            valueRange = MinHoverPreviewTrailerStartSeconds.toFloat()..MaxHoverPreviewTrailerStartSeconds.toFloat(),
-            steps = calculateSteps(
-                MinHoverPreviewTrailerStartSeconds.toFloat(),
-                MaxHoverPreviewTrailerStartSeconds.toFloat(),
-                HoverPreviewTrailerStartStepSeconds.toFloat(),
-            ),
             colors = SliderDefaults.colors(
                 thumbColor = MaterialTheme.colorScheme.primary,
                 activeTrackColor = MaterialTheme.colorScheme.primary,

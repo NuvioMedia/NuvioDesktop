@@ -1,7 +1,7 @@
 package com.nuvio.app.features.home
 
+import com.nuvio.app.core.format.currentLocaleTag
 import com.nuvio.app.features.addons.AddonRepository
-import androidx.compose.ui.text.intl.Locale
 import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.collection.Collection
@@ -182,7 +182,7 @@ object HomeCatalogSettingsRepository {
     ) {
         ensureLoaded()
         val collections = CollectionRepository.collections.value
-        val syncInput = CatalogSyncInput(addons, collections, Locale.current.toLanguageTag(), ServerRepository.uiState.value.revision)
+        val syncInput = CatalogSyncInput(addons, collections, currentLocaleTag(), ServerRepository.uiState.value.revision)
         if (lastCatalogSync == syncInput) return
         definitions = catalogDefinitions ?: buildHomeCatalogDefinitions(addons)
         collectionDefinitions = buildCollectionDefinitions(collections)
@@ -214,7 +214,7 @@ object HomeCatalogSettingsRepository {
         addons: List<ManagedAddon>,
     ) {
         ensureLoaded()
-        val syncInput = collections to Locale.current.toLanguageTag()
+        val syncInput = collections to currentLocaleTag()
         if (lastCollectionSync == syncInput) return
         if (definitions.isEmpty()) definitions = buildHomeCatalogDefinitions(addons)
         collectionDefinitions = buildCollectionDefinitions(collections)
