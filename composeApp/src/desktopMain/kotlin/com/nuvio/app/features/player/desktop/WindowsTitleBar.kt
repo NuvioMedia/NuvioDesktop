@@ -82,7 +82,7 @@ internal fun WindowsCaptionBackdrop(enabled: Boolean, content: @Composable () ->
 }
 
 @Composable
-internal fun WindowsTitleBar(hwnd: Long, state: WindowState, onClose: () -> Unit) {
+internal fun WindowsTitleBar(hwnd: Long, state: WindowState, search: com.nuvio.app.TitleBarSearch? = null, onClose: () -> Unit) {
     val maximized = state.placement == WindowPlacement.Maximized
     val toggleMaximized = {
         state.placement = if (maximized) WindowPlacement.Floating else WindowPlacement.Maximized
@@ -102,6 +102,7 @@ internal fun WindowsTitleBar(hwnd: Long, state: WindowState, onClose: () -> Unit
         }
         CaptionButton("Close", SolarIcons.Dismiss, Color(0xFFC42B1C), onClose)
     }
+    if (search?.openSearch != null) WindowsSearchBox(hwnd, search)
 }
 
 @Composable

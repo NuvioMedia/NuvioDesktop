@@ -224,11 +224,13 @@ fun main(args: Array<String>) {
                         .macosTitleBarDoubleClick(window = window, windowState = windowState),
                 ) {
                     val fullscreen = fullscreenController.isFullscreen(window, windowState)
+                    val search = remember(window) { TitleBarSearch() }.takeIf { captionHwnd != null }
                     ProvideDesktopWindowInsets(
                         isFullscreen = fullscreen,
                         windowsTitleBar = captionHwnd != null,
                     ) {
                         CompositionLocalProvider(
+                            LocalTitleBarSearch provides search,
                             LocalLaunchIcon provides appIconState.selected,
                             LocalAppIconPreview provides ::windowsIconPreview,
                         ) {
@@ -238,7 +240,7 @@ fun main(args: Array<String>) {
                         }
                     }
                     captionHwnd?.let { hwnd ->
-                        if (!fullscreen) WindowsTitleBar(hwnd, windowState, closeApplication)
+                        if (!fullscreen) WindowsTitleBar(hwnd, windowState, search, closeApplication)
                     }
                 }
             } else {

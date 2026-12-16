@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
-import com.nuvio.app.core.ui.SolarIcons
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -36,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.LocalNuvioBottomNavigationOverlayPadding
 import com.nuvio.app.core.ui.LocalNuvioNavBarScrollState
 import com.nuvio.app.core.ui.LocalVerticalBarWidth
@@ -128,14 +128,14 @@ internal fun MainTabsDestination(
             (isTabletLayout && !useNativeBottomTabs && !isDesktop) ||
             (!isDesktop && !isTabletLayout && !useNativeBottomTabs && navBarStyleSetting != NavBarStyle.CLASSIC)
         val floatingNavigationItems = if (needsFloatingNavigationItems) {
-            listOf(
+            listOfNotNull(
                 FloatingNavigationItem(
                     selected = selectedTab == AppScreenTab.Home,
                     onClick = { onTabSelected(AppScreenTab.Home) },
                     icon = SolarIcons.Home,
                     label = stringResource(Res.string.compose_nav_home),
                 ),
-                FloatingNavigationItem(
+                if (LocalTitleBarSearch.current?.attached == true) null else FloatingNavigationItem(
                     selected = selectedTab == AppScreenTab.Search,
                     onClick = { onTabSelected(AppScreenTab.Search) },
                     icon = SolarIcons.Search,

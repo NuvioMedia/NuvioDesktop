@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
-import com.nuvio.app.core.ui.SolarIcons
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -44,6 +43,7 @@ import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.LocalPosterClickAnchor
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.PosterCardStyleRepository
@@ -533,6 +533,14 @@ internal fun MainAppContent(
     var profileSwitchLoading by remember { mutableStateOf(false) }
 
     val rootContentReady = !ownsAppRuntime || (initialHomeReady && !profileSwitchLoading)
+
+    val titleSearch = LocalTitleBarSearch.current
+    if (titleSearch != null && rootContentReady && currentRoute is TabsRoute) {
+        DisposableEffect(titleSearch) {
+            titleSearch.openSearch = { activateTab(AppScreenTab.Search) }
+            onDispose { titleSearch.openSearch = null }
+        }
+    }
 
     LaunchedEffect(
         rootContentReady,

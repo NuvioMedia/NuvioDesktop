@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.nuvio.app.core.ui.SolarIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -63,6 +62,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.DisintegrationRequest
 import com.nuvio.app.core.ui.LocalNuvioNavBarScrollState
 import com.nuvio.app.core.ui.NuvioNavBarScrollState
@@ -545,29 +545,31 @@ internal fun TabletFloatingTopBar(
                             )
                         },
                     )
-                    TabletTopPillItem(
-                        label = stringResource(Res.string.compose_nav_search),
-                        selected = selectedTab == AppScreenTab.Search,
-                        focusId = "top_nav_search",
-                        onClick = { onTabSelected(AppScreenTab.Search) },
-                        labelFraction = labelFraction,
-                        pillHeight = pillHeight,
-                        expandedHorizontalPadding = expandedHorizontalPadding,
-                        collapsedHorizontalPadding = iconCollapsedPadding,
-                        textStyle = labelTextStyle,
-                        icon = {
-                            Icon(
-                                imageVector = SolarIcons.Search,
-                                contentDescription = stringResource(Res.string.compose_nav_search),
-                                modifier = Modifier.size(navIconSize),
-                                tint = if (selectedTab == AppScreenTab.Search) {
-                                    tokens.colors.textPrimary
-                                } else {
-                                    Color.White.copy(alpha = 0.70f)
-                                },
-                            )
-                        },
-                    )
+                    if (LocalTitleBarSearch.current?.attached != true) {
+                        TabletTopPillItem(
+                            label = stringResource(Res.string.compose_nav_search),
+                            selected = selectedTab == AppScreenTab.Search,
+                            focusId = "top_nav_search",
+                            onClick = { onTabSelected(AppScreenTab.Search) },
+                            labelFraction = labelFraction,
+                            pillHeight = pillHeight,
+                            expandedHorizontalPadding = expandedHorizontalPadding,
+                            collapsedHorizontalPadding = iconCollapsedPadding,
+                            textStyle = labelTextStyle,
+                            icon = {
+                                Icon(
+                                    imageVector = SolarIcons.Search,
+                                    contentDescription = stringResource(Res.string.compose_nav_search),
+                                    modifier = Modifier.size(navIconSize),
+                                    tint = if (selectedTab == AppScreenTab.Search) {
+                                        tokens.colors.textPrimary
+                                    } else {
+                                        Color.White.copy(alpha = 0.70f)
+                                    },
+                                )
+                            },
+                        )
+                    }
                     TabletTopPillItem(
                         label = stringResource(Res.string.compose_nav_library),
                         selected = selectedTab == AppScreenTab.Library,
@@ -757,7 +759,9 @@ internal fun DesktopHoverSidebar(
             } else {
                 0.dp
             }
-            val navColumnHeight = DesktopSidebarItemHeight * AppScreenTab.entries.size
+            val hasTitleSearch = LocalTitleBarSearch.current?.attached == true
+            val navItemCount = AppScreenTab.entries.size - if (hasTitleSearch) 1 else 0
+            val navColumnHeight = DesktopSidebarItemHeight * navItemCount
             val centeredNavTop = ((maxHeight - navColumnHeight) / 2).coerceAtLeast(0.dp)
             val availableNavOffset = (maxHeight - navColumnHeight - centeredNavTop).coerceAtLeast(0.dp)
             val navColumnOffset = (minNavTop - centeredNavTop)
@@ -832,19 +836,21 @@ internal fun DesktopHoverSidebar(
                         tint = color,
                     )
                 }
-                DesktopSidebarItem(
-                    id = "sidebar_search",
-                    label = stringResource(Res.string.compose_nav_search),
-                    selected = selectedTab == AppScreenTab.Search,
-                    expanded = sidebarExpanded,
-                    onClick = { selectTab(AppScreenTab.Search) },
-                ) { color ->
-                    Icon(
-                        imageVector = SolarIcons.Search,
-                        contentDescription = stringResource(Res.string.compose_nav_search),
-                        modifier = Modifier.size(DesktopSidebarIconSize),
-                        tint = color,
-                    )
+                if (!hasTitleSearch) {
+                    DesktopSidebarItem(
+                        id = "sidebar_search",
+                        label = stringResource(Res.string.compose_nav_search),
+                        selected = selectedTab == AppScreenTab.Search,
+                        expanded = sidebarExpanded,
+                        onClick = { selectTab(AppScreenTab.Search) },
+                    ) { color ->
+                        Icon(
+                            imageVector = SolarIcons.Search,
+                            contentDescription = stringResource(Res.string.compose_nav_search),
+                            modifier = Modifier.size(DesktopSidebarIconSize),
+                            tint = color,
+                        )
+                    }
                 }
                 DesktopSidebarItem(
                     id = "sidebar_library",

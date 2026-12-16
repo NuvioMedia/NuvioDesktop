@@ -19,10 +19,14 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowState
+import com.nuvio.app.TitleBarSearch
 import com.nuvio.app.features.player.playerCaptionPadding
 import com.nuvio.app.features.player.desktop.DesktopHostOs
 import com.nuvio.app.features.player.desktop.WindowsTitleBar
@@ -84,6 +88,26 @@ class DesktopWindowInsetsTest {
         compose.runOnIdle { assertEquals(true, state.isMinimized) }
         compose.onNodeWithContentDescription("Close").performClick()
         compose.runOnIdle { assertEquals(1, closeRequests) }
+    }
+
+    @Test
+    fun titleBarSearchSharesTextWithSearchTab() {
+        val search = TitleBarSearch()
+        var opened = false
+        search.openSearch = { opened = true }
+        val state = WindowState(placement = WindowPlacement.Floating, width = 900.dp)
+        compose.setContent {
+            Box(Modifier.fillMaxSize()) { WindowsTitleBar(0L, state, search) {} }
+        }
+        val input = compose.onNode(hasSetTextAction())
+        input.performClick()
+        input.performTextInput("Arrival")
+        compose.runOnIdle {
+            assertEquals(true, opened)
+            assertEquals("Arrival", search.query.value)
+        }
+        input.performTextClearance()
+        compose.runOnIdle { assertEquals("", search.query.value) }
     }
 
     private fun verifyTitleBarInsets(windows: Boolean, expectedTop: Float) {

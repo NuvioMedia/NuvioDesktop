@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import com.nuvio.app.core.ui.SolarIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,12 +43,13 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.controller.ControllerFocusZone
 import com.nuvio.app.controller.ControllerManager
 import com.nuvio.app.controller.controllerFocusable
 import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.core.network.NetworkStatusRepository
-import com.nuvio.app.core.ui.NuvioInputField
+import com.nuvio.app.core.ui.NuvioSearchField
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioNetworkOfflineCard
@@ -70,6 +70,7 @@ import com.nuvio.app.features.home.components.homeSectionHorizontalPaddingForWid
 import com.nuvio.app.features.home.components.HomeSkeletonRow
 import com.nuvio.app.core.ui.posterGridColumnCountForCatalogWidth
 import com.nuvio.app.features.home.components.posterGridColumnCountForWidth
+import com.nuvio.app.LocalTitleBarSearch
 import com.nuvio.app.isDesktop
 import com.nuvio.app.features.watched.WatchedRepository
 import kotlinx.coroutines.delay
@@ -135,7 +136,10 @@ fun SearchScreen(
     val watchedUiState by WatchedRepository.uiState.collectAsStateWithLifecycle()
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
-    var query by rememberSaveable { mutableStateOf("") }
+    val titleSearch = LocalTitleBarSearch.current
+    val titleInput = titleSearch?.takeIf { it.attached }
+    val queryState = titleSearch?.query ?: rememberSaveable { mutableStateOf("") }
+    var query by queryState
     var lastRequestedQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var observedOfflineState by remember { mutableStateOf(false) }
     val discoverInFocus by remember(query, listState) {
@@ -280,8 +284,17 @@ fun SearchScreen(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         topPadding = topChromePadding,
                     )
-                    androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(6.dp))
-                    androidx.compose.foundation.layout.Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    if (titleInput != null) {
+                        ScreenActivityEffect(searchFocusRequestCount, titleInput) { screenActive ->
+                            if (screenActive && (searchFocusRequestCount > handledFocusRequests ||
+                                    !ControllerManager.isNavigationActive.value)) {
+                                handledFocusRequests = searchFocusRequestCount
+                                titleInput.focusRequester.requestFocus()
+                            }
+                        }
+                    } else androidx.compose.foundation.layout.Box(
+                        modifier = Modifier.padding(horizontal = 16.dp).padding(top = 6.dp),
+                    ) {
                         ScreenActivityEffect(searchFocusRequestCount) { screenActive ->
                             if (screenActive && (isDesktop || searchFocusRequestCount > 0)) {
                                 val fresh = searchFocusRequestCount > handledFocusRequests
@@ -291,17 +304,15 @@ fun SearchScreen(
                                 }
                             }
                         }
-                        NuvioInputField(
+                        NuvioSearchField(
                             value = query,
                             onValueChange = {
                                 if (!isDesktop) focusRequester.captureFocus()
                                 query = it
                             },
                             placeholder = stringResource(Res.string.compose_search_placeholder),
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
-                            shape = RoundedCornerShape(NuvioTokens.Radius.xl),
+                            focusRequester = focusRequester,
                             modifier = Modifier
-                                .focusRequester(focusRequester)
                                 .controllerFocusable(
                                     id = "search_input_field",
                                     zone = ControllerFocusZone.Content,
@@ -318,19 +329,6 @@ fun SearchScreen(
                                     isSearchFocused = it.isFocused
                                     if (!isDesktop && query.isNotBlank()) focusRequester.captureFocus()
                                 },
-                            trailingContent = if (query.isNotBlank()) {
-                                {
-                                    IconButton(onClick = { query = "" }) {
-                                        Icon(
-                                            imageVector = SolarIcons.Dismiss,
-                                            contentDescription = stringResource(Res.string.compose_search_clear),
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            } else {
-                                null
-                            },
                         )
                     }
                     androidx.compose.foundation.layout.Spacer(modifier = Modifier.height(14.dp))
