@@ -5,6 +5,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.captionBar
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -371,7 +374,7 @@ private fun NativePlayerSurface(
                         .align(Alignment.BottomEnd)
                         .requiredSize(1.dp)
                 } else if (hostFirstPaintComplete.value) {
-                    Modifier.fillMaxSize()
+                    Modifier.fillMaxSize().playerCaptionPadding()
                 } else {
                     Modifier
                         .align(Alignment.BottomEnd)
@@ -460,3 +463,9 @@ private class DesktopStubPlayerController : PlayerEngineController {
     override fun clearExternalSubtitle() = Unit
     override fun clearExternalSubtitleAndSelect(trackIndex: Int) = Unit
 }
+
+// A heavyweight video canvas paints above Compose, including the Windows caption.
+// Keep the same host mounted as the caption inset changes between window modes.
+@Composable
+internal fun Modifier.playerCaptionPadding(): Modifier =
+    if (DesktopHostOs.current == DesktopHostOs.WINDOWS) windowInsetsPadding(WindowInsets.captionBar) else this

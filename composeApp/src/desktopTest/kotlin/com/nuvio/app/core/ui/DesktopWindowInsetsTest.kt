@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowState
+import com.nuvio.app.features.player.playerCaptionPadding
 import com.nuvio.app.features.player.desktop.DesktopHostOs
 import com.nuvio.app.features.player.desktop.WindowsTitleBar
 import org.junit.Assume.assumeTrue
@@ -44,6 +45,28 @@ class DesktopWindowInsetsTest {
     @Test
     fun extendedWindowsCaptionClearsControlsWithoutMovingBackdrop() {
         verifyTitleBarInsets(windows = true, expectedTop = 96f)
+    }
+
+    @Test
+    fun playerClearsTheRestoredCaptionAfterFullscreen() {
+        assumeTrue(DesktopHostOs.current == DesktopHostOs.WINDOWS)
+        val fullscreen = mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1.5f)) {
+                ProvideDesktopWindowInsets(isFullscreen = fullscreen.value, windowsTitleBar = true) {
+                    Box(Modifier.fillMaxSize().playerCaptionPadding()) {
+                        Box(Modifier.fillMaxSize().testTag("video"))
+                    }
+                }
+            }
+        }
+        assertTop("video", 72f)
+        repeat(2) {
+            compose.runOnIdle { fullscreen.value = true }
+            assertTop("video", 0f)
+            compose.runOnIdle { fullscreen.value = false }
+            assertTop("video", 72f)
+        }
     }
 
     @Test
