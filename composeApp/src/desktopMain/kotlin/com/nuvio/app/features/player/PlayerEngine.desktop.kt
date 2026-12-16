@@ -365,7 +365,7 @@ private fun NativePlayerSurface(
         // surface to the independent window, so Compose never loses its host peer.
         CompositionLocalProvider(LocalDensity provides platformDensity) {
             SwingPanel(
-                factory = { host },
+                factory = { host.apply { background = java.awt.Color.BLACK } },
                 modifier = if (isInPip) {
                     Modifier
                         .align(Alignment.BottomEnd)
@@ -377,7 +377,6 @@ private fun NativePlayerSurface(
                         .align(Alignment.BottomEnd)
                         .requiredSize(1.dp)
                 },
-                background = Color.Black,
             )
         }
 
