@@ -110,7 +110,7 @@ class DesktopEngineTest {
     @Test
     fun bundledEngineServesVerifiedTorrentDownloads() = runBlocking {
         val runtime = NuvioEngineRuntime.load(DesktopEngineLibrary.resolve())
-        assertEquals("0.1.8", runtime.version)
+        assertEquals("0.1.9", runtime.version)
 
         val root = Files.createTempDirectory("nuvio-engine-desktop-").toFile()
         try {
