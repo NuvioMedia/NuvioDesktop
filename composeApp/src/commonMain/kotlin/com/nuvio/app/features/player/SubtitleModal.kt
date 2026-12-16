@@ -28,11 +28,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.features.autosync.AutoSyncStatusIndicator
 import com.nuvio.app.features.autosync.AutoSyncedChip
 import androidx.compose.runtime.Composable
@@ -494,7 +493,7 @@ private fun SubtitleOptionRow(
         }
         if (selected) {
             Icon(
-                imageVector = Icons.Rounded.Check,
+                imageVector = SolarIcons.Checkmark,
                 contentDescription = null,
                 tint = tokens.colors.onAccent,
                 modifier = Modifier

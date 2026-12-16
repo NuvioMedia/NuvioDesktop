@@ -25,18 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Forward10
-import androidx.compose.material.icons.rounded.Groups
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.Replay10
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SwapHoriz
-import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -61,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.i18n.localizedEpisodeTitle
 import com.nuvio.app.core.ui.AppIconResource
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
@@ -164,7 +153,7 @@ internal fun FoldControls(
         onSwitchEngineClick?.let {
             PlayerControlAction(
                 stringResource(Res.string.cd_switch_player_engine), it,
-                icon = Icons.Rounded.SwapHoriz,
+                icon = SolarIcons.ArrowSwap,
             )
         },
     )
@@ -202,7 +191,7 @@ internal fun FoldControls(
             horizontalArrangement = Arrangement.spacedBy(TileGap),
         ) {
             IconTile(
-                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                icon = SolarIcons.ArrowLeftAutoMirrored,
                 description = stringResource(Res.string.compose_player_close),
                 onClick = onBack,
             )
@@ -215,13 +204,13 @@ internal fun FoldControls(
                 modifier = Modifier.weight(1f),
             )
             IconTile(
-                icon = Icons.Rounded.Lock,
+                icon = SolarIcons.LockClosed,
                 description = stringResource(Res.string.compose_player_lock_controls),
                 onClick = onLockToggle,
             )
             if (onPartyClick != null) {
                 IconTile(
-                    icon = Icons.Rounded.Groups,
+                    icon = SolarIcons.PeopleTeam,
                     description = stringResource(Res.string.party_title),
                     onClick = interact(onPartyClick),
                     tint = if (partyActive) MaterialTheme.colorScheme.primary else Color.White,
@@ -235,7 +224,7 @@ internal fun FoldControls(
         ) {
             if (gestureController != null) {
                 LevelTile(
-                    icon = { Icons.Rounded.LightMode },
+                    icon = { SolarIcons.WeatherSunny },
                     description = stringResource(Res.string.compose_player_brightness),
                     read = gestureController::currentBrightness,
                     write = gestureController::setBrightness,
@@ -244,7 +233,7 @@ internal fun FoldControls(
             }
             Tile(onClick = interact(onSeekBack), modifier = Modifier.weight(1f).fillMaxHeight()) {
                 Icon(
-                    imageVector = Icons.Rounded.Replay10,
+                    imageVector = SolarIcons.SkipBack10,
                     contentDescription = stringResource(Res.string.compose_player_seek_back_10),
                     tint = Color.White,
                     modifier = Modifier.size(NuvioTokens.Icon.xl),
@@ -272,7 +261,7 @@ internal fun FoldControls(
             }
             Tile(onClick = interact(onSeekForward), modifier = Modifier.weight(1f).fillMaxHeight()) {
                 Icon(
-                    imageVector = Icons.Rounded.Forward10,
+                    imageVector = SolarIcons.SkipForward10,
                     contentDescription = stringResource(Res.string.compose_player_seek_forward_10),
                     tint = Color.White,
                     modifier = Modifier.size(NuvioTokens.Icon.xl),
@@ -280,7 +269,7 @@ internal fun FoldControls(
             }
             if (gestureController != null) {
                 LevelTile(
-                    icon = { level -> if (level <= 0.001f) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp },
+                    icon = { level -> if (level <= 0.001f) SolarIcons.SpeakerMuteAutoMirrored else SolarIcons.Speaker2AutoMirrored },
                     description = stringResource(Res.string.compose_player_volume),
                     read = { gestureController.currentVolume()?.fraction },
                     write = { gestureController.setVolume(it)?.fraction },
@@ -394,7 +383,7 @@ private fun NowPlayingTile(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.SkipNext,
+                        imageVector = SolarIcons.Next,
                         contentDescription = stringResource(Res.string.player_next_episode),
                         tint = Color.White,
                         modifier = Modifier.size(NuvioTokens.Icon.lg),
@@ -454,7 +443,7 @@ internal fun FoldLockedControls(
                 modifier = Modifier.padding(horizontal = 24.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Rounded.LockOpen, null, tint = Color.White, modifier = Modifier.size(NuvioTokens.Icon.lg))
+                Icon(SolarIcons.LockOpen, null, tint = Color.White, modifier = Modifier.size(NuvioTokens.Icon.lg))
                 Spacer(Modifier.width(12.dp))
                 Text(
                     text = label,

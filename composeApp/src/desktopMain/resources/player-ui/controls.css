@@ -2701,6 +2701,12 @@ button:disabled {
   font-variant-numeric: tabular-nums;
 }
 
+.round-step svg,
+.panel-button svg {
+  width: 18px;
+  height: 18px;
+}
+
 .round-step {
   width: 40px;
   height: 40px;

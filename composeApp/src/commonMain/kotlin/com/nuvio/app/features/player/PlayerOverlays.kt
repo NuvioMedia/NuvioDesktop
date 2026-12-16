@@ -15,13 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Brightness6
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.FastRewind
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -43,6 +36,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.NuvioBackButton
 import com.nuvio.app.core.ui.nuvioTypeScale
@@ -96,12 +90,12 @@ internal fun GestureFeedbackPill(
         Color.White.copy(alpha = 0.15f)
     }
     val icon = when (feedback.icon) {
-        GestureFeedbackIcon.Speed -> Icons.Rounded.Speed
-        GestureFeedbackIcon.Brightness -> Icons.Rounded.Brightness6
-        GestureFeedbackIcon.Volume -> Icons.AutoMirrored.Rounded.VolumeUp
-        GestureFeedbackIcon.VolumeMuted -> Icons.AutoMirrored.Rounded.VolumeOff
-        GestureFeedbackIcon.SeekForward -> Icons.Rounded.FastForward
-        GestureFeedbackIcon.SeekBackward -> Icons.Rounded.FastRewind
+        GestureFeedbackIcon.Speed -> SolarIcons.TopSpeed
+        GestureFeedbackIcon.Brightness -> SolarIcons.DarkTheme
+        GestureFeedbackIcon.Volume -> SolarIcons.Speaker2AutoMirrored
+        GestureFeedbackIcon.VolumeMuted -> SolarIcons.SpeakerMuteAutoMirrored
+        GestureFeedbackIcon.SeekForward -> SolarIcons.FastForward
+        GestureFeedbackIcon.SeekBackward -> SolarIcons.Rewind
     }
     val iconTint = if (feedback.isDanger) Color(0xFFFFC1C1) else Color.White
     val messageText = feedback.messageRes?.let { resource ->

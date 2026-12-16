@@ -1626,7 +1626,7 @@ const renderFontPicker = () => {
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "panel-button";
-      remove.textContent = "×";
+      remove.innerHTML = '<svg aria-hidden="true"><use href="#icon-remove"></use></svg>';
       remove.setAttribute("aria-label", (state.fontRemoveLabel || "Remove {name}").replace("{name}", font.label));
       remove.addEventListener("click", event => {
         event.stopPropagation();

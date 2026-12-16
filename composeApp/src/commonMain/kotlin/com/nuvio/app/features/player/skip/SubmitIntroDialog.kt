@@ -19,13 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.GpsFixed
-import androidx.compose.material.icons.rounded.PlayCircleOutline
-import androidx.compose.material.icons.rounded.Replay
-import androidx.compose.material.icons.rounded.Send
-import androidx.compose.material.icons.rounded.StopCircle
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -109,7 +103,7 @@ fun SubmitIntroDialog(
                 )
                 IconButton(onClick = onDismiss) {
                     Icon(
-                        Icons.Rounded.Close,
+                        SolarIcons.Dismiss,
                         contentDescription = stringResource(Res.string.action_close),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -130,21 +124,21 @@ fun SubmitIntroDialog(
                 ) {
                     SegmentTypeButton(
                         label = stringResource(Res.string.submit_intro_segment_intro),
-                        icon = Icons.Rounded.PlayCircleOutline,
+                        icon = SolarIcons.PlayCircle,
                         selected = segmentType == "intro",
                         onClick = { onSegmentTypeChange("intro") },
                         modifier = Modifier.weight(1f)
                     )
                     SegmentTypeButton(
                         label = stringResource(Res.string.submit_intro_segment_recap),
-                        icon = Icons.Rounded.Replay,
+                        icon = SolarIcons.ArrowCounterclockwise,
                         selected = segmentType == "recap",
                         onClick = { onSegmentTypeChange("recap") },
                         modifier = Modifier.weight(1f)
                     )
                     SegmentTypeButton(
                         label = stringResource(Res.string.submit_intro_segment_outro),
-                        icon = Icons.Rounded.StopCircle,
+                        icon = SolarIcons.StopFilled,
                         selected = segmentType == "outro",
                         onClick = { onSegmentTypeChange("outro") },
                         modifier = Modifier.weight(1f)
@@ -229,7 +223,7 @@ fun SubmitIntroDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Rounded.Send, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
+                            Icon(SolarIcons.Send, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp))
                             Text(
                                 text = stringResource(Res.string.submit_intro_button_submit),
                                 color = MaterialTheme.colorScheme.onPrimary,
@@ -335,7 +329,7 @@ private fun TimeInputRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Icon(
-                    Icons.Rounded.GpsFixed,
+                    SolarIcons.Target,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp)

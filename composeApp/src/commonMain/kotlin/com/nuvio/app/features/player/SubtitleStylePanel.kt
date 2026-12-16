@@ -15,9 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,6 +33,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.nuvio
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_player_auto_sync
@@ -170,7 +168,7 @@ internal fun SubtitleStyleStepper(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SubtitleStepperButton(
-            icon = Icons.Rounded.Remove,
+            icon = SolarIcons.Subtract,
             onClick = onDecrease,
             enabled = enabled,
             onHold = onDecreaseHold,
@@ -190,7 +188,7 @@ internal fun SubtitleStyleStepper(
             )
         }
         SubtitleStepperButton(
-            icon = Icons.Rounded.Add,
+            icon = SolarIcons.Add,
             onClick = onIncrease,
             enabled = enabled,
             onHold = onIncreaseHold,
