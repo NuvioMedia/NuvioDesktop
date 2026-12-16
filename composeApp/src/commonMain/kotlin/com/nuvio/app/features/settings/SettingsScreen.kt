@@ -33,6 +33,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
+import com.nuvio.app.LocalTitleBarSearch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.gestures.stopScroll
@@ -302,7 +304,15 @@ fun SettingsScreen(
                 .takeIf { it.isEnabledByPolicy() }
                 ?: SettingsPage.Root
         }
-        var searchQuery by rememberSaveable { mutableStateOf("") }
+        val titleSearch = LocalTitleBarSearch.current
+        val queryState = titleSearch?.settingsQuery ?: rememberSaveable { mutableStateOf("") }
+        var searchQuery by queryState
+        if (titleSearch != null && isSelectedTab) {
+            DisposableEffect(titleSearch) {
+                titleSearch.openSettingsSearch = { currentPage = SettingsPage.Root.name }
+                onDispose { titleSearch.openSettingsSearch = null }
+            }
+        }
         var searchResultPage by rememberSaveable { mutableStateOf<String?>(null) }
         val searching = isDesktop && page == SettingsPage.Root && searchQuery.isNotEmpty()
         val previousPage = if (isDesktop && searchQuery.isNotEmpty() && page.name == searchResultPage) {
@@ -615,6 +625,10 @@ private fun MobileSettingsScreen(
         var rootSearchVisible by rememberSaveable { mutableStateOf(isDesktop) }
         var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
         val listState = rememberLazyListState()
+        val titleSearchAttached = LocalTitleBarSearch.current?.attached == true
+        LaunchedEffect(settingsSearchQuery, titleSearchAttached) {
+            if (titleSearchAttached && settingsSearchQuery.isNotBlank()) listState.requestScrollToItem(0)
+        }
         ScreenActivityEffect(listState) { screenActive ->
             if (!screenActive) listState.stopScroll()
         }
@@ -713,7 +727,7 @@ private fun MobileSettingsScreen(
                             )
                         },
                         isTablet = false,
-                        showSearchField = rootSearchVisible,
+                        showSearchField = !titleSearchAttached && (rootSearchVisible || settingsSearchQuery.isNotBlank()),
                         animateSearchField = rootSearchRevealAnimating,
                         onQueryChange = onSearchQueryChange,
                         onTargetClick = { openSearchTarget(it) },
@@ -1083,6 +1097,10 @@ private fun TabletSettingsScreen(
             }
 
             val listState = rememberLazyListState()
+            val titleSearchAttached = LocalTitleBarSearch.current?.attached == true
+            LaunchedEffect(settingsSearchQuery, titleSearchAttached) {
+                if (titleSearchAttached && settingsSearchQuery.isNotBlank()) listState.requestScrollToItem(0)
+            }
             ScreenActivityEffect(listState) { screenActive ->
                 if (!screenActive) listState.stopScroll()
             }
@@ -1166,7 +1184,7 @@ private fun TabletSettingsScreen(
                                     )
                                 },
                                 isTablet = true,
-                                showSearchField = rootSearchVisible,
+                                showSearchField = !titleSearchAttached && (rootSearchVisible || settingsSearchQuery.isNotBlank()),
                                 animateSearchField = rootSearchRevealAnimating,
                                 onQueryChange = onSearchQueryChange,
                                 onTargetClick = { openSearchTarget(it) },
