@@ -24,9 +24,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.features.shuffle.EpisodeShuffleRepository
 import com.nuvio.app.core.ui.NuvioToastController
 import nuvio.composeapp.generated.resources.random_episode_title
@@ -388,7 +386,7 @@ private fun MetaSectionRow(
                 onClick = {},
             ) {
                 Icon(
-                    Icons.Rounded.Menu,
+                    SolarIcons.Navigation,
                     contentDescription = stringResource(Res.string.action_reorder),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -546,7 +544,7 @@ private fun MetaEpisodeCardStyleOption(
                 MetaEpisodeCardStylePreview(style = style)
                 if (selected) {
                     Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
+                        imageVector = SolarIcons.CheckmarkCircleFilled,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.align(Alignment.TopEnd).size(if (isTablet) 24.dp else 18.dp),

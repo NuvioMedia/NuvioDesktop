@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -51,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.DialogButton
 import com.nuvio.app.core.ui.DialogButtons
 import com.nuvio.app.core.ui.DialogButtonStyle
@@ -677,7 +676,7 @@ private fun TrackingBrandPrimaryButton(
                 modifier = Modifier.size(18.dp),
             )
             showSyncIcon -> Icon(
-                imageVector = Icons.Rounded.Sync,
+                imageVector = SolarIcons.ArrowSync,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
             )
@@ -783,7 +782,7 @@ internal fun TrackingBrandGlyph(
             contentScale = ContentScale.Fit,
         )
         TrackingBrand.NUVIO -> Icon(
-            imageVector = Icons.Rounded.Sync,
+            imageVector = SolarIcons.ArrowSync,
             contentDescription = contentDescription,
             modifier = modifier,
             tint = MaterialTheme.nuvio.colors.accent,

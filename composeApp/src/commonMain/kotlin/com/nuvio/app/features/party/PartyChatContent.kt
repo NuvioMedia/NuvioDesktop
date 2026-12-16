@@ -45,10 +45,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -83,6 +79,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.format.formatLocalTime
 import com.nuvio.app.core.ui.ResizeForKeyboard
 import com.nuvio.app.core.ui.nuvio
@@ -332,7 +329,7 @@ private fun NewMessagesButton(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = Icons.Rounded.ArrowDownward,
+                imageVector = SolarIcons.ArrowDown,
                 contentDescription = null,
                 tint = tokens.colors.onAccent,
                 modifier = Modifier.size(16.dp),
@@ -433,7 +430,7 @@ private fun SendButton(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = Icons.Rounded.ArrowUpward,
+            imageVector = SolarIcons.ArrowUp,
             contentDescription = stringResource(Res.string.party_chat_send),
             tint = tint,
             modifier = Modifier.size(22.dp),
@@ -454,7 +451,7 @@ private fun EmptyChat(
     ) {
         if (!compact) {
             Icon(
-                imageVector = Icons.Rounded.ChatBubbleOutline,
+                imageVector = SolarIcons.Chat,
                 contentDescription = null,
                 tint = tokens.colors.textMuted,
                 modifier = Modifier
@@ -584,7 +581,7 @@ internal fun UnreadBadge(
         ) {
             if (icon) {
                 Icon(
-                    imageVector = Icons.Rounded.ChatBubbleOutline,
+                    imageVector = SolarIcons.Chat,
                     contentDescription = null,
                     tint = tokens.colors.onAccent,
                     modifier = Modifier.size(12.dp),

@@ -8,12 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -81,34 +75,34 @@ fun NuvioContinueWatchingActionSheet(
             NuvioBottomSheetDivider()
             if (showDetailsOption) {
                 NuvioBottomSheetActionRow(
-                    icon = Icons.Default.Info,
+                    icon = SolarIcons.Info,
                     title = stringResource(Res.string.cw_action_go_to_details),
                     onClick = { dismissAfter(onOpenDetails) },
                 )
             }
             if (showManualPlayOption && onPlayManually != null) {
                 NuvioBottomSheetActionRow(
-                    icon = Icons.Default.PlayArrow,
+                    icon = SolarIcons.PlayFilled,
                     title = stringResource(Res.string.play_manually),
                     onClick = { dismissAfter(onPlayManually) },
                 )
             }
             if (!item.isNextUp && onStartFromBeginning != null) {
                 NuvioBottomSheetActionRow(
-                    icon = Icons.Default.Replay,
+                    icon = SolarIcons.ArrowCounterclockwise,
                     title = stringResource(Res.string.cw_action_start_from_beginning),
                     onClick = { dismissAfter(onStartFromBeginning) },
                 )
             }
             if (onMarkWatched != null) {
                 NuvioBottomSheetActionRow(
-                    icon = Icons.Default.CheckCircle,
+                    icon = SolarIcons.CheckmarkCircleFilled,
                     title = stringResource(Res.string.hero_mark_watched),
                     onClick = { dismissAfter(onMarkWatched) },
                 )
             }
             NuvioBottomSheetActionRow(
-                icon = Icons.Default.DeleteOutline,
+                icon = SolarIcons.Delete,
                 title = stringResource(Res.string.cw_action_remove),
                 onClick = { dismissAfter(onRemove) },
             )

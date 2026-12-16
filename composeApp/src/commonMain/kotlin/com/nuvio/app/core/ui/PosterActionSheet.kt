@@ -9,9 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -30,7 +27,7 @@ import org.jetbrains.compose.resources.stringResource
 fun NuvioWatchedBadge(
     modifier: Modifier = Modifier,
 ) {
-    PosterBadge(Icons.Default.Check, stringResource(Res.string.episodes_cd_watched), modifier)
+    PosterBadge(SolarIcons.Checkmark, stringResource(Res.string.episodes_cd_watched), modifier)
 }
 
 @Composable
@@ -94,6 +91,6 @@ fun BoxScope.NuvioPosterWatchedOverlay(
     val badgeModifier = modifier.align(Alignment.TopEnd).padding(padding)
     NuvioAnimatedWatchedBadge(isWatched, badgeModifier)
     AnimatedPosterBadge(isInLibrary && !isWatched, badgeModifier) {
-        PosterBadge(Icons.Default.Bookmark, stringResource(Res.string.cd_in_library))
+        PosterBadge(SolarIcons.BookmarkFilled, stringResource(Res.string.cd_in_library))
     }
 }

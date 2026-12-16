@@ -1,5 +1,6 @@
 package com.nuvio.app.features.home.components
 
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.controller.rememberIsControllerNavigationActive
 import com.nuvio.app.core.ui.NuvioDesktopAnimation
 import androidx.compose.animation.AnimatedVisibility
@@ -29,12 +30,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -582,7 +577,7 @@ private fun HomePosterPreviewCard(
                             )
                             Spacer(modifier = Modifier.width(NuvioTokens.Space.s8))
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                imageVector = SolarIcons.ArrowRightAutoMirrored,
                                 contentDescription = null,
                                 modifier = Modifier.size(NuvioTokens.Icon.sm),
                             )
@@ -596,9 +591,9 @@ private fun HomePosterPreviewCard(
                             stringResource(Res.string.hero_mark_watched)
                         },
                         icon = if (isWatched) {
-                            Icons.Default.CheckCircle
+                            SolarIcons.CheckmarkCircleFilled
                         } else {
-                            Icons.Default.CheckCircleOutline
+                            SolarIcons.CheckmarkCircle
                         },
                         active = isWatched,
                         progress = 1f,
@@ -612,7 +607,7 @@ private fun HomePosterPreviewCard(
                         } else {
                             stringResource(Res.string.hero_add_to_library)
                         },
-                        icon = if (isSaved) Icons.Default.Check else Icons.Default.Add,
+                        icon = if (isSaved) SolarIcons.Checkmark else SolarIcons.Add,
                         active = isSaved,
                         progress = 1f,
                         onClick = onSaveClick,

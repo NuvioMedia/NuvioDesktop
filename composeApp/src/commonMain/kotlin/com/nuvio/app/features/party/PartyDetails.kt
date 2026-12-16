@@ -30,11 +30,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,6 +52,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.DialogButton
 import com.nuvio.app.core.ui.DialogButtonStyle
 import com.nuvio.app.core.ui.DialogButtons
@@ -192,7 +188,7 @@ private fun CodeSection(
                 },
             ) { done ->
                 NuvioIconActionButton(
-                    icon = if (done) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
+                    icon = if (done) SolarIcons.Checkmark else SolarIcons.Copy,
                     contentDescription = stringResource(Res.string.party_copy_invite),
                     tint = if (done) tokens.colors.accent else tokens.colors.textPrimary,
                     onClick = onCopy,
@@ -327,7 +323,7 @@ private fun MemberRow(
         }
         if (onRemove != null) {
             NuvioIconActionButton(
-                icon = Icons.Rounded.Close,
+                icon = SolarIcons.Dismiss,
                 contentDescription = stringResource(Res.string.action_remove),
                 tint = tokens.colors.textMuted,
                 onClick = onRemove,
@@ -447,7 +443,7 @@ internal fun HostOnlyNote() {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = Icons.Rounded.Lock,
+            imageVector = SolarIcons.LockClosed,
             contentDescription = null,
             tint = tokens.colors.textSecondary,
             modifier = Modifier.size(16.dp),

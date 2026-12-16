@@ -10,10 +10,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,6 +26,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.rememberModalBottomSheetState
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.NuvioPrimaryButton
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
@@ -82,7 +79,7 @@ fun LibraryListManagementDialog(
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 if (state.key != null) {
                     IconButton(onClick = back, enabled = !state.isPending) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(Res.string.action_back))
+                        Icon(SolarIcons.ArrowLeftAutoMirrored, stringResource(Res.string.action_back))
                     }
                 }
                 Text(
@@ -96,7 +93,7 @@ fun LibraryListManagementDialog(
                     fontWeight = FontWeight.SemiBold,
                 )
                 IconButton(onClick = dismiss, enabled = !state.isPending) {
-                    Icon(Icons.Rounded.Close, stringResource(Res.string.action_close), tint = tokens.colors.textMuted)
+                    Icon(SolarIcons.Dismiss, stringResource(Res.string.action_close), tint = tokens.colors.textMuted)
                 }
             }
             when (state.mode) {
@@ -151,7 +148,7 @@ fun LibraryListManagementDialog(
                             }
                         } else if (editing != null) {
                             TextButton(onClick = { keyboard?.hide(); onDelete(editing) }, enabled = !state.isPending) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = tokens.colors.danger)
+                                Icon(SolarIcons.Delete, contentDescription = null, tint = tokens.colors.danger)
                                 Text(stringResource(Res.string.library_list_delete_action), color = tokens.colors.danger,
                                     modifier = Modifier.padding(start = 6.dp))
                             }

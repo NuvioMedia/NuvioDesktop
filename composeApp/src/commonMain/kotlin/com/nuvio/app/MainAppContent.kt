@@ -12,14 +12,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CheckCircleOutline
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Replay
+import com.nuvio.app.core.ui.SolarIcons
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -1950,7 +1943,7 @@ internal fun MainAppContent(
                         anchor = selectedPosterAnchor,
                         actions = listOf(
                             PosterZoomOverlayAction(
-                                icon = if (isSaved) Icons.Default.DeleteOutline else Icons.Default.Add,
+                                icon = if (isSaved) SolarIcons.Delete else SolarIcons.Add,
                                 label = if (isSaved) {
                                     stringResource(Res.string.hero_remove_from_library)
                                 } else {
@@ -2067,7 +2060,7 @@ internal fun MainAppContent(
                                 },
                             ),
                             PosterZoomOverlayAction(
-                                icon = if (isWatched) Icons.Default.CheckCircle else Icons.Default.CheckCircleOutline,
+                                icon = if (isWatched) SolarIcons.CheckmarkCircleFilled else SolarIcons.CheckmarkCircle,
                                 label = if (isWatched) {
                                     stringResource(Res.string.hero_mark_unwatched)
                                 } else {
@@ -2109,7 +2102,7 @@ internal fun MainAppContent(
                                 if (showDetailsOption) {
                                     add(
                                         PosterZoomOverlayAction(
-                                            icon = Icons.Default.Info,
+                                            icon = SolarIcons.Info,
                                             label = stringResource(Res.string.cw_action_go_to_details),
                                             onSelected = {
                                                 navController.navigate(item.toContinueWatchingDetailRoute())
@@ -2120,7 +2113,7 @@ internal fun MainAppContent(
                                 if (showManualPlayOption) {
                                     add(
                                         PosterZoomOverlayAction(
-                                            icon = Icons.Default.PlayArrow,
+                                            icon = SolarIcons.PlayFilled,
                                             label = stringResource(Res.string.play_manually),
                                             onSelected = { onContinueWatchingPlayManually(item) },
                                         ),
@@ -2129,7 +2122,7 @@ internal fun MainAppContent(
                                 if (!item.isNextUp && canPlayContinueWatching(item)) {
                                     add(
                                         PosterZoomOverlayAction(
-                                            icon = Icons.Default.Replay,
+                                            icon = SolarIcons.ArrowCounterclockwise,
                                             label = stringResource(Res.string.cw_action_start_from_beginning),
                                             onSelected = { onContinueWatchingStartFromBeginning(item) },
                                         ),
@@ -2138,7 +2131,7 @@ internal fun MainAppContent(
                                 if (item.canMarkWatched()) {
                                     add(
                                         PosterZoomOverlayAction(
-                                            icon = Icons.Default.CheckCircle,
+                                            icon = SolarIcons.CheckmarkCircleFilled,
                                             label = stringResource(Res.string.hero_mark_watched),
                                             onSelected = { onContinueWatchingMarkWatched(item) },
                                         ),
@@ -2146,7 +2139,7 @@ internal fun MainAppContent(
                                 }
                                 add(
                                     PosterZoomOverlayAction(
-                                        icon = Icons.Default.DeleteOutline,
+                                        icon = SolarIcons.Delete,
                                         label = stringResource(Res.string.cw_action_remove),
                                         isDestructive = true,
                                         onSelected = { onContinueWatchingRemove(item) },

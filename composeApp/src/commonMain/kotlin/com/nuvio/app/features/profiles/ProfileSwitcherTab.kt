@@ -32,12 +32,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Backspace
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -83,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.controller.ControllerFocusEngine
 import com.nuvio.app.controller.ControllerFocusZone
 import com.nuvio.app.controller.ControllerManager
@@ -494,7 +489,7 @@ private fun SidebarProfileSwitcherRow(
         )
         if (profile.pinEnabled) {
             Icon(
-                imageVector = Icons.Rounded.Lock,
+                imageVector = SolarIcons.LockClosed,
                 contentDescription = null,
                 tint = tokens.colors.textMuted,
                 modifier = Modifier.size(12.dp),
@@ -532,7 +527,7 @@ private fun SidebarAddProfileRow(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Add,
+                imageVector = SolarIcons.Add,
                 contentDescription = stringResource(Res.string.compose_profile_add_profile),
                 tint = tokens.colors.textMuted,
                 modifier = Modifier.size(16.dp),
@@ -651,7 +646,7 @@ private fun SidebarCompactPinEntry(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    imageVector = SolarIcons.ArrowLeftAutoMirrored,
                     contentDescription = stringResource(Res.string.action_back),
                     tint = tokens.colors.textPrimary,
                     modifier = Modifier.size(16.dp),
@@ -750,7 +745,7 @@ private fun SidebarCompactPinKeypad(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.Backspace,
+                                    imageVector = SolarIcons.BackspaceAutoMirrored,
                                     contentDescription = stringResource(Res.string.pin_backspace),
                                     tint = tokens.colors.textPrimary,
                                     modifier = Modifier.size(14.dp),
@@ -1033,7 +1028,7 @@ private fun PopupAddProfileBubble(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Add,
+                imageVector = SolarIcons.Add,
                 contentDescription = stringResource(Res.string.compose_profile_add_profile),
                 tint = tokens.colors.textMuted,
                 modifier = Modifier.size(tokens.icons.md + NuvioTokens.Space.s2),
@@ -1172,7 +1167,7 @@ private fun PopupProfileBubble(
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Rounded.Person,
+                        imageVector = SolarIcons.Person,
                         contentDescription = null,
                         tint = avatarColor,
                         modifier = Modifier.size(tokens.icons.lg),
@@ -1192,7 +1187,7 @@ private fun PopupProfileBubble(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Lock,
+                        imageVector = SolarIcons.LockClosed,
                         contentDescription = null,
                         tint = tokens.colors.textMuted,
                         modifier = Modifier.size(10.dp),
@@ -1239,7 +1234,7 @@ fun ActiveProfileMiniAvatar(
     val tokens = MaterialTheme.nuvio
     if (profile == null) {
         Icon(
-            imageVector = Icons.Rounded.Person,
+            imageVector = SolarIcons.Person,
             contentDescription = stringResource(Res.string.compose_nav_profile),
             modifier = Modifier.size(size.dp),
         )
@@ -1291,7 +1286,7 @@ fun ActiveProfileMiniAvatar(
             )
         } else {
             Icon(
-                imageVector = Icons.Rounded.Person,
+                imageVector = SolarIcons.Person,
                 contentDescription = null,
                 tint = avatarColor,
                 modifier = Modifier.size((size * 0.6f).dp),

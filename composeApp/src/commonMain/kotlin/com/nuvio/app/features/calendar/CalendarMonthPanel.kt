@@ -14,9 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ChevronLeft
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,6 +35,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.Chip
 import com.nuvio.app.core.ui.nuvio
 import nuvio.composeapp.generated.resources.Res
@@ -161,14 +159,14 @@ internal fun MonthNavigation(
         }
         IconButton(onClick = { onMonthChange(month.plus(-1)) }, enabled = canGoBack) {
             Icon(
-                imageVector = Icons.Rounded.ChevronLeft,
+                imageVector = SolarIcons.ChevronLeft,
                 contentDescription = stringResource(Res.string.calendar_previous_month),
                 tint = navigationTint(canGoBack),
             )
         }
         IconButton(onClick = { onMonthChange(month.plus(1)) }, enabled = canGoForward) {
             Icon(
-                imageVector = Icons.Rounded.ChevronRight,
+                imageVector = SolarIcons.ChevronRight,
                 contentDescription = stringResource(Res.string.calendar_next_month),
                 tint = navigationTint(canGoForward),
             )

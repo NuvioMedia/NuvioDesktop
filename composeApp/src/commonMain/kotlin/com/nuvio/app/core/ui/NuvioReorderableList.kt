@@ -10,8 +10,6 @@ import androidx.compose.foundation.lazy.LazyListDefaults
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
@@ -145,7 +143,7 @@ fun ReorderableCollectionItemScope.NuvioDragHandle(
         onClick = {},
     ) {
         Icon(
-            imageVector = Icons.Rounded.Menu,
+            imageVector = SolarIcons.Navigation,
             contentDescription = contentDescription,
             tint = tint,
         )

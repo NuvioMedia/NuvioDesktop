@@ -22,8 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.nuvioDesktopDragScroll
 import com.nuvio.app.core.ui.backdropControlColor
 import com.nuvio.app.core.ui.nuvioFocusBorder
@@ -132,7 +131,7 @@ private fun RefreshChip(
 ) {
     val rotation = rememberRefreshRotation(isLoading)
     FilterChip(
-        icon = Icons.Rounded.Refresh,
+        icon = SolarIcons.ArrowClockwise,
         contentDescription = stringResource(Res.string.streams_refresh),
         iconModifier = Modifier.graphicsLayer { rotationZ = rotation.value },
         isSelected = false,

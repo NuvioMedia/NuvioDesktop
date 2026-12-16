@@ -4,10 +4,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.NuvioSectionLabel
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
@@ -220,7 +217,7 @@ internal fun LazyListScope.usenetSettingsContent(
                     SettingsNavigationRow(
                         title = provider.name,
                         description = providerDescription(provider),
-                        icon = Icons.Rounded.Dns,
+                        icon = SolarIcons.Server,
                         enabled = uiState.loaded,
                         isTablet = isTablet,
                         onClick = { editor = UsenetSourceEditor.Provider(provider) },
@@ -230,7 +227,7 @@ internal fun LazyListScope.usenetSettingsContent(
                 SettingsNavigationRow(
                     title = stringResource(Res.string.usenet_add_provider),
                     description = null,
-                    icon = Icons.Rounded.Add,
+                    icon = SolarIcons.Add,
                     enabled = uiState.loaded,
                     isTablet = isTablet,
                     onClick = { editor = UsenetSourceEditor.Provider(null) },
@@ -244,7 +241,7 @@ internal fun LazyListScope.usenetSettingsContent(
                     SettingsNavigationRow(
                         title = indexer.name,
                         description = indexerDescription(indexer, status),
-                        icon = Icons.Rounded.TravelExplore,
+                        icon = SolarIcons.GlobeSearch,
                         enabled = uiState.loaded,
                         isTablet = isTablet,
                         onClick = { editor = UsenetSourceEditor.Indexer(indexer) },
@@ -254,7 +251,7 @@ internal fun LazyListScope.usenetSettingsContent(
                 SettingsNavigationRow(
                     title = stringResource(Res.string.usenet_add_indexer),
                     description = null,
-                    icon = Icons.Rounded.Add,
+                    icon = SolarIcons.Add,
                     enabled = uiState.loaded,
                     isTablet = isTablet,
                     onClick = { editor = UsenetSourceEditor.Indexer(null) },

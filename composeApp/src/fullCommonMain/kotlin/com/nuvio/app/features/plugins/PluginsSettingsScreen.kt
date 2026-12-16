@@ -7,12 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Extension
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.NuvioIconActionButton
 import com.nuvio.app.core.ui.NuvioInfoBadge
 import com.nuvio.app.core.ui.NuvioInputField
@@ -296,13 +291,13 @@ fun PluginsSettingsPageContent(
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             NuvioIconActionButton(
-                                icon = Icons.Rounded.Refresh,
+                                icon = SolarIcons.ArrowClockwise,
                                 contentDescription = stringResource(Res.string.plugins_cd_refresh_repo),
                                 tint = MaterialTheme.colorScheme.primary,
                                 onClick = { PluginRepository.refreshRepository(repo.manifestUrl, pushAfterRefresh = true) },
                             )
                             NuvioIconActionButton(
-                                icon = Icons.Rounded.Delete,
+                                icon = SolarIcons.Delete,
                                 contentDescription = stringResource(Res.string.plugins_cd_delete_repo),
                                 tint = MaterialTheme.colorScheme.error,
                                 onClick = { PluginRepository.removeRepository(repo.manifestUrl) },
@@ -358,7 +353,7 @@ fun PluginsSettingsPageContent(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Extension,
+                                imageVector = SolarIcons.PuzzlePiece,
                                 contentDescription = null,
                                 tint = if (scraper.enabled) Color(0xFF68B76A) else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -402,7 +397,7 @@ fun PluginsSettingsPageContent(
                                     }
                                 }) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Settings,
+                                        imageVector = SolarIcons.Settings,
                                         contentDescription = "Provider settings",
                                         tint = MaterialTheme.colorScheme.primary,
                                     )
@@ -473,7 +468,7 @@ fun PluginsSettingsPageContent(
                                 verticalAlignment = Alignment.Top,
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Bolt,
+                                    imageVector = SolarIcons.Flash,
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                 )

@@ -1,9 +1,7 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.core.ui.SolarIcons
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.runtime.Composable
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
@@ -33,7 +31,7 @@ internal fun LazyListScope.settingsRootContent(
                             SettingsNavigationRow(
                                 title = stringResource(Res.string.compose_settings_root_switch_profile_title),
                                 description = stringResource(Res.string.compose_settings_root_switch_profile_description),
-                                icon = Icons.Default.People,
+                                icon = SolarIcons.People,
                                 isTablet = isTablet,
                                 onClick = onSwitchProfileClick,
                             )
@@ -43,7 +41,7 @@ internal fun LazyListScope.settingsRootContent(
                             SettingsNavigationRow(
                                 title = stringResource(Res.string.party_title),
                                 description = stringResource(Res.string.party_settings_description),
-                                icon = Icons.Rounded.Groups,
+                                icon = SolarIcons.PeopleTeam,
                                 isTablet = isTablet,
                                 onClick = onWatchPartyClick,
                             )

@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nuvio.app.core.ui.SolarIcons
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.player_torrent_stats
 import org.jetbrains.compose.resources.stringResource
@@ -60,16 +63,15 @@ fun P2pStatsOverlay(
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                 )
-                Text(
-                    text = "↓ ${formatP2pSpeed(downloadSpeed)}",
-                    color = Color.White,
-                    fontSize = 11.sp,
-                )
-                Text(
-                    text = "↑ ${formatP2pSpeed(uploadSpeed)}",
-                    color = Color.White.copy(alpha = 0.7f),
-                    fontSize = 11.sp,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(SolarIcons.ArrowDown, "Download", Modifier.size(14.dp), tint = Color.White)
+                    Text(formatP2pSpeed(downloadSpeed), color = Color.White, fontSize = 11.sp)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val tint = Color.White.copy(alpha = 0.7f)
+                    Icon(SolarIcons.ArrowUp, "Upload", Modifier.size(14.dp), tint = tint)
+                    Text(formatP2pSpeed(uploadSpeed), color = tint, fontSize = 11.sp)
+                }
             }
             Text(
                 text = stringResource(

@@ -9,8 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -25,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.DialogButton
 import com.nuvio.app.core.ui.DialogButtons
 import com.nuvio.app.core.ui.DialogSurface
@@ -46,7 +45,7 @@ internal fun UpdateChannelSettingsRow(isTablet: Boolean) {
     SettingsNavigationRow(
         title = stringResource(Res.string.updates_channel_title),
         description = stringResource(Res.string.updates_channel_description),
-        icon = Icons.Rounded.SystemUpdate,
+        icon = SolarIcons.ArrowDownload,
         isTablet = isTablet,
         trailingContent = {
             Text(

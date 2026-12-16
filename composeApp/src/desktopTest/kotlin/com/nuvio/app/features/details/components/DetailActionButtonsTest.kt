@@ -1,7 +1,5 @@
 package com.nuvio.app.features.details.components
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +10,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performMouseInput
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.controller.LocalIsControllerNavigationActive
 import com.nuvio.app.core.ui.NuvioTheme
 import org.junit.Rule
@@ -30,7 +29,7 @@ class DetailActionButtonsTest {
                 CompositionLocalProvider(LocalIsControllerNavigationActive provides navigating) {
                     DetailActionButtons(
                         actionsMenuLabel = "More actions",
-                        secondaryActions = listOf(DetailSecondaryAction("Watched", Icons.Default.CheckCircle, onClick = {})),
+                        secondaryActions = listOf(DetailSecondaryAction("Watched", SolarIcons.CheckmarkCircleFilled, onClick = {})),
                     )
                 }
             }
@@ -51,7 +50,7 @@ class DetailActionButtonsTest {
                 DetailActionButtons(
                     actionsMenuLabel = "More actions",
                     secondaryActions = listOf(
-                        DetailSecondaryAction("Mark watched", Icons.Default.CheckCircle, onClick = { clicks++ }),
+                        DetailSecondaryAction("Mark watched", SolarIcons.CheckmarkCircleFilled, onClick = { clicks++ }),
                     ),
                 )
             }

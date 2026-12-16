@@ -7,9 +7,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -27,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioToastController
@@ -211,7 +209,7 @@ private fun MediaServerSettingsBody(
             SettingsNavigationRow(
                 title = stringResource(Res.string.servers_refresh_libraries),
                 description = null,
-                icon = Icons.Rounded.Sync,
+                icon = SolarIcons.ArrowSync,
                 enabled = connection.enabled && !refreshing,
                 isTablet = isTablet,
                 trailingContent = if (refreshing) {
@@ -233,7 +231,7 @@ private fun MediaServerSettingsBody(
             SettingsNavigationRow(
                 title = stringResource(Res.string.servers_sign_in_again),
                 description = null,
-                icon = Icons.Rounded.Lock,
+                icon = SolarIcons.LockClosed,
                 isTablet = isTablet,
                 onClick = {
                     signIn = provider?.let { ServerSignInRequest(it, address = connection.address, username = connection.userName) }

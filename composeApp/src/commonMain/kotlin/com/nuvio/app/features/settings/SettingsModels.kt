@@ -1,38 +1,6 @@
 package com.nuvio.app.features.settings
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
-import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Style
-import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.Description
-import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.Explore
-import androidx.compose.material.icons.filled.Extension
-import androidx.compose.material.icons.filled.FastForward
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Hub
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.NetworkCheck
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Power
-import androidx.compose.material.icons.filled.QueuePlayNext
-import androidx.compose.material.icons.filled.RoundedCorner
-import androidx.compose.material.icons.filled.SmartDisplay
-import androidx.compose.material.icons.filled.Subtitles
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.VideoSettings
-import androidx.compose.material.icons.filled.ViewModule
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Settings
+import com.nuvio.app.core.ui.SolarIcons
 import androidx.compose.ui.graphics.vector.ImageVector
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_settings_category_about
@@ -70,11 +38,11 @@ internal enum class SettingsCategory(
     val labelRes: StringResource,
     val icon: ImageVector,
 ) {
-    You(Res.string.settings_group_you, Icons.Default.Person),
-    Look(Res.string.settings_group_look, Icons.Default.Palette),
-    Watch(Res.string.settings_group_watch, Icons.Rounded.PlayArrow),
-    Services(Res.string.settings_group_services, Icons.Default.Link),
-    System(Res.string.settings_group_system, Icons.Rounded.Settings),
+    You(Res.string.settings_group_you, SolarIcons.Person),
+    Look(Res.string.settings_group_look, SolarIcons.Color),
+    Watch(Res.string.settings_group_watch, SolarIcons.PlayFilled),
+    Services(Res.string.settings_group_services, SolarIcons.Link),
+    System(Res.string.settings_group_system, SolarIcons.Settings),
 }
 
 internal enum class SettingsPage(
@@ -303,45 +271,45 @@ internal fun settingsCategoryForName(name: String): SettingsCategory = when (nam
 
 internal val SettingsPage.icon: ImageVector
     get() = when (this) {
-        SettingsPage.Root -> Icons.Rounded.Settings
-        SettingsPage.Account -> Icons.Default.Person
-        SettingsPage.SupportersContributors -> Icons.Default.Favorite
-        SettingsPage.LicensesAttributions -> Icons.Default.Info
-        SettingsPage.Playback -> Icons.Rounded.PlayArrow
-        SettingsPage.Appearance -> Icons.Default.Palette
-        SettingsPage.Layout -> Icons.Default.GridView
-        SettingsPage.HoverPreview -> Icons.Default.Style
-        SettingsPage.About -> Icons.Default.Info
-        SettingsPage.Streams -> Icons.AutoMirrored.Filled.ViewList
-        SettingsPage.Advanced -> Icons.Default.Build
-        SettingsPage.Notifications -> Icons.Rounded.Notifications
-        SettingsPage.ContinueWatching -> Icons.Default.History
-        SettingsPage.PosterCustomization -> Icons.Default.RoundedCorner
-        SettingsPage.ContentDiscovery -> Icons.Default.Explore
-        SettingsPage.Addons -> Icons.Default.Extension
-        SettingsPage.Plugins -> Icons.Default.Power
-        SettingsPage.MediaServers -> Icons.Default.Dns
-        SettingsPage.MediaServer -> Icons.Default.Dns
-        SettingsPage.Catalogs -> Icons.Default.ViewModule
-        SettingsPage.Usenet -> Icons.Default.Dns
-        SettingsPage.UsenetSorting -> Icons.Default.Dns
-        SettingsPage.UsenetDiagnostics -> Icons.Default.Dns
-        SettingsPage.UsenetStats -> Icons.Default.Dns
-        SettingsPage.Homescreen -> Icons.Default.Dashboard
-        SettingsPage.MetaScreen -> Icons.Default.Description
-        SettingsPage.Integrations -> Icons.Default.Link
-        SettingsPage.TmdbEnrichment -> Icons.Default.Link
-        SettingsPage.MdbListRatings -> Icons.Default.Link
-        SettingsPage.Debrid -> Icons.Default.Link
-        SettingsPage.TraktAuthentication -> Icons.Default.Sync
-        SettingsPage.PlaybackPlayer -> Icons.Default.SmartDisplay
-        SettingsPage.PlaybackStreamSelection -> Icons.AutoMirrored.Filled.PlaylistPlay
-        SettingsPage.PlaybackUpNext -> Icons.Default.QueuePlayNext
-        SettingsPage.PlaybackSkipSegments -> Icons.Default.FastForward
-        SettingsPage.PlaybackInterface -> Icons.Default.Layers
-        SettingsPage.PlaybackAudio -> Icons.AutoMirrored.Filled.VolumeUp
-        SettingsPage.PlaybackSubtitles -> Icons.Default.Subtitles
-        SettingsPage.PlaybackVideo -> Icons.Default.VideoSettings
-        SettingsPage.PlaybackBuffer -> Icons.Default.NetworkCheck
-        SettingsPage.PlaybackP2p -> Icons.Default.Hub
+        SettingsPage.Root -> SolarIcons.Settings
+        SettingsPage.Account -> SolarIcons.Person
+        SettingsPage.SupportersContributors -> SolarIcons.HeartFilled
+        SettingsPage.LicensesAttributions -> SolarIcons.Info
+        SettingsPage.Playback -> SolarIcons.PlayFilled
+        SettingsPage.Appearance -> SolarIcons.Color
+        SettingsPage.Layout -> SolarIcons.Grid
+        SettingsPage.HoverPreview -> SolarIcons.DesignIdeas
+        SettingsPage.About -> SolarIcons.Info
+        SettingsPage.Streams -> SolarIcons.ListAutoMirrored
+        SettingsPage.Advanced -> SolarIcons.Wrench
+        SettingsPage.Notifications -> SolarIcons.Alert
+        SettingsPage.ContinueWatching -> SolarIcons.History
+        SettingsPage.PosterCustomization -> SolarIcons.Crop
+        SettingsPage.ContentDiscovery -> SolarIcons.CompassNorthwest
+        SettingsPage.Addons -> SolarIcons.PuzzlePiece
+        SettingsPage.Plugins -> SolarIcons.Power
+        SettingsPage.MediaServers -> SolarIcons.Server
+        SettingsPage.MediaServer -> SolarIcons.Server
+        SettingsPage.Catalogs -> SolarIcons.Apps
+        SettingsPage.Usenet -> SolarIcons.Server
+        SettingsPage.UsenetSorting -> SolarIcons.Server
+        SettingsPage.UsenetDiagnostics -> SolarIcons.Server
+        SettingsPage.UsenetStats -> SolarIcons.Server
+        SettingsPage.Homescreen -> SolarIcons.Board
+        SettingsPage.MetaScreen -> SolarIcons.DocumentText
+        SettingsPage.Integrations -> SolarIcons.Link
+        SettingsPage.TmdbEnrichment -> SolarIcons.Link
+        SettingsPage.MdbListRatings -> SolarIcons.Link
+        SettingsPage.Debrid -> SolarIcons.Link
+        SettingsPage.TraktAuthentication -> SolarIcons.ArrowSync
+        SettingsPage.PlaybackPlayer -> SolarIcons.VideoClip
+        SettingsPage.PlaybackStreamSelection -> SolarIcons.VideoClipMultipleAutoMirrored
+        SettingsPage.PlaybackUpNext -> SolarIcons.VideoAdd
+        SettingsPage.PlaybackSkipSegments -> SolarIcons.FastForward
+        SettingsPage.PlaybackInterface -> SolarIcons.Layer
+        SettingsPage.PlaybackAudio -> SolarIcons.Speaker2AutoMirrored
+        SettingsPage.PlaybackSubtitles -> SolarIcons.ClosedCaption
+        SettingsPage.PlaybackVideo -> SolarIcons.VideoSettings
+        SettingsPage.PlaybackBuffer -> SolarIcons.Gauge
+        SettingsPage.PlaybackP2p -> SolarIcons.Share
     }

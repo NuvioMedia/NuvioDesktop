@@ -10,9 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.NuvioActionLabel
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
@@ -133,7 +131,7 @@ fun DownloadsScreen(
                         },
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Folder,
+                            imageVector = SolarIcons.Folder,
                             contentDescription = stringResource(Res.string.downloads_open_directory),
                         )
                     }
@@ -398,7 +396,7 @@ private fun DownloadsEmptyState(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Download,
+                imageVector = SolarIcons.ArrowDownload,
                 contentDescription = null,
                 tint = tokens.colors.textMuted,
                 modifier = Modifier.size(NuvioTokens.Icon.xl),

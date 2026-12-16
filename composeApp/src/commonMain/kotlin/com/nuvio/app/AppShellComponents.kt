@@ -33,9 +33,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.rounded.Settings
+import com.nuvio.app.core.ui.SolarIcons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -113,9 +111,6 @@ import nuvio.composeapp.generated.resources.compose_nav_profile
 import nuvio.composeapp.generated.resources.compose_nav_search
 import nuvio.composeapp.generated.resources.compose_nav_settings
 import nuvio.composeapp.generated.resources.compose_settings_page_root
-import nuvio.composeapp.generated.resources.sidebar_library
-import nuvio.composeapp.generated.resources.sidebar_search
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 internal val DesktopSidebarCollapsedWidth = 68.dp
@@ -539,7 +534,7 @@ internal fun TabletFloatingTopBar(
                         textStyle = labelTextStyle,
                         icon = {
                             Icon(
-                                imageVector = Icons.Filled.Home,
+                                imageVector = SolarIcons.Home,
                                 contentDescription = stringResource(Res.string.compose_nav_home),
                                 modifier = Modifier.size(navIconSize),
                                 tint = if (selectedTab == AppScreenTab.Home) {
@@ -562,7 +557,7 @@ internal fun TabletFloatingTopBar(
                         textStyle = labelTextStyle,
                         icon = {
                             Icon(
-                                painter = painterResource(Res.drawable.sidebar_search),
+                                imageVector = SolarIcons.Search,
                                 contentDescription = stringResource(Res.string.compose_nav_search),
                                 modifier = Modifier.size(navIconSize),
                                 tint = if (selectedTab == AppScreenTab.Search) {
@@ -585,7 +580,7 @@ internal fun TabletFloatingTopBar(
                         textStyle = labelTextStyle,
                         icon = {
                             Icon(
-                                painter = painterResource(Res.drawable.sidebar_library),
+                                imageVector = SolarIcons.Library,
                                 contentDescription = stringResource(Res.string.compose_nav_library),
                                 modifier = Modifier.size(navIconSize),
                                 tint = if (selectedTab == AppScreenTab.Library) {
@@ -831,7 +826,7 @@ internal fun DesktopHoverSidebar(
                     onClick = { selectTab(AppScreenTab.Home) },
                 ) { color ->
                     Icon(
-                        imageVector = Icons.Filled.Home,
+                        imageVector = SolarIcons.Home,
                         contentDescription = stringResource(Res.string.compose_nav_home),
                         modifier = Modifier.size(DesktopSidebarIconSize),
                         tint = color,
@@ -845,7 +840,7 @@ internal fun DesktopHoverSidebar(
                     onClick = { selectTab(AppScreenTab.Search) },
                 ) { color ->
                     Icon(
-                        painter = painterResource(Res.drawable.sidebar_search),
+                        imageVector = SolarIcons.Search,
                         contentDescription = stringResource(Res.string.compose_nav_search),
                         modifier = Modifier.size(DesktopSidebarIconSize),
                         tint = color,
@@ -859,7 +854,7 @@ internal fun DesktopHoverSidebar(
                     onClick = { selectTab(AppScreenTab.Library) },
                 ) { color ->
                     Icon(
-                        painter = painterResource(Res.drawable.sidebar_library),
+                        imageVector = SolarIcons.Library,
                         contentDescription = stringResource(Res.string.compose_nav_library),
                         modifier = Modifier.size(DesktopSidebarIconSize),
                         tint = color,
@@ -873,7 +868,7 @@ internal fun DesktopHoverSidebar(
                     onClick = { selectTab(AppScreenTab.Settings) },
                 ) { color ->
                     Icon(
-                        imageVector = Icons.Rounded.Settings,
+                        imageVector = SolarIcons.Settings,
                         contentDescription = stringResource(Res.string.compose_settings_page_root),
                         modifier = Modifier.size(DesktopSidebarIconSize),
                         tint = color,

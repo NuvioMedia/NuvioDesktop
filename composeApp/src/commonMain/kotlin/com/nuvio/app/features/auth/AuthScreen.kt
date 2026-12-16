@@ -34,13 +34,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Email
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -721,7 +717,7 @@ private fun AuthForm(
             value = email,
             onValueChange = onEmailChange,
             placeholder = stringResource(Res.string.compose_auth_email),
-            icon = Icons.Rounded.Email,
+            icon = SolarIcons.Mail,
             metrics = metrics,
             scale = scale,
             modifier = Modifier.onGloballyPositioned { coordinates ->
@@ -739,7 +735,7 @@ private fun AuthForm(
             value = password,
             onValueChange = onPasswordChange,
             placeholder = stringResource(Res.string.compose_auth_password),
-            icon = Icons.Rounded.Lock,
+            icon = SolarIcons.LockClosed,
             metrics = metrics,
             scale = scale,
             isPassword = true,
@@ -956,8 +952,8 @@ private fun AuthTextField(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff
-                    else Icons.Rounded.Visibility,
+                    imageVector = if (passwordVisible) SolarIcons.EyeOff
+                    else SolarIcons.Eye,
                     contentDescription = null,
                     modifier = Modifier.size(metrics.passwordIconSize),
                     tint = AuthTextSecondary,

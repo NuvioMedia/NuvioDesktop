@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -43,6 +41,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.tracking.TrackingRatings
 import kotlinx.coroutines.delay
@@ -157,13 +156,13 @@ private fun Star(
             },
     ) {
         Icon(
-            imageVector = Icons.Rounded.Star,
+            imageVector = SolarIcons.StarFilled,
             contentDescription = null,
             tint = emptyColor,
             modifier = Modifier.fillMaxSize(),
         )
         Icon(
-            imageVector = Icons.Rounded.Star,
+            imageVector = SolarIcons.StarFilled,
             contentDescription = null,
             tint = filledColor,
             modifier = Modifier

@@ -8,11 +8,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,7 +103,7 @@ class DesktopJellyNavigationTest {
 
     private fun setContent(withProfile: Boolean = false, onLibraryPosition: ((Float) -> Unit)? = null) {
         val labels = listOf("Home", "Search", "Library", "Settings")
-        val icons = listOf(Icons.Default.Home, Icons.Default.Search, Icons.Default.VideoLibrary, Icons.Default.Settings)
+        val icons = listOf(SolarIcons.Home, SolarIcons.Search, SolarIcons.VideoClipMultiple, SolarIcons.Settings)
         compose.setContent {
             NuvioTheme {
                 Box(Modifier.size(640.dp, 220.dp).background(Color(0xFF151619))) {

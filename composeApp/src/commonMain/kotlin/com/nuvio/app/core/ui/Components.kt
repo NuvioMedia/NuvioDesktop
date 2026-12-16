@@ -63,8 +63,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_back
 import nuvio.composeapp.generated.resources.action_ok
@@ -213,7 +211,7 @@ fun NuvioScreenHeader(
                 if (onBack != null) {
                     IconButton(onClick = onBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = SolarIcons.ArrowLeftAutoMirrored,
                             contentDescription = stringResource(Res.string.action_back),
                             tint = tokens.colors.textPrimary,
                         )
@@ -336,7 +334,7 @@ fun NuvioBackButton(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+            imageVector = SolarIcons.ArrowLeftAutoMirrored,
             contentDescription = contentDescription,
             tint = contentColor,
             modifier = Modifier.size(iconSize),

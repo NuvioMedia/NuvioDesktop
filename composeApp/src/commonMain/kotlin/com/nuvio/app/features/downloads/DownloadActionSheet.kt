@@ -5,13 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,6 +14,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.NuvioBottomSheetActionRow
 import com.nuvio.app.core.ui.NuvioBottomSheetDivider
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
@@ -79,35 +73,35 @@ internal fun DownloadActionSheet(
             NuvioBottomSheetDivider()
             when (item.status) {
                 DownloadStatus.Completed -> NuvioBottomSheetActionRow(
-                    icon = Icons.Rounded.PlayArrow,
+                    icon = SolarIcons.PlayFilled,
                     title = stringResource(
                         if (watchStatus.progress > 0f) Res.string.action_resume else Res.string.action_play,
                     ),
                     onClick = { dismissAfter(onPlay) },
                 )
                 DownloadStatus.Downloading -> NuvioBottomSheetActionRow(
-                    icon = Icons.Rounded.Pause,
+                    icon = SolarIcons.PauseFilled,
                     title = stringResource(Res.string.compose_action_pause),
                     onClick = { dismissAfter(onToggleTransfer) },
                 )
                 DownloadStatus.Paused -> NuvioBottomSheetActionRow(
-                    icon = Icons.Rounded.Download,
+                    icon = SolarIcons.ArrowDownload,
                     title = stringResource(Res.string.action_resume),
                     onClick = { dismissAfter(onToggleTransfer) },
                 )
                 DownloadStatus.Failed -> NuvioBottomSheetActionRow(
-                    icon = Icons.Rounded.Refresh,
+                    icon = SolarIcons.ArrowClockwise,
                     title = stringResource(Res.string.action_retry),
                     onClick = { dismissAfter(onToggleTransfer) },
                 )
             }
             NuvioBottomSheetActionRow(
-                icon = Icons.Rounded.Info,
+                icon = SolarIcons.Info,
                 title = stringResource(Res.string.cw_action_go_to_details),
                 onClick = { dismissAfter(onOpenDetails) },
             )
             NuvioBottomSheetActionRow(
-                icon = Icons.Rounded.DeleteOutline,
+                icon = SolarIcons.Delete,
                 title = stringResource(Res.string.action_delete),
                 onClick = { dismissAfter(onDelete) },
             )

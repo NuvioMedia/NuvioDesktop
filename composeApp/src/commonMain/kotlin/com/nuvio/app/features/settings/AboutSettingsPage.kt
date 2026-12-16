@@ -4,9 +4,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.BugReport
-import androidx.compose.material.icons.rounded.Policy
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
@@ -14,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.build.AppVersionPolicy
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.about_licenses_attributions_subtitle
@@ -62,7 +60,7 @@ internal fun LazyListScope.aboutSettingsContent(
                 SettingsNavigationRow(
                     title = stringResource(Res.string.compose_settings_page_privacy_policy),
                     description = stringResource(Res.string.compose_settings_root_privacy_policy_description),
-                    icon = Icons.Rounded.Policy,
+                    icon = SolarIcons.ShieldCheckmark,
                     isTablet = isTablet,
                     onClick = { uriHandler.openUri(PRIVACY_POLICY_URL) },
                 )
@@ -91,7 +89,7 @@ internal fun LazyListScope.aboutSettingsContent(
                     SettingsNavigationRow(
                         title = stringResource(Res.string.updates_debug_test_title),
                         description = stringResource(Res.string.updates_debug_test_description),
-                        icon = Icons.Default.BugReport,
+                        icon = SolarIcons.Bug,
                         isTablet = isTablet,
                         onClick = onTestUpdateBannerClick,
                     )

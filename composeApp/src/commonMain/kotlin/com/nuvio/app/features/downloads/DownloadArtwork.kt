@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -21,6 +19,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.poster.CustomPosterScreen
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
 import com.nuvio.app.core.poster.CustomPosterUrlResolver
@@ -67,7 +66,7 @@ internal fun DownloadThumbnail(
     ) {
         if (imageUrl == null) {
             Icon(
-                imageVector = Icons.Rounded.Movie,
+                imageVector = SolarIcons.MoviesAndTv,
                 contentDescription = null,
                 tint = tokens.colors.textMuted,
                 modifier = Modifier.size(NuvioTokens.Icon.md),

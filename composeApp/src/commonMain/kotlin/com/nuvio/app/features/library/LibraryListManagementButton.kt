@@ -1,7 +1,5 @@
 package com.nuvio.app.features.library
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -11,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.features.mdblist.mdbListMessageResource
 import com.nuvio.app.features.tracking.TrackingProviderId
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -36,7 +35,7 @@ internal fun LibraryListManagementButton() {
     val manager = provider.listManager ?: return
     IconButton(onClick = controller::create) {
         Icon(
-            imageVector = Icons.Rounded.Add,
+            imageVector = SolarIcons.Add,
             contentDescription = stringResource(Res.string.library_create_list),
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )

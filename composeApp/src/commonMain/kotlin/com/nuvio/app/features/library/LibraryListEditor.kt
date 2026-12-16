@@ -13,11 +13,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.People
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -31,6 +26,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.tracking.LibraryListPrivacy
 import com.nuvio.app.features.tracking.TrackingListManagementCapabilities
@@ -132,8 +128,8 @@ internal fun privacyLabel(privacy: LibraryListPrivacy): String = stringResource(
 })
 
 internal fun privacyIcon(privacy: LibraryListPrivacy): ImageVector = when (privacy) {
-    LibraryListPrivacy.PRIVATE -> Icons.Rounded.Lock
-    LibraryListPrivacy.PUBLIC -> Icons.Rounded.Public
-    LibraryListPrivacy.LINK -> Icons.Rounded.Link
-    LibraryListPrivacy.FRIENDS -> Icons.Rounded.People
+    LibraryListPrivacy.PRIVATE -> SolarIcons.LockClosed
+    LibraryListPrivacy.PUBLIC -> SolarIcons.Globe
+    LibraryListPrivacy.LINK -> SolarIcons.Link
+    LibraryListPrivacy.FRIENDS -> SolarIcons.People
 }

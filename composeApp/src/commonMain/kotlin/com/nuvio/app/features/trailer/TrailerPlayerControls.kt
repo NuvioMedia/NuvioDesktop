@@ -16,8 +16,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeContent
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.nuvioTypeScale
 import com.nuvio.app.features.player.PlayPauseControlButton
 import com.nuvio.app.features.player.PlayerHeaderIconButton
@@ -105,7 +104,7 @@ internal fun TrailerPlayerControls(
                             overflow = TextOverflow.Ellipsis,
                         )
                         PlayerHeaderIconButton(
-                            icon = Icons.Rounded.FullscreenExit,
+                            icon = SolarIcons.FullScreenMinimize,
                             contentDescription = stringResource(Res.string.trailer_exit_fullscreen),
                             buttonSize = metrics.headerIconSize + 16.dp,
                             iconSize = metrics.headerIconSize,

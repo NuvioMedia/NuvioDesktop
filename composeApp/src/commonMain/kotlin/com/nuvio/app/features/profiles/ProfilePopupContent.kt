@@ -28,10 +28,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.nuvio
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
@@ -166,7 +163,7 @@ internal fun ProfilePopupContent(
                                             ) {
                                                 if (profile == null) {
                                                     Box(Modifier.size(40.dp).clip(tokens.shapes.avatar).background(tokens.colors.surfaceCard), contentAlignment = Alignment.Center) {
-                                                        Icon(Icons.Rounded.Add, null, tint = tokens.colors.textMuted, modifier = Modifier.size(22.dp))
+                                                        Icon(SolarIcons.Add, null, tint = tokens.colors.textMuted, modifier = Modifier.size(22.dp))
                                                     }
                                                 } else {
                                                     Box(Modifier.size(40.dp)) {
@@ -178,7 +175,7 @@ internal fun ProfilePopupContent(
                                                                 contentAlignment = Alignment.Center,
                                                             ) {
                                                                 Icon(
-                                                                    if (isActive) Icons.Rounded.Check else Icons.Rounded.Lock,
+                                                                    if (isActive) SolarIcons.Checkmark else SolarIcons.LockClosed,
                                                                     null,
                                                                     tint = if (isActive) tokens.colors.onAccent else tokens.colors.textMuted,
                                                                     modifier = Modifier.size(11.dp),

@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -56,6 +54,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.Slider
 import com.nuvio.app.core.ui.CardDepthStyleRepository
 import com.nuvio.app.core.ui.CardDepthStyleUiState
@@ -243,11 +242,14 @@ internal fun LazyListScope.posterCustomizationSettingsContent(
                         }
                     }
                     if (isActive) {
-                        Text(
-                            text = "✓ ${stringResource(Res.string.settings_custom_poster_active)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(SolarIcons.Checkmark, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text(
+                                text = stringResource(Res.string.settings_custom_poster_active),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = stringResource(Res.string.settings_custom_poster_apply_to),
@@ -381,7 +383,7 @@ private fun CardDepthStyleControls(
                     fontWeight = FontWeight.Medium,
                 )
                 Icon(
-                    imageVector = Icons.Rounded.Tune,
+                    imageVector = SolarIcons.Options,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                 )

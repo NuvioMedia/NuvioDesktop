@@ -1,5 +1,6 @@
 package com.nuvio.app.features.details.components
 
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.NuvioDesktopAnimation
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -26,14 +27,6 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CheckCircleOutline
-import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -104,7 +97,6 @@ import nuvio.composeapp.generated.resources.hero_mark_watched
 import nuvio.composeapp.generated.resources.hero_remove_from_library
 import nuvio.composeapp.generated.resources.rating_imdb
 import nuvio.composeapp.generated.resources.source_imdb
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
 
@@ -385,7 +377,7 @@ fun DesktopDetailHero(
             val shuffleAction = onShuffleClick?.let { onClick ->
                 DetailSecondaryAction(
                     label = stringResource(if (shuffleEnabled) Res.string.shuffle_stop else Res.string.random_episode_title),
-                    icon = Icons.Default.Shuffle,
+                    icon = SolarIcons.ArrowShuffle,
                     isActive = shuffleEnabled,
                     onClick = onClick,
                 )
@@ -404,9 +396,9 @@ fun DesktopDetailHero(
                             stringResource(Res.string.hero_mark_watched)
                         },
                         icon = if (isWatched) {
-                            Icons.Default.CheckCircle
+                            SolarIcons.CheckmarkCircleFilled
                         } else {
-                            Icons.Default.CheckCircleOutline
+                            SolarIcons.CheckmarkCircle
                         },
                         isActive = isWatched,
                         onClick = onWatchedClick,
@@ -418,9 +410,9 @@ fun DesktopDetailHero(
                             stringResource(Res.string.hero_add_to_library)
                         },
                         icon = if (isSaved) {
-                            Icons.Default.Check
+                            SolarIcons.Checkmark
                         } else {
-                            Icons.Default.Add
+                            SolarIcons.Add
                         },
                         isActive = isSaved,
                         onClick = onSaveClick,
@@ -456,9 +448,9 @@ fun DesktopDetailHero(
                 ) {
                     Icon(
                         imageVector = if (heroTrailerMuted) {
-                            Icons.AutoMirrored.Rounded.VolumeOff
+                            SolarIcons.SpeakerMuteAutoMirrored
                         } else {
-                            Icons.AutoMirrored.Rounded.VolumeUp
+                            SolarIcons.Speaker2AutoMirrored
                         },
                         contentDescription = null,
                         modifier = Modifier.size(24.dp),

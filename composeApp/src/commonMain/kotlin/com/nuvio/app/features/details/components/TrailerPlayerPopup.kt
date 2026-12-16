@@ -8,9 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.Icons
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,6 +26,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.dismissNuvioBottomSheet
 import com.nuvio.app.core.ui.isFullscreenActionActive
@@ -200,14 +198,14 @@ fun TrailerPlayerPopup(
 
                 IconButton(onClick = toggleFullscreen) {
                     Icon(
-                        imageVector = Icons.Rounded.Fullscreen,
+                        imageVector = SolarIcons.FullScreenMaximize,
                         contentDescription = stringResource(Res.string.trailer_enter_fullscreen),
                         tint = MaterialTheme.colorScheme.onSurface,
                     )
                 }
                 IconButton(onClick = dismissSheet) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = SolarIcons.Dismiss,
                         contentDescription = stringResource(Res.string.trailer_close),
                         tint = MaterialTheme.colorScheme.onSurface,
                     )

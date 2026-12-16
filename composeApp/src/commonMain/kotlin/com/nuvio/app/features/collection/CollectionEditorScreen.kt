@@ -25,14 +25,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.animation.core.animateDpAsState
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.NuvioPrimaryButton
@@ -340,7 +333,7 @@ fun CollectionEditorScreen(
                                 leadingIcon = if (state.viewMode == mode) {
                                     {
                                         Icon(
-                                            imageVector = Icons.Rounded.Check,
+                                            imageVector = SolarIcons.Checkmark,
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp),
                                         )
@@ -405,7 +398,7 @@ fun CollectionEditorScreen(
                         },
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Add,
+                            imageVector = SolarIcons.Add,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )
@@ -597,7 +590,7 @@ private fun FolderListItem(
                 onClick = {},
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Menu,
+                    imageVector = SolarIcons.Navigation,
                     contentDescription = stringResource(Res.string.action_reorder),
                     modifier = Modifier.size(20.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -606,7 +599,7 @@ private fun FolderListItem(
             Spacer(modifier = Modifier.weight(1f))
             IconButton(onClick = onEdit, modifier = Modifier.size(36.dp)) {
                 Icon(
-                    imageVector = Icons.Rounded.Edit,
+                    imageVector = SolarIcons.Edit,
                     contentDescription = stringResource(Res.string.action_edit),
                     modifier = Modifier.size(20.dp),
                     tint = MaterialTheme.colorScheme.primary,
@@ -614,7 +607,7 @@ private fun FolderListItem(
             }
             IconButton(onClick = onDelete, modifier = Modifier.size(36.dp)) {
                 Icon(
-                    imageVector = Icons.Rounded.Delete,
+                    imageVector = SolarIcons.Delete,
                     contentDescription = stringResource(Res.string.action_delete),
                     modifier = Modifier.size(20.dp),
                     tint = MaterialTheme.colorScheme.error,
@@ -765,7 +758,7 @@ private fun FolderEditorPage(
                                             leadingIcon = if (folder.posterShape == shape) {
                                                 {
                                                     Icon(
-                                                        imageVector = Icons.Rounded.Check,
+                                                        imageVector = SolarIcons.Checkmark,
                                                         contentDescription = null,
                                                         modifier = Modifier.size(18.dp),
                                                     )
@@ -812,7 +805,7 @@ private fun FolderEditorPage(
                                 },
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Add,
+                                    imageVector = SolarIcons.Add,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -829,7 +822,7 @@ private fun FolderEditorPage(
                                 },
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Add,
+                                    imageVector = SolarIcons.Add,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -846,7 +839,7 @@ private fun FolderEditorPage(
                                 },
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Add,
+                                    imageVector = SolarIcons.Add,
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -1075,7 +1068,7 @@ private fun TmdbSourcePickerScreen(
                             leadingIcon = if (state.tmdbBuilderMode == mode) {
                                 {
                                     Icon(
-                                        imageVector = Icons.Rounded.Check,
+                                        imageVector = SolarIcons.Checkmark,
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp),
                                     )
@@ -1612,7 +1605,7 @@ private fun TmdbSourcePickerScreen(
                             },
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Search,
+                                imageVector = SolarIcons.Search,
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -1794,7 +1787,7 @@ private fun TraktSourcePickerScreen(
             ) {
                 TextButton(onClick = { CollectionEditorRepository.searchTraktLists() }) {
                     Icon(
-                        imageVector = Icons.Rounded.Search,
+                        imageVector = SolarIcons.Search,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
@@ -1911,7 +1904,7 @@ private fun PickerOptionRow(
         }
         if (selected) {
             Icon(
-                imageVector = Icons.Rounded.Check,
+                imageVector = SolarIcons.Checkmark,
                 contentDescription = stringResource(Res.string.cd_selected),
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp),
@@ -2214,7 +2207,7 @@ private fun FolderTmdbSourceCard(
                     modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = SolarIcons.Dismiss,
                         contentDescription = stringResource(Res.string.action_remove),
                         modifier = Modifier.size(20.dp),
                         tint = MaterialTheme.colorScheme.error,
@@ -2260,7 +2253,7 @@ private fun FolderTraktSourceCard(
                     modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Edit,
+                        imageVector = SolarIcons.Edit,
                         contentDescription = stringResource(Res.string.action_edit),
                         modifier = Modifier.size(20.dp),
                         tint = MaterialTheme.colorScheme.primary,
@@ -2271,7 +2264,7 @@ private fun FolderTraktSourceCard(
                     modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = SolarIcons.Dismiss,
                         contentDescription = stringResource(Res.string.action_remove),
                         modifier = Modifier.size(20.dp),
                         tint = MaterialTheme.colorScheme.error,
@@ -2335,7 +2328,7 @@ private fun FolderCatalogSourceCard(
                     modifier = Modifier.size(36.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = SolarIcons.Dismiss,
                         contentDescription = stringResource(Res.string.action_remove),
                         modifier = Modifier.size(20.dp),
                         tint = MaterialTheme.colorScheme.error,
@@ -2600,7 +2593,7 @@ private fun GenrePickerOptionRow(
         )
         if (selected) {
             Icon(
-                imageVector = Icons.Rounded.Check,
+                imageVector = SolarIcons.Checkmark,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp),

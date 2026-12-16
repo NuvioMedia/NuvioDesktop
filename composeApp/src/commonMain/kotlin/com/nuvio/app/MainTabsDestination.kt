@@ -14,8 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
+import com.nuvio.app.core.ui.SolarIcons
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -61,8 +60,6 @@ import nuvio.composeapp.generated.resources.compose_nav_library
 import nuvio.composeapp.generated.resources.compose_nav_profile
 import nuvio.composeapp.generated.resources.compose_nav_search
 import nuvio.composeapp.generated.resources.compose_nav_settings
-import nuvio.composeapp.generated.resources.sidebar_library
-import nuvio.composeapp.generated.resources.sidebar_search
 import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun MainTabsDestination(
@@ -135,19 +132,19 @@ internal fun MainTabsDestination(
                 FloatingNavigationItem(
                     selected = selectedTab == AppScreenTab.Home,
                     onClick = { onTabSelected(AppScreenTab.Home) },
-                    icon = Icons.Filled.Home,
+                    icon = SolarIcons.Home,
                     label = stringResource(Res.string.compose_nav_home),
                 ),
                 FloatingNavigationItem(
                     selected = selectedTab == AppScreenTab.Search,
                     onClick = { onTabSelected(AppScreenTab.Search) },
-                    drawable = Res.drawable.sidebar_search,
+                    icon = SolarIcons.Search,
                     label = stringResource(Res.string.compose_nav_search),
                 ),
                 FloatingNavigationItem(
                     selected = selectedTab == AppScreenTab.Library,
                     onClick = { onTabSelected(AppScreenTab.Library) },
-                    drawable = Res.drawable.sidebar_library,
+                    icon = SolarIcons.Library,
                     label = stringResource(Res.string.compose_nav_library),
                 ),
                 FloatingNavigationItem(
@@ -184,19 +181,19 @@ internal fun MainTabsDestination(
                         NavItem(
                             selected = selectedTab == AppScreenTab.Home,
                             onClick = { onTabSelected(AppScreenTab.Home) },
-                            icon = Icons.Filled.Home,
+                            icon = SolarIcons.Home,
                             contentDescription = stringResource(Res.string.compose_nav_home),
                         )
                         NavItem(
                             selected = selectedTab == AppScreenTab.Search,
                             onClick = { onTabSelected(AppScreenTab.Search) },
-                            icon = Res.drawable.sidebar_search,
+                            icon = SolarIcons.Search,
                             contentDescription = stringResource(Res.string.compose_nav_search),
                         )
                         NavItem(
                             selected = selectedTab == AppScreenTab.Library,
                             onClick = { onTabSelected(AppScreenTab.Library) },
-                            icon = Res.drawable.sidebar_library,
+                            icon = SolarIcons.Library,
                             contentDescription = stringResource(Res.string.compose_nav_library),
                         )
                         NavItem(

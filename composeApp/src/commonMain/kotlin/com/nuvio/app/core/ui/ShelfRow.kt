@@ -20,9 +20,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -94,9 +91,9 @@ internal fun ShelfRow(
 private fun BoxScope.ShelfArrow(state: LazyListState, forward: Boolean, onPage: (Boolean) -> Unit) {
     NuvioIconActionButton(
         icon = if (forward) {
-            Icons.AutoMirrored.Rounded.KeyboardArrowRight
+            SolarIcons.ChevronRightAutoMirrored
         } else {
-            Icons.AutoMirrored.Rounded.KeyboardArrowLeft
+            SolarIcons.ChevronLeftAutoMirrored
         },
         contentDescription = stringResource(if (forward) Res.string.action_next else Res.string.action_previous),
         modifier = Modifier
