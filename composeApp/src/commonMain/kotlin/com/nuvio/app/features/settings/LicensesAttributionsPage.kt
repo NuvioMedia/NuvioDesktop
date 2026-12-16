@@ -12,8 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +26,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.SolarIcons
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
@@ -178,6 +177,16 @@ private fun LicensesAttributionsBody(
                 ),
                 isTablet = isTablet,
             )
+            PlainStackDivider()
+            LicenseRow(
+                item = LicenseItem(
+                    titleRes = Res.string.solar_icons_title,
+                    bodyRes = Res.string.solar_icons_credit,
+                    licenseRes = Res.string.solar_icons_license,
+                    link = "https://creativecommons.org/licenses/by/4.0/",
+                ),
+                isTablet = isTablet,
+            )
         }
     }
 }
@@ -312,7 +321,7 @@ private fun LinkedPlainRow(
             )
         }
         Icon(
-            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+            imageVector = SolarIcons.OpenAutoMirrored,
             contentDescription = null,
             modifier = Modifier
                 .padding(top = 2.dp)
