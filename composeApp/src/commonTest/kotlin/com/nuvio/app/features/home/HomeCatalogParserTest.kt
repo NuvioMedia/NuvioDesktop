@@ -139,4 +139,76 @@ class HomeCatalogParserTest {
         assertEquals(null, item.runtime)
         assertEquals(null, item.status)
     }
+
+    @Test
+    fun `parse catalog response decodes html entities in name and description only`() {
+        val result = HomeCatalogParser.parseCatalogResponse(
+            payload = """
+                {
+                  "metas": [
+                    {
+                      "id": "tt1",
+                      "type": "series",
+                      "name": "Tom &amp; Jerry",
+                      "description": "A &quot;classic&quot; cartoon",
+                      "poster": "https://img/poster.jpg?a=1&amp;b=2"
+                    }
+                  ]
+                }
+            """.trimIndent(),
+        )
+
+        val item = result.items.single()
+        assertEquals("Tom & Jerry", item.name)
+        assertEquals("A \"classic\" cartoon", item.description)
+        assertEquals("https://img/poster.jpg?a=1&amp;b=2", item.poster)
+    }
+
+    @Test
+    fun `parse catalog response keeps a name made only of entities and drops one that decodes to blank`() {
+        val result = HomeCatalogParser.parseCatalogResponse(
+            payload = """
+                {
+                  "metas": [
+                    { "id": "tt1", "type": "movie", "name": "&amp;" },
+                    { "id": "tt2", "type": "movie", "name": "&nbsp;" },
+                    { "id": "tt3", "type": "movie", "name": "&#9733;&#x2605;" }
+                  ]
+                }
+            """.trimIndent(),
+        )
+
+        assertEquals(3, result.rawItemCount)
+        assertEquals(listOf("tt1", "tt3"), result.items.map { it.id })
+        assertEquals(listOf("&", "★★"), result.items.map { it.name })
+    }
+
+    @Test
+    fun `parse catalog response keeps ids and image urls raw`() {
+        val result = HomeCatalogParser.parseCatalogResponse(
+            payload = """
+                {
+                  "metas": [
+                    {
+                      "id": "tt1&amp;x",
+                      "type": "movie",
+                      "name": "Fast & Furious",
+                      "banner": "https://img/banner.jpg?a=1&amp;b=2",
+                      "logo": "https://img/logo.png?a=1&amp;b=2",
+                      "landscapePoster": "https://img/land.jpg?a=1&amp;b=2",
+                      "releaseInfo": "2019&ndash;2020"
+                    }
+                  ]
+                }
+            """.trimIndent(),
+        )
+
+        val item = result.items.single()
+        assertEquals("tt1&amp;x", item.id)
+        assertEquals("Fast & Furious", item.name)
+        assertEquals("https://img/banner.jpg?a=1&amp;b=2", item.banner)
+        assertEquals("https://img/logo.png?a=1&amp;b=2", item.logo)
+        assertEquals("https://img/land.jpg?a=1&amp;b=2", item.landscapePoster)
+        assertEquals("2019&ndash;2020", item.releaseInfo)
+    }
 }

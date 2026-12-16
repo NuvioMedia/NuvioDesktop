@@ -1,5 +1,6 @@
 package com.nuvio.app.features.home
 
+import com.nuvio.app.core.format.decodeHtmlEntities
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -37,7 +38,7 @@ internal object HomeCatalogParser {
                 val meta = element as? JsonObject ?: continue
                 val id = meta.string("id")
                 val type = meta.string("type")
-                val name = meta.string("name")
+                val name = meta.text("name")
 
                 if (id.isNullOrBlank() || type.isNullOrBlank() || name.isNullOrBlank()) {
                     continue
@@ -52,7 +53,7 @@ internal object HomeCatalogParser {
                     banner = meta.string("banner") ?: meta.string("background") ?: landscapePoster,
                     logo = meta.string("logo"),
                     posterShape = meta.string("posterShape").toPosterShape(),
-                    description = meta.string("description"),
+                    description = meta.text("description"),
                     releaseInfo = meta.string("releaseInfo"),
                     rawReleaseDate = meta.string("released"),
                     imdbRating = meta.string("imdbRating"),
@@ -76,6 +77,9 @@ internal object HomeCatalogParser {
 
     private fun JsonObject.string(name: String): String? =
         (this[name] as? JsonPrimitive)?.contentOrNull
+
+    /** Display text: HTML entities decoded. Never use for ids/URLs. */
+    private fun JsonObject.text(name: String): String? = string(name)?.decodeHtmlEntities()
 
     private fun JsonObject.array(name: String): JsonArray =
         this[name] as? JsonArray ?: JsonArray(emptyList())

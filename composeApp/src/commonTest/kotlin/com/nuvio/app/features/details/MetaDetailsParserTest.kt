@@ -333,6 +333,390 @@ class MetaDetailsParserTest {
         assertEquals("https://img/landscape.jpg", result.background)
     }
 
+    @Test
+    fun `parse decodes html entities in top level cast list`() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id": "tt1",
+                "type": "series",
+                "name": "Show",
+                "cast": ["Ed O&apos;Neill"]
+              }
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals("Ed O'Neill", result.cast[0].name)
+        assertNull(result.cast[0].photo)
+    }
+
+    @Test
+    fun `parse decodes html entities after splitting comma separated cast`() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id": "tt1",
+                "type": "series",
+                "name": "Show",
+                "cast": "Ed O&apos;Neill, Sof&iacute;a Vergara"
+              }
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("Ed O'Neill", "Sofía Vergara"), result.cast.map { it.name })
+    }
+
+    @Test
+    fun `parse decodes cast link names but keeps link urls raw`() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id": "tt1",
+                "type": "series",
+                "name": "Show",
+                "links": [
+                  { "name": "Ed O&#39;Neill", "category": "Cast", "url": "stremio:///search?q=Ed%20O&amp;x=1" }
+                ]
+              }
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("Ed O'Neill"), result.cast.map { it.name })
+        assertEquals("Ed O'Neill", result.links[0].name)
+        assertEquals("Cast", result.links[0].category)
+        assertEquals("stremio:///search?q=Ed%20O&amp;x=1", result.links[0].url)
+    }
+
+    @Test
+    fun `parse decodes app extras cast name and character but keeps photo raw`() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id": "tt1",
+                "type": "series",
+                "name": "Show",
+                "app_extras": {
+                  "cast": [
+                    {
+                      "name": "Ed O&apos;Neill",
+                      "character": "Jay &quot;Pritchett&quot;",
+                      "photo": "https://img/ed.jpg?w=200&amp;h=300"
+                    }
+                  ]
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val person = result.cast.single()
+        assertEquals("Ed O'Neill", person.name)
+        assertEquals("Jay \"Pritchett\"", person.role)
+        assertEquals("https://img/ed.jpg?w=200&amp;h=300", person.photo)
+    }
+
+    @Test
+    fun `parse merges decoded cast names with their plain form`() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id": "tt1",
+                "type": "series",
+                "name": "Show",
+                "app_extras": {
+                  "cast": [
+                    { "name": "Ed O'Neill", "photo": "https://img/ed.jpg" }
+                  ]
+                },
+                "cast": ["Ed O&apos;Neill"]
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val person = result.cast.single()
+        assertEquals("Ed O'Neill", person.name)
+        assertEquals("https://img/ed.jpg", person.photo)
+    }
+
+    @Test
+    fun `parse decodes and de-duplicates directors and writers`() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id": "tt1",
+                "type": "movie",
+                "name": "Movie",
+                "director": ["Pedro Almod&oacute;var"],
+                "writer": "Ed O&apos;Neill, Matt Groening",
+                "links": [
+                  { "name": "Pedro Almod&#243;var", "category": "Director", "url": "stremio:///search?q=Pedro" },
+                  { "name": "Ed O&#x27;Neill", "category": "Writer", "url": "stremio:///search?q=Ed" }
+                ]
+              }
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("Pedro Almodóvar"), result.director)
+        assertEquals(listOf("Ed O'Neill", "Matt Groening"), result.writer)
+    }
+
+    @Test
+    fun `parse decodes display text but keeps image urls raw`() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id": "tt1",
+                "type": "series",
+                "name": "Tom &amp; Jerry",
+                "description": "It&rsquo;s a &quot;classic&quot;",
+                "poster": "https://img/poster.jpg?a=1&amp;b=2",
+                "background": "https://img/background.jpg?a=1&amp;b=2",
+                "genres": ["Action &amp; Adventure"],
+                "country": "Bosnia &amp; Herzegovina",
+                "videos": [
+                  { "id": "tt1:1:1", "title": "Pilot &amp; Intro", "overview": "Tom&apos;s first day", "season": 1, "episode": 1 },
+                  { "id": "tt1:1:2", "name": "Cat &amp; Mouse", "description": "&ldquo;Chase&rdquo;", "season": 1, "episode": 2 }
+                ],
+                "trailers": [
+                  { "key": "abc", "name": "Trailer &#8211; Official", "displayName": "Tom &amp; Jerry", "site": "YouTube", "type": "Trailer" }
+                ]
+              }
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals("Tom & Jerry", result.name)
+        assertEquals("It’s a \"classic\"", result.description)
+        assertEquals("https://img/poster.jpg?a=1&amp;b=2", result.poster)
+        assertEquals("https://img/background.jpg?a=1&amp;b=2", result.background)
+        assertEquals(listOf("Action & Adventure"), result.genres)
+        assertEquals("Bosnia & Herzegovina", result.country)
+        assertEquals(listOf("Pilot & Intro", "Cat & Mouse"), result.videos.map { it.title })
+        assertEquals(listOf("Tom's first day", "“Chase”"), result.videos.map { it.overview })
+        assertEquals("Trailer – Official", result.trailers.single().name)
+        assertEquals("Tom & Jerry", result.trailers.single().displayName)
+        assertEquals("abc", result.trailers.single().key)
+    }
+
+    @Test
+    fun `parse does not split a comma separated cast on an encoded comma`() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id": "tt1",
+                "type": "series",
+                "name": "Show",
+                "cast": "Sammy Davis&#44; Jr., Ed O&apos;Neill",
+                "writer": "Smith&#44; John, Doe&#x2C; Jane"
+              }
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("Sammy Davis, Jr.", "Ed O'Neill"), result.cast.map { it.name })
+        assertEquals(listOf("Smith, John", "Doe, Jane"), result.writer)
+    }
+
+    @Test
+    fun `parse drops names that decode to whitespace only`() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id": "tt1",
+                "type": "series",
+                "name": "Show",
+                "genres": ["&nbsp;", "Drama"],
+                "cast": ["&nbsp;", "Ed O&apos;Neill"],
+                "director": "&nbsp;, Jane Doe",
+                "app_extras": {
+                  "cast": [
+                    { "name": "&nbsp;&nbsp;", "character": "Nobody" },
+                    { "name": "Sof&iacute;a Vergara", "character": "&nbsp;" }
+                  ]
+                }
+              }
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("Drama"), result.genres)
+        assertEquals(listOf("Sofía Vergara", "Ed O'Neill"), result.cast.map { it.name })
+        assertNull(result.cast[0].role)
+        assertEquals(listOf("Jane Doe"), result.director)
+    }
+
+    @Test
+    fun `parse decodes app extras directors and string cast and de-duplicates them with links`() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id": "tt1",
+                "type": "movie",
+                "name": "Movie",
+                "app_extras": {
+                  "directors": ["Pedro Almod&oacute;var"],
+                  "writers": "Ed O&apos;Neill, Matt Groening",
+                  "cast": ["Ed O&#39;Neill"]
+                },
+                "cast": ["Ed O'Neill"],
+                "links": [
+                  { "name": "Pedro Almodóvar", "category": "Directors", "url": "stremio:///search?q=Pedro" },
+                  { "name": "Ed O&apos;Neill", "category": "Actor", "url": "stremio:///search?q=Ed" }
+                ]
+              }
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("Pedro Almodóvar"), result.director)
+        assertEquals(listOf("Ed O'Neill", "Matt Groening"), result.writer)
+        assertEquals(listOf("Ed O'Neill"), result.cast.map { it.name })
+    }
+
+    @Test
+    fun `parse keeps ids urls and machine values raw`() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id": "tt1&amp;x",
+                "type": "series",
+                "name": "Show &amp; Tell",
+                "imdb_id": "tt1&amp;",
+                "logo": "https://img/logo.png?a=1&amp;b=2",
+                "website": "https://example.com/?a=1&amp;b=2",
+                "releaseInfo": "2019&ndash;2020",
+                "runtime": "30&nbsp;min",
+                "links": [
+                  { "name": "Show &amp; Tell", "category": "Genres&amp;", "url": "stremio:///discover?a=1&amp;b=2" }
+                ],
+                "videos": [
+                  {
+                    "id": "tt1:1:1&amp;",
+                    "title": "Pilot",
+                    "thumbnail": "https://img/thumb.jpg?a=1&amp;b=2",
+                    "released": "2019&#45;01&#45;01",
+                    "season": 1,
+                    "episode": 1
+                  }
+                ],
+                "trailers": [
+                  { "key": "abc&amp;def", "name": "Trailer", "site": "You&amp;Tube", "type": "Teaser&amp;" }
+                ]
+              }
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals("tt1&amp;x", result.id)
+        assertEquals("Show & Tell", result.name)
+        assertEquals("tt1&amp;", result.imdbId)
+        assertEquals("https://img/logo.png?a=1&amp;b=2", result.logo)
+        assertEquals("https://example.com/?a=1&amp;b=2", result.website)
+        assertEquals("2019&ndash;2020", result.releaseInfo)
+        assertEquals("30&nbsp;min", result.runtime)
+        assertEquals("Show & Tell", result.links.single().name)
+        assertEquals("Genres&amp;", result.links.single().category)
+        assertEquals("stremio:///discover?a=1&amp;b=2", result.links.single().url)
+        val video = result.videos.single()
+        assertEquals("tt1:1:1&amp;", video.id)
+        assertEquals("https://img/thumb.jpg?a=1&amp;b=2", video.thumbnail)
+        assertEquals("2019&#45;01&#45;01", video.released)
+        val trailer = result.trailers.single()
+        assertEquals("abc&amp;def", trailer.key)
+        assertEquals("abc&amp;def", trailer.id)
+        assertEquals("You&amp;Tube", trailer.site)
+        assertEquals("Teaser&amp;", trailer.type)
+    }
+
+    @Test
+    fun `parse leaves embedded stream text raw`() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id": "tt1",
+                "type": "movie",
+                "name": "Movie",
+                "videos": [
+                  {
+                    "id": "tt1",
+                    "title": "Movie &amp; More",
+                    "streams": [
+                      { "name": "Source &amp; Co", "description": "1080p &amp; HDR", "url": "https://cdn/v.mp4?a=1&amp;b=2" }
+                    ]
+                  }
+                ]
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val video = result.videos.single()
+        assertEquals("Movie & More", video.title)
+        val stream = video.streams.single()
+        assertEquals("Source &amp; Co", stream.name)
+        assertEquals("1080p &amp; HDR", stream.description)
+        assertEquals("https://cdn/v.mp4?a=1&amp;b=2", stream.url)
+    }
+
+    @Test
+    fun `parse decodes the episode name fallback and description fallback`() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id": "tt1",
+                "type": "series",
+                "name": "Show",
+                "videos": [
+                  { "id": "tt1:1:1", "name": "&lt;Unknown&gt;", "description": "Ed&nbsp;O&apos;Neill&hellip;", "season": 1, "episode": 1 }
+                ]
+              }
+            }
+            """.trimIndent(),
+        )
+
+        val video = result.videos.single()
+        assertEquals("<Unknown>", video.title)
+        assertEquals("Ed O'Neill…", video.overview)
+    }
+
+    @Test
+    fun `parse decodes awards and language`() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id": "tt1",
+                "type": "movie",
+                "name": "Movie",
+                "awards": "Won 2 Oscars &amp; 5 BAFTAs",
+                "language": "Fran&ccedil;ais, Espa&ntilde;ol"
+              }
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals("Won 2 Oscars & 5 BAFTAs", result.awards)
+        assertEquals("Français, Español", result.language)
+    }
+
     private fun parseEpisode(runtime: JsonElement?): MetaVideo {
         val payload = buildJsonObject {
             put("id", "show")

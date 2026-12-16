@@ -1,5 +1,6 @@
 package com.nuvio.app.features.details
 
+import com.nuvio.app.core.format.decodeHtmlEntities
 import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamProxyHeaders
@@ -33,12 +34,12 @@ internal object MetaDetailsParser {
         return MetaDetails(
             id = meta.requiredString("id"),
             type = meta.requiredString("type"),
-            name = meta.requiredString("name"),
+            name = meta.requiredString("name").decodeHtmlEntities(),
             imdbId = meta.string("imdb_id"),
             poster = meta.string("poster"),
             background = meta.string("background") ?: meta.string("landscapePoster")?.takeIf(String::isNotBlank),
             logo = meta.string("logo"),
-            description = meta.string("description"),
+            description = meta.text("description"),
             releaseInfo = meta.string("releaseInfo"),
             lastAirDate = meta.string("lastAirDate"),
             status = meta.string("status"),
@@ -49,9 +50,9 @@ internal object MetaDetailsParser {
             director = meta.directors(links),
             writer = meta.writers(links),
             cast = meta.cast(links),
-            country = meta.string("country"),
-            awards = meta.string("awards"),
-            language = meta.string("language"),
+            country = meta.text("country"),
+            awards = meta.text("awards"),
+            language = meta.text("language"),
             website = meta.string("website"),
             hasScheduledVideos = meta.behaviorHints().boolean("hasScheduledVideos") == true,
             defaultVideoId = meta.behaviorHints().string("defaultVideoId"),
@@ -68,19 +69,22 @@ internal object MetaDetailsParser {
     private fun JsonObject.string(name: String): String? =
         this[name]?.jsonPrimitive?.contentOrNull
 
+    /** Display text: HTML entities decoded. Never use for ids/URLs. */
+    private fun JsonObject.text(name: String): String? = string(name)?.decodeHtmlEntities()
+
     private fun JsonObject.array(name: String): JsonArray =
         this[name] as? JsonArray ?: JsonArray(emptyList())
 
     private fun JsonObject.stringList(name: String): List<String> =
-        array(name).mapNotNull { it.jsonPrimitive.contentOrNull?.takeIf(String::isNotBlank) }
+        array(name).mapNotNull { it.jsonPrimitive.contentOrNull?.decodeHtmlEntities()?.takeIf(String::isNotBlank) }
 
     private fun JsonObject.stringListOrCsv(name: String): List<String> {
         val value = this[name] ?: return emptyList()
         return when (value) {
-            is JsonArray -> value.mapNotNull { it.jsonPrimitive.contentOrNull?.takeIf(String::isNotBlank) }
+            is JsonArray -> value.mapNotNull { it.jsonPrimitive.contentOrNull?.decodeHtmlEntities()?.takeIf(String::isNotBlank) }
             is JsonPrimitive -> value.contentOrNull
                 ?.split(',')
-                ?.map(String::trim)
+                ?.map { it.decodeHtmlEntities().trim() }
                 ?.filter(String::isNotBlank)
                 .orEmpty()
             else -> emptyList()
@@ -90,7 +94,7 @@ internal object MetaDetailsParser {
     private fun JsonObject.links(): List<MetaLink> =
         array("links").mapNotNull { element ->
             val link = element as? JsonObject ?: return@mapNotNull null
-            val linkName = link.string("name") ?: return@mapNotNull null
+            val linkName = link.text("name") ?: return@mapNotNull null
             val category = link.string("category") ?: return@mapNotNull null
             val url = link.string("url") ?: return@mapNotNull null
             MetaLink(name = linkName, category = category, url = url)
@@ -187,16 +191,17 @@ internal object MetaDetailsParser {
             is JsonArray -> value.mapNotNull { element ->
                 when (element) {
                     is JsonObject -> {
-                        val personName = element.string("name")?.trim()
+                        val personName = element.text("name")?.trim()
                             ?.takeIf(String::isNotBlank)
                             ?: return@mapNotNull null
                         MetaPerson(
                             name = personName,
-                            role = element.string("character")?.trim()?.takeIf(String::isNotBlank),
+                            role = element.text("character")?.trim()?.takeIf(String::isNotBlank),
                             photo = element.string("photo")?.trim()?.takeIf(String::isNotBlank),
                         )
                     }
                     is JsonPrimitive -> element.contentOrNull
+                        ?.decodeHtmlEntities()
                         ?.trim()
                         ?.takeIf(String::isNotBlank)
                         ?.let(::MetaPerson)
@@ -205,7 +210,7 @@ internal object MetaDetailsParser {
             }
             is JsonPrimitive -> value.contentOrNull
                 ?.split(',')
-                ?.map(String::trim)
+                ?.map { it.decodeHtmlEntities().trim() }
                 ?.filter(String::isNotBlank)
                 ?.map(::MetaPerson)
                 .orEmpty()
@@ -238,7 +243,7 @@ internal object MetaDetailsParser {
         array("videos").mapNotNull { element ->
             val video = element as? JsonObject ?: return@mapNotNull null
             val id = video.string("id") ?: return@mapNotNull null
-            val title = video.string("title") ?: video.string("name") ?: return@mapNotNull null
+            val title = video.text("title") ?: video.text("name") ?: return@mapNotNull null
             MetaVideo(
                 id = id,
                 title = title,
@@ -248,7 +253,7 @@ internal object MetaDetailsParser {
                 seasonPoster = video.string("seasonPoster") ?: video.string("season_poster_path"),
                 season = video.int("season"),
                 episode = video.int("episode"),
-                overview = video.string("overview") ?: video.string("description"),
+                overview = video.text("overview") ?: video.text("description"),
                 runtime = parseRuntimeMinutes((video["runtime"] as? JsonPrimitive)?.contentOrNull),
                 rating = video.string("rating")?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 },
                 streams = video.embeddedStreams(),
@@ -326,14 +331,14 @@ internal object MetaDetailsParser {
             MetaTrailer(
                 id = trailer.string("id")?.takeIf(String::isNotBlank) ?: normalizedKey,
                 key = normalizedKey,
-                name = trailer.string("name")?.takeIf(String::isNotBlank) ?: runBlocking { getString(Res.string.generic_trailer) },
+                name = trailer.text("name")?.takeIf(String::isNotBlank) ?: runBlocking { getString(Res.string.generic_trailer) },
                 site = trailer.string("site")?.takeIf(String::isNotBlank) ?: "YouTube",
                 size = trailer.int("size"),
                 type = trailer.string("type")?.takeIf(String::isNotBlank) ?: runBlocking { getString(Res.string.generic_trailer) },
                 official = trailer.boolean("official") == true,
                 publishedAt = trailer.string("published_at") ?: trailer.string("publishedAt"),
                 seasonNumber = trailer.int("seasonNumber") ?: trailer.int("season_number"),
-                displayName = trailer.string("displayName")?.takeIf(String::isNotBlank),
+                displayName = trailer.text("displayName")?.takeIf(String::isNotBlank),
             )
         }
 
