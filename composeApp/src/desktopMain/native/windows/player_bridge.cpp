@@ -83,6 +83,7 @@ namespace {
 HMODULE gModule = nullptr;
 constexpr UINT WM_NUVIO_TASK = WM_APP + 0x4E50;
 constexpr UINT_PTR NUVIO_TIMER_ID = 0x4E50;
+constexpr int MPV_LOG_LEVEL_ERROR = 20;
 
 // Caps on waiting for the player's own UI thread during teardown. Exceeding these means that
 // thread is wedged; shutdown gives up rather than blocking the caller forever.
@@ -885,6 +886,7 @@ void stopWebView2Warmup() {
 }
 
 class WindowsMpvWebPlayer : public std::enable_shared_from_this<WindowsMpvWebPlayer> {
+    bool audioErrorSeen = false;
     struct InitializationState {
         std::mutex mutex;
         std::condition_variable cv;
@@ -896,6 +898,7 @@ public:
     // ClearKey keys for FFmpeg's DASH/MP4/HLS demuxers (see clearKeyLavfOptions), set before
     // initialize() starts the UI thread that reads it. Never logged.
     std::string lavfOptions;
+    float initialProgressFraction = 0.0f;
 
     void initialize(
         HWND host,
@@ -946,8 +949,8 @@ public:
     static void joinOrDetach(std::thread &thread) {
         if (!thread.joinable()) return;
         auto finished = std::make_shared<std::atomic_bool>(false);
-        std::thread waiter([&thread, finished]() {
-            thread.join();
+        std::thread waiter([worker = std::move(thread), finished]() mutable {
+            worker.join();
             finished->store(true);
         });
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(kShutdownJoinTimeoutMs);
@@ -1256,6 +1259,10 @@ public:
     void selectAudioTrackId(int trackId) {
         std::lock_guard<std::mutex> lock(mpvMutex);
         if (!mpv) return;
+        if (trackId < 0) {
+            mpvApi().setPropertyString(mpv, "aid", "no");
+            return;
+        }
         int64_t id = trackId;
         mpvApi().setProperty(mpv, "aid", MPV_FORMAT_INT64, &id);
     }
@@ -1839,6 +1846,7 @@ private:
             setMpvOptionStringLocked("input-vo-keyboard", "no");
             setMpvOptionStringLocked("keep-open", "yes");
             setMpvOptionStringLocked("sub-ass-override", "no");
+            setMpvOptionStringLocked("stop-playback-on-init-failure", "no");
             setMpvOptionStringLocked("volume-max", "200");
             setMpvOptionStringLocked("vo", "gpu-next,gpu,");
             if (rtxVideoEnabled) {
@@ -1881,7 +1889,7 @@ private:
             setMpvOptionStringLocked("demuxer-seekable-cache", "yes");
             setMpvOptionStringLocked(
                 "stream-lavf-o",
-                "reconnect=1,reconnect_streamed=1,reconnect_on_network_error=1,reconnect_on_http_error=%23%408,429,500,502,503,504,reconnect_delay_max=15"
+                "reconnect=1,reconnect_on_network_error=1,reconnect_on_http_error=%23%408,429,500,502,503,504,reconnect_delay_max=15"
             );
             std::string shaderCacheDirectory = mpvShaderCacheDirectory();
             if (!shaderCacheDirectory.empty()) {
@@ -1915,11 +1923,16 @@ private:
                 throw std::runtime_error(std::string("mpv_initialize failed: ") + api.errorText(initResult));
             }
 
+            audioErrorSeen = false;
             std::vector<const char *> loadCommand = {"loadfile", sourceUrl.c_str()};
             std::string loadOptions;
-            if (initialPositionMs > 0) {
+            if (initialPositionMs > 0 || initialProgressFraction > 0) {
                 char startBuffer[64];
-                std::snprintf(startBuffer, sizeof(startBuffer), "start=%.3f", (double)initialPositionMs / 1000.0);
+                if (initialPositionMs > 0) {
+                    std::snprintf(startBuffer, sizeof(startBuffer), "start=%.3f", (double)initialPositionMs / 1000.0);
+                } else {
+                    std::snprintf(startBuffer, sizeof(startBuffer), "start=%.4f%%", initialProgressFraction * 100.0);
+                }
                 loadOptions = startBuffer;
                 loadCommand.push_back("replace");
                 loadCommand.push_back("-1");
@@ -2171,6 +2184,16 @@ private:
             if (event->event_id == MPV_EVENT_LOG_MESSAGE) {
                 const auto *message = static_cast<const mpv_event_log_message *>(event->data);
                 if (message) {
+                    if (message->log_level <= MPV_LOG_LEVEL_ERROR && message->text) {
+                        std::string prefix = message->prefix ? message->prefix : "";
+                        std::string text = message->text;
+                        std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                        if (prefix.rfind("ad", 0) == 0 || prefix.rfind("ao", 0) == 0 ||
+                            text.find("audio decoder") != std::string::npos ||
+                            text.find("audio output") != std::string::npos) {
+                            audioErrorSeen = true;
+                        }
+                    }
                     sendPlayerLog(message->prefix, message->log_level, message->text);
                 }
             }
@@ -2180,7 +2203,7 @@ private:
             if (event->event_id == MPV_EVENT_END_FILE) {
                 const auto *end = static_cast<const mpv_event_end_file *>(event->data);
                 if (end && end->reason == MPV_END_FILE_REASON_ERROR) {
-                    sendPlayerEvent("mpvEndFileError", end->error);
+                    sendPlayerEvent(audioErrorSeen ? "mpvEndFileAudioError" : "mpvEndFileError", end->error);
                 }
             }
         }
@@ -2541,10 +2564,21 @@ LRESULT CALLBACK containerWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPA
     }
 }
 
+std::mutex gPlayerMutex;
+std::unordered_map<jlong, std::shared_ptr<WindowsMpvWebPlayer>> gPlayers;
+jlong gNextPlayerHandle = 1;
+
+jlong registerPlayer(const std::shared_ptr<WindowsMpvWebPlayer> &player) {
+    std::lock_guard<std::mutex> lock(gPlayerMutex);
+    const jlong handle = gNextPlayerHandle++;
+    gPlayers.emplace(handle, player);
+    return handle;
+}
+
 std::shared_ptr<WindowsMpvWebPlayer> playerFromHandle(jlong handle) {
-    if (handle == 0) return nullptr;
-    auto *holder = reinterpret_cast<std::shared_ptr<WindowsMpvWebPlayer> *>(handle);
-    return holder ? *holder : nullptr;
+    std::lock_guard<std::mutex> lock(gPlayerMutex);
+    auto it = gPlayers.find(handle);
+    return it == gPlayers.end() ? nullptr : it->second;
 }
 
 } // namespace
@@ -2567,6 +2601,7 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
     jstring lavfOptions,
     jboolean playWhenReady,
     jlong initialPositionMs,
+    jfloat initialProgressFraction,
     jstring controlsPageUrl,
     jint decoderPriority,
     jboolean nvidiaRtxSuperResolutionEnabled,
@@ -2602,6 +2637,7 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
 
     auto player = std::make_shared<WindowsMpvWebPlayer>();
     player->lavfOptions = jstringToUtf8(env, lavfOptions);
+    player->initialProgressFraction = initialProgressFraction;
     try {
         player->initialize(
             hostHwnd,
@@ -2624,9 +2660,7 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
         return 0;
     }
 
-    auto *holder = new std::shared_ptr<WindowsMpvWebPlayer>(player);
-    jlong handle = (jlong)(intptr_t)holder;
-    return handle;
+    return registerPlayer(player);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
@@ -2647,11 +2681,14 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setWindowsDisplayS
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_dispose(JNIEnv *, jobject, jlong handle) {
-    if (handle == 0) return;
-    auto *holder = reinterpret_cast<std::shared_ptr<WindowsMpvWebPlayer> *>(handle);
-    std::shared_ptr<WindowsMpvWebPlayer> player = *holder;
-    delete holder;
-    if (player) player->shutdown();
+    std::shared_ptr<WindowsMpvWebPlayer> player;
+    {
+        std::lock_guard<std::mutex> lock(gPlayerMutex);
+        auto entry = gPlayers.extract(handle);
+        if (entry.empty()) return;
+        player = std::move(entry.mapped());
+    }
+    player->shutdown();
 }
 
 extern "C" JNIEXPORT void JNICALL

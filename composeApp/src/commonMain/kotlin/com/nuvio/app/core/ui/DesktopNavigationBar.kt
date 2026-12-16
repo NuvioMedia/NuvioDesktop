@@ -33,6 +33,7 @@ import com.nuvio.app.features.settings.NavBarStyle
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
 
+internal val DesktopNavLabelExpansion = 64.dp
 private val DesktopNavPillShape = RoundedCornerShape(50)
 private val DesktopNavTopSheenBrush = Brush.verticalGradient(
     listOf(
@@ -96,7 +97,7 @@ internal fun DesktopNavigationBar(
             viewportWidth > 1600.dp -> 30.dp
             else -> 28.dp
         }
-        val trackWidth = ((iconSize + 20.dp + 64.dp * labelFraction) * items.size + 8.dp).coerceAtMost(maxWidth)
+        val trackWidth = ((iconSize + 20.dp + DesktopNavLabelExpansion * labelFraction) * items.size + 8.dp).coerceAtMost(maxWidth)
         JellyNavigationBar(
             items = items,
             labelFraction = labelFraction,

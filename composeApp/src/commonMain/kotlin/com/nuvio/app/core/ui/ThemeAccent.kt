@@ -12,6 +12,10 @@ fun ThemeColorPalette.accentBrush(): Brush =
     if (accentGradient.size >= 2) Brush.linearGradient(accentGradient)
     else SolidColor(accentGradient.firstOrNull() ?: secondary)
 
+fun ThemeColorPalette.focusRingBrush(): Brush =
+    if (accentGradient.size >= 2) Brush.linearGradient(accentGradient)
+    else SolidColor(focusRing)
+
 fun Modifier.gradientMask(brush: Brush): Modifier =
     graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithCache {

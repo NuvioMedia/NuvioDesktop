@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nuvio.app.isDesktop
 import com.nuvio.app.core.ui.nuvio
 import kotlin.math.roundToInt
 
@@ -195,7 +196,7 @@ internal fun buildContextHints(
         }
 
         ControllerScreenType.Search -> buildList {
-            add(ControllerHintItem(XboxGlyph.X, xLabel ?: "Clear Search"))
+            if (xLabel != null || !isDesktop) add(ControllerHintItem(XboxGlyph.X, xLabel ?: "Clear Search"))
             add(ControllerHintItem(XboxGlyph.Y, yLabel ?: "Focus Search"))
             add(ControllerHintItem(XboxGlyph.LB_RB, "Tabs"))
             add(ControllerHintItem(XboxGlyph.Menu, "Navigation"))

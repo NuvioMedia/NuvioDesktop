@@ -76,7 +76,7 @@ internal fun PlayerScreenRuntime.showErrorUnlessSourceFallback(message: String?)
  * Returns `true` when a fallback was started and the error must not be shown yet.
  */
 internal fun PlayerScreenRuntime.tryNextUsenetReleaseAfterError(message: String?): Boolean {
-    if (usenetFallbackJob?.isActive == true) return true
+    if (sourceReplacementInProgress) return true
     val failedUrl = activeSourceUrl
     if (!UsenetPlayback.failedForGood(failedUrl)) return false
     val session = usenetFallbackSession?.takeIf { it.ownsPlayback(failedUrl) }
@@ -116,7 +116,7 @@ internal fun PlayerScreenRuntime.tryNextUsenetReleaseAfterError(message: String?
  * Returns `true` when a fallback was started and the error must not be shown yet.
  */
 internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: String?): Boolean {
-    if (sourceFallbackJob?.isActive == true) return true
+    if (sourceReplacementInProgress) return true
     val settings = playerSettingsUiState
     if (!settings.streamAutoPlayFallbackActive) return false
     if (!isIos && !isDesktop && settings.autoSwitchPlaybackEngineOnError) return false
@@ -145,6 +145,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
             )
             var polls = 0
             while (sourceFallbackAttempts < playerSettingsUiState.streamAutoPlayFallbackMaxSources) {
+                if (activeSourceUrl != failedUrl) return@launch
                 val state = PlayerStreamsRepository.sourceState.value
                 val next = nextSourceFallbackCandidate(
                     streams = state.groups.flatMap { it.streams },
@@ -178,6 +179,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
                         else -> null
                     }
                 }
+                if (activeSourceUrl != failedUrl) return@launch
                 val url = playable?.playableDirectUrl
                 if (playable == null || url.isNullOrBlank() || url == failedUrl) {
                     log.d { "Fallback source from ${next.addonName} has no playable link, trying the next one" }

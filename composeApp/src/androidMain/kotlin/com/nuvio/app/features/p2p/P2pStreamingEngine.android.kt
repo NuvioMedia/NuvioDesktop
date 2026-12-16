@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -164,6 +165,7 @@ actual object P2pStreamingEngine {
     private var engine: NuvioEngine? = null
     private var engineConfigurationKey: EngineConfigurationKey? = null
     private val knownTorrentIds = mutableSetOf<String>()
+    private val downloadStreamIds = mutableSetOf<String>()
     private var diagnosticRequestSequence = 0L
 
     fun initialize(context: Context) {
@@ -185,6 +187,9 @@ actual object P2pStreamingEngine {
                 _state.value !is P2pStreamingState.Connecting) {
                 "Torrent cache cannot be cleared during active playback"
             }
+            check(synchronized(lifecycleLock) { downloadStreamIds.isEmpty() }) {
+                "Torrent cache cannot be cleared while torrents are downloading"
+            }
             _cacheState.value = _cacheState.value.copy(isClearing = true)
             try {
                 val activeEngine = ensureEngine()
@@ -202,6 +207,47 @@ actual object P2pStreamingEngine {
             } finally {
                 _cacheState.value = _cacheState.value.copy(isClearing = false)
             }
+        }
+    }
+
+    actual suspend fun openDownloadStream(request: P2pStreamRequest): P2pDownloadStream = withContext(Dispatchers.IO) {
+        val torrentHash = canonicalP2pInfoHash(request.infoHash)
+        var opened: P2pDownloadStream? = null
+        while (opened == null) {
+            _state.first { currentTorrentId != torrentHash }
+            opened = startMutex.withLock {
+                cleanupJob?.join()
+                if (currentTorrentId == torrentHash) return@withLock null
+                ensureEngine().prepareDownloadStream(request, knownTorrentIds, DEFAULT_TRACKERS).also { stream ->
+                    synchronized(lifecycleLock) { downloadStreamIds += stream.id }
+                }
+            }
+        }
+        opened
+    }
+
+    actual suspend fun downloadStreamStats(streamId: String): P2pDownloadStreamStats? = withContext(Dispatchers.IO) {
+        val activeEngine = synchronized(lifecycleLock) {
+            engine.takeIf { streamId in downloadStreamIds }
+        } ?: return@withContext null
+        try {
+            activeEngine.readDownloadStats(streamId)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            Log.w(TAG, "Error sampling Nuvio Engine download stream", error)
+            null
+        }
+    }
+
+    actual suspend fun closeDownloadStream(streamId: String): Unit = withContext(NonCancellable + Dispatchers.IO) {
+        startMutex.withLock {
+            val (activeEngine, idle) = synchronized(lifecycleLock) {
+                if (!downloadStreamIds.remove(streamId)) return@withLock
+                engine to (downloadStreamIds.isEmpty() && currentStreamId == null)
+            }
+            stopPreparedStream(activeEngine, streamId)
+            if (idle) closeEngine(activeEngine)
         }
     }
 
@@ -446,7 +492,7 @@ actual object P2pStreamingEngine {
         detached.streamId?.let { streamId ->
             stopPreparedStream(detached.engine, streamId)
         }
-        if (shutdownEngine) {
+        if (shutdownEngine && synchronized(lifecycleLock) { downloadStreamIds.isEmpty() }) {
             closeEngine(detached.engine)
         }
     }
@@ -487,7 +533,9 @@ actual object P2pStreamingEngine {
             torrentProfile = settings.torrentProfile,
             cacheSize = settings.cacheSize,
         )
-        engine?.takeIf { engineConfigurationKey == configurationKey }?.let {
+        engine?.takeIf {
+            engineConfigurationKey == configurationKey || synchronized(lifecycleLock) { downloadStreamIds.isNotEmpty() }
+        }?.let {
             Log.i(
                 DIAGNOSTIC_TAG,
                 "engine reuse configuration=$configurationKey elapsedMs=${elapsedSince(startedAtMs)}",

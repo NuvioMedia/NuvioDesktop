@@ -6,6 +6,7 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -22,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +41,7 @@ import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.nuvioFocusBorder
 import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
 import com.nuvio.app.core.ui.nuvioCardDepth
-import com.nuvio.app.core.ui.nuvioDesktopDragScroll
+import com.nuvio.app.core.ui.ShelfRow
 import com.nuvio.app.features.details.MetaPerson
 import com.nuvio.app.features.details.castAvatarSharedTransitionKey
 import nuvio.composeapp.generated.resources.*
@@ -68,12 +69,11 @@ fun DetailCastSection(
             val sizing = castSectionSizing(maxWidth.value)
             val rowState = rememberLazyListState()
 
-            LazyRow(
+            ShelfRow(
                 state = rowState,
                 modifier = Modifier
                     .nuvioHorizontalScrollBleed(horizontalScrollPadding)
-                    .fillMaxWidth()
-                    .nuvioDesktopDragScroll(rowState),
+                    .fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = horizontalScrollPadding),
                 horizontalArrangement = Arrangement.spacedBy(sizing.avatarGap),
             ) {
@@ -145,6 +145,7 @@ private fun CastItem(
         Modifier
     }
     val clickInteractionSource = remember { MutableInteractionSource() }
+    val focused by clickInteractionSource.collectIsFocusedAsState()
 
     Column(
         modifier = modifier
@@ -152,7 +153,6 @@ private fun CastItem(
             .then(
                 if (onClick != null) {
                     Modifier
-                        .nuvioFocusBorder(CircleShape)
                         .clickable(
                         interactionSource = clickInteractionSource,
                         indication = null,
@@ -178,7 +178,7 @@ private fun CastItem(
                     shape = CircleShape,
                     surface = NuvioCardDepthSurface.Cast,
                 )
-                .nuvioFocusBorder(CircleShape),
+                .nuvioFocusBorder(CircleShape, focused),
             contentAlignment = Alignment.Center,
         ) {
             if (person.photo != null) {

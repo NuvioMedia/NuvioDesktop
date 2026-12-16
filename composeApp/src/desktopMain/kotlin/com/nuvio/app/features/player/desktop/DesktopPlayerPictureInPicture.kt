@@ -3,11 +3,11 @@ package com.nuvio.app.features.player.desktop
 import androidx.compose.ui.unit.IntSize
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.settings.AppIconRepository
+import com.nuvio.app.features.settings.windowIcons
 import java.awt.GraphicsEnvironment
 import java.awt.KeyboardFocusManager
 import java.awt.Rectangle
 import java.awt.Window
-import javax.imageio.ImageIO
 import javax.swing.SwingUtilities
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -37,6 +37,15 @@ internal object DesktopPlayerPictureInPicture {
 
     fun setController(value: NativePlayerController) = onEdt {
         controller = value
+    }
+
+    fun onSurfaceCreated(player: NativePlayerController) {
+        if (!isEnabled || controller !== player) return
+        val pipHost = pipWindow?.videoHolderPanel ?: return
+        if (!player.reparentSurface(pipHost)) {
+            log.w { "failed to attach the new player surface to PiP" }
+            clear()
+        }
     }
 
     fun setWindowTitle(title: String) = onEdt {
@@ -107,14 +116,13 @@ internal object DesktopPlayerPictureInPicture {
             updateWindowTitle(windowTitle)
             bounds = computeDefaultBounds(owner, aspectRatio)
             isAlwaysOnTop = true
-            isVisible = true
             AppIconRepository.ensureLoaded()
-            val iconKey = AppIconRepository.state.value.selected.key
+            val icon = AppIconRepository.state.value.selected
             runCatching {
-                val iconPath = "icons/app-icon-${iconKey}-transparent.png"
-                val stream = Thread.currentThread().contextClassLoader.getResourceAsStream(iconPath)
-                stream?.use { ImageIO.read(it) }?.let { image -> iconImages = listOf(image) }
-            }.onFailure { error -> log.w(error) { "failed to set PiP window icon key=$iconKey" } }
+                val images = icon.windowIcons()
+                if (images.isNotEmpty()) iconImages = images
+            }.onFailure { error -> log.w(error) { "failed to set PiP window icon key=${icon.key}" } }
+            isVisible = true
         }
         pipWindow = window
 

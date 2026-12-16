@@ -8,6 +8,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 
 @Composable
+internal expect fun DesktopHorizontalScrollbar(state: LazyListState, modifier: Modifier)
+
+@Composable
 internal expect fun NuvioDesktopVerticalScrollbar(
     state: LazyListState,
     modifier: Modifier = Modifier,

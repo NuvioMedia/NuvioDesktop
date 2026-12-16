@@ -1,6 +1,7 @@
 *.iml
 .kotlin
 .gradle
+gradle/gradle-daemon-jvm.properties
 **/build/
 !composeApp/src/**/kotlin/com/nuvio/app/core/build/
 !composeApp/src/**/kotlin/com/nuvio/app/core/build/**

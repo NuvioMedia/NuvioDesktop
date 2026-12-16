@@ -3,6 +3,7 @@ package com.nuvio.app.features.player
 import com.nuvio.app.features.addons.AddonEventDispatcher
 import com.nuvio.app.features.addons.AddonPlayerAction
 import com.nuvio.app.features.addons.AddonPlayerEventTarget
+import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingScrobbleAction
 import com.nuvio.app.features.tracking.TrackingScrobbleCoordinator
 import com.nuvio.app.features.tracking.TrackingScrobbleEvent
@@ -54,32 +55,52 @@ internal suspend fun recordExternalPlaybackProgress(
         ),
     )
     if (durationMs != null && durationMs > 0L) {
-        AddonEventDispatcher.player(
-            target = AddonPlayerEventTarget(type = session.contentType, videoId = session.videoId),
-            action = AddonPlayerAction.STOP,
-            currentTimeMs = if (result.endedByUser) result.positionMs else durationMs,
+        sendExternalPlaybackEvent(
+            session = session,
+            action = TrackingScrobbleAction.STOP,
+            positionMs = if (result.endedByUser) result.positionMs else durationMs,
             durationMs = durationMs,
         )
-        val media = buildTrackingMediaReference(
-            contentType = session.parentMetaType,
-            parentMetaId = session.parentMetaId,
-            videoId = session.videoId,
-            title = session.title,
-            seasonNumber = session.seasonNumber,
-            episodeNumber = session.episodeNumber,
-            episodeTitle = session.episodeTitle,
+    }
+}
+
+internal suspend fun sendExternalPlaybackEvent(
+    session: WatchProgressPlaybackSession,
+    action: TrackingScrobbleAction,
+    positionMs: Long,
+    durationMs: Long,
+    seek: Boolean = false,
+) {
+    if (session.profileId != ProfileRepository.activeProfileId || durationMs <= 0L) return
+    if (!seek) {
+        AddonEventDispatcher.player(
+            target = AddonPlayerEventTarget(type = session.contentType, videoId = session.videoId),
+            action = when (action) {
+                TrackingScrobbleAction.START -> AddonPlayerAction.START
+                TrackingScrobbleAction.PAUSE -> AddonPlayerAction.PAUSE
+                TrackingScrobbleAction.STOP -> AddonPlayerAction.STOP
+            },
+            currentTimeMs = positionMs,
+            durationMs = durationMs,
         )
-        if (media.hasResolvableIdentity) {
-            runCatching {
-                TrackingScrobbleCoordinator.scrobble(
-                    profileId = session.profileId,
-                    action = TrackingScrobbleAction.STOP,
-                    event = TrackingScrobbleEvent(
-                        media = media,
-                        progressPercent = (result.positionMs.toDouble() / durationMs.toDouble() * 100).coerceIn(0.0, 100.0),
-                    ),
-                )
-            }
-        }
+    }
+    val media = buildTrackingMediaReference(
+        contentType = session.parentMetaType,
+        parentMetaId = session.parentMetaId,
+        videoId = session.videoId,
+        title = session.title,
+        seasonNumber = session.seasonNumber,
+        episodeNumber = session.episodeNumber,
+        episodeTitle = session.episodeTitle,
+    )
+    if (!media.hasResolvableIdentity) return
+    val event = TrackingScrobbleEvent(
+        media = media,
+        progressPercent = (positionMs.toDouble() / durationMs * 100).coerceIn(0.0, 100.0),
+    )
+    if (seek) {
+        TrackingScrobbleCoordinator.scrobbleSeek(session.profileId, action, event)
+    } else {
+        TrackingScrobbleCoordinator.scrobble(session.profileId, action, event)
     }
 }

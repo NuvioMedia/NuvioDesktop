@@ -32,6 +32,7 @@ import com.nuvio.app.core.ui.NuvioAsyncImage
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioDesktopImageScaling
 import com.nuvio.app.core.ui.NuvioPosterWatchedOverlay
+import com.nuvio.app.features.library.LocalLibraryMembershipLookup
 import com.nuvio.app.core.ui.SkeletonPoster
 import com.nuvio.app.core.ui.desktopPosterHoverScale
 import com.nuvio.app.core.ui.nuvioCardDepth
@@ -183,7 +184,10 @@ private fun PosterGridTile(
                         )
                     }
                 }
-                NuvioPosterWatchedOverlay(isWatched = isWatched)
+                NuvioPosterWatchedOverlay(
+                    isWatched = isWatched,
+                    isInLibrary = LocalLibraryMembershipLookup.current.contains(item.id, item.type),
+                )
             }
             if (!hideLabels) {
                 Text(

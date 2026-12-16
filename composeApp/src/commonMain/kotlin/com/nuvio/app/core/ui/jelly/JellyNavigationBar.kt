@@ -54,6 +54,7 @@ internal fun JellyNavigationBar(
     val visualSelectedIndex = visualNavIndex(selectedIndex, items.size, isRtl)
     val motion = remember(items.size, isRtl) { JellyMotion(visualSelectedIndex, items.size) }
     val density = LocalDensity.current
+    val labelHeight = jellyTabLabelHeight(items, compactSize)
     val currentIsRtl by rememberUpdatedState(isRtl)
     LaunchedEffect(visualSelectedIndex, items.size) {
         motion.select(visualSelectedIndex)
@@ -126,7 +127,7 @@ internal fun JellyNavigationBar(
                             }
                         },
                     ) {
-                        JellyTabRow(items, labelFraction, motion, active = false, compactSize = compactSize, modifier = Modifier.matchParentSize(), horizontalLabels = horizontalLabels, iconSize = iconSize)
+                        JellyTabRow(items, labelHeight, labelFraction, motion, active = false, compactSize = compactSize, modifier = Modifier.matchParentSize(), horizontalLabels = horizontalLabels, iconSize = iconSize)
                     }
                     if (selectedIndex >= 0) {
                         Box(
@@ -141,11 +142,12 @@ internal fun JellyNavigationBar(
                                     ) { drawContent() }
                                 },
                         ) {
-                            JellyTabRow(items, labelFraction, motion, active = true, compactSize = compactSize, modifier = Modifier.matchParentSize(), horizontalLabels = horizontalLabels, iconSize = iconSize)
+                            JellyTabRow(items, labelHeight, labelFraction, motion, active = true, compactSize = compactSize, modifier = Modifier.matchParentSize(), horizontalLabels = horizontalLabels, iconSize = iconSize)
                         }
                     }
                     JellyTabTargets(
                         items,
+                        labelHeight,
                         labelFraction,
                         motion,
                         compactSize,

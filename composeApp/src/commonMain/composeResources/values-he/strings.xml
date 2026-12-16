@@ -2685,4 +2685,6 @@ Therefore, duplicate the values-he directory as values-iw. Keep both directories
     <string name="window_menu_window">חלון</string>
     <string name="window_menu_close">סגירת החלון</string>
     <string name="window_menu_minimize">מזעור</string>
+    <string name="player_android_libmpv_output_gpu_next_desc">רנדרר libmpv מודרני עם עיבוד באיכות גבוהה יותר.</string>
+    <string name="player_android_libmpv_output_gpu_desc">רנדרר תאימות למכשירים עם בעיות ב-GPU next.</string>
 </resources>

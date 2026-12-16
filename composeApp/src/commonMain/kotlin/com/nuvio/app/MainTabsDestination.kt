@@ -1,7 +1,7 @@
 package com.nuvio.app
 
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -34,10 +34,12 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.max
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.LocalNuvioBottomNavigationOverlayPadding
 import com.nuvio.app.core.ui.LocalNuvioNavBarScrollState
+import com.nuvio.app.core.ui.LocalVerticalBarWidth
 import com.nuvio.app.core.ui.NuvioNavBarScrollState
 import com.nuvio.app.core.ui.NuvioClassicNavigationBar
 import com.nuvio.app.core.ui.DesktopNavigationBar
@@ -231,6 +233,7 @@ internal fun MainTabsDestination(
                     navBarStyleSetting == NavBarStyle.ADAPTIVE
                 }
                 CompositionLocalProvider(
+                    LocalVerticalBarWidth provides if (useDesktopSidebar) contentStartPadding else LocalVerticalBarWidth.current,
                     LocalNuvioBottomNavigationOverlayPadding provides if (useNativeBottomTabs) 49.dp else if (!isDesktop && !isTabletLayout && navBarStyleSetting != NavBarStyle.CLASSIC) 72.dp else 0.dp,
                     LocalNuvioNavBarScrollState provides if (navBarUsesScrollState) navBarScrollState else null,
                 ) {
@@ -348,10 +351,10 @@ private fun DesktopHoverSidebarHost(
         else -> isSidebarHovered || isProfileStackVisible
     }
 
-    val animatedSidebarWidth by animateDpAsState(
-        targetValue = if (isSidebarExpanded) DesktopSidebarExpandedWidth else DesktopSidebarCollapsedWidth,
+    val expansion by animateFloatAsState(
+        targetValue = if (isSidebarExpanded) 1f else 0f,
         animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
-        label = "desktop_sidebar_width",
+        label = "desktop_sidebar_expansion",
     )
 
     DesktopHoverSidebar(
@@ -360,7 +363,12 @@ private fun DesktopHoverSidebarHost(
         onProfileSelected = onProfileSelected,
         onAddProfileRequested = onAddProfileRequested,
         sidebarExpanded = isSidebarExpanded,
-        sidebarWidth = animatedSidebarWidth,
+        sidebarWidth = lerp(DesktopSidebarCollapsedWidth, DesktopSidebarExpandedWidth, expansion),
+        backgroundAlpha = when {
+            selectedTab != AppScreenTab.Home -> 1f
+            navBarStyleSetting == NavBarStyle.EXPANDED -> 0f
+            else -> expansion
+        },
         hoverSource = sidebarHoverSource,
         profileStackVisible = isProfileStackVisible,
         onProfileStackVisibleChange = { isProfileStackVisible = it },

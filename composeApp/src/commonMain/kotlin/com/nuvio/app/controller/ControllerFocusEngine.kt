@@ -4,12 +4,17 @@
  */
 package com.nuvio.app.controller
 
+import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
@@ -30,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
@@ -56,7 +62,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.nuvio.app.controller.audio.ControllerSoundPlayer
 import com.nuvio.app.core.ui.LocalScreenActive
+import com.nuvio.app.core.ui.focusRingBrush
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.themePalette
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -1148,14 +1156,14 @@ object ControllerFocusEngine {
 
         return rows.map { list ->
             val sortedList = list.sortedBy { it.boundsInRoot.left }
-            val minTop = sortedList.minOf { it.boundsInRoot.top }
-            val maxBottom = sortedList.maxOf { it.boundsInRoot.bottom }
-            val avgCenterY = sortedList.map { it.boundsInRoot.center.y }.average().toFloat()
             val sample = sortedList.first()
+            val bounds = sortedList.map {
+                if (isHomeTabActive && it.rowLazyListState != null) it.unclippedBoundsInRoot else it.boundsInRoot
+            }
             FocusContentRow(
-                top = minTop,
-                bottom = maxBottom,
-                centerY = avgCenterY,
+                top = bounds.minOf { it.top },
+                bottom = bounds.maxOf { it.bottom },
+                centerY = bounds.map { it.center.y }.average().toFloat(),
                 nodes = sortedList,
                 groupKey = sample.groupKey,
                 rowLazyListState = sample.rowLazyListState,
@@ -1226,8 +1234,11 @@ object ControllerFocusEngine {
             _isTopBarVisibleByScroll.value = false
         }
 
+        val enteringNavigation = isHomeTabActive && !ControllerManager.isNavigationActive.value
+        val animateScroll = isHomeTabActive || activeVerticalScrollJob?.isActive != true
         activeVerticalScrollJob?.cancel()
         activeVerticalScrollJob = scope.launch {
+            if (enteringNavigation) withFrameNanos { }
             val vh = listState?.layoutInfo?.viewportSize?.height?.toFloat()
                 ?: gridState?.layoutInfo?.viewportSize?.height?.toFloat()
                 ?: 900f
@@ -1338,16 +1349,21 @@ object ControllerFocusEngine {
             }
 
             if (abs(delta) > 4f) {
-                // Center the newly focused row immediately. An animated scroll (300 ms) cannot
-                // finish between key repeats, so rows used to stay pinned at the screen edge where
-                // the ring was clipped and looked like it had disappeared.
-                if (listState != null) {
-                    runCatching { listState.scrollBy(delta) }
-                } else if (gridState != null) {
-                    runCatching { gridState.scrollBy(delta) }
-                } else if (scrollState != null) {
-                    runCatching { scrollState.scrollBy(delta) }
-                }
+                val container: ScrollableState? = listState ?: gridState ?: scrollState
+                container?.let { runCatching { it.focusScrollBy(delta, animated = animateScroll) } }
+            }
+        }
+    }
+
+    private suspend fun ScrollableState.focusScrollBy(delta: Float, animated: Boolean) {
+        scroll(MutatePriority.UserInput) {
+            if (!animated) {
+                scrollBy(delta)
+                return@scroll
+            }
+            var scrolled = 0f
+            animate(0f, delta, animationSpec = tween(200, easing = SnappyEaseOut)) { value, _ ->
+                scrolled += scrollBy(value - scrolled)
             }
         }
     }
@@ -1600,6 +1616,37 @@ object ControllerFocusEngine {
         return false
     }
 
+    private suspend fun revealHomeRow(
+        listState: LazyListState,
+        current: ControllerFocusNode,
+        direction: ControllerDirection,
+        distance: Float,
+    ) {
+        val step = if (direction == ControllerDirection.Down) 1 else -1
+        var target: ControllerFocusNode? = null
+        listState.scroll(MutatePriority.UserInput) {
+            var moved = 0f
+            AnimationState(0f).animateTo(step * distance, tween(200, easing = FastOutSlowInEasing)) {
+                moved += scrollBy(value - moved)
+                val rows = getComposedContentRows()
+                val index = rows.indexOfFirst { row -> row.nodes.any { it.id == current.id } }
+                val next = when {
+                    index >= 0 -> rows.getOrNull(index + step)
+                    step > 0 -> rows.firstOrNull()
+                    else -> rows.lastOrNull()
+                }
+                target = next?.let { selectBestTargetNodeInRow(current, it) }
+                if (target != null) cancelAnimation()
+            }
+        }
+        val node = target
+        if (node != null) {
+            focusNodeInternal(node, triggerScroll = true, direction = direction)
+        } else {
+            ensureValidFocus()
+        }
+    }
+
     private fun handleContentVerticalNavigation(
         current: ControllerFocusNode,
         direction: ControllerDirection,
@@ -1712,6 +1759,9 @@ object ControllerFocusEngine {
         val gridState = activeScroll?.lazyGridState
         val scrollState = activeScroll?.scrollState
         val scope = activeScroll?.scope ?: activeCoroutineScope ?: current.coroutineScope
+        val homeList = listState?.takeIf { isHomeTabActive }
+        val waitForScroll = activeVerticalScrollJob?.isActive == true &&
+            (homeList == null || current.boundsInRoot.height + 1f < current.unclippedBoundsInRoot.height)
 
         if (direction == ControllerDirection.Down) {
             if (isHomeTabActive) {
@@ -1731,10 +1781,7 @@ object ControllerFocusEngine {
                 (scrollState != null && scrollState.canScrollForward)
 
             if (canScrollDown && scope != null) {
-                // A held direction must not restart an in-flight scroll: cancelling the animation
-                // on every key repeat kept focus on a row that was about to be recycled, so the
-                // selection vanished and navigation crawled.
-                if (activeVerticalScrollJob?.isActive == true) return true
+                if (waitForScroll) return true
                 val vh = listState?.layoutInfo?.viewportSize?.height?.toFloat()
                     ?: gridState?.layoutInfo?.viewportSize?.height?.toFloat()
                     ?: 900f
@@ -1743,6 +1790,7 @@ object ControllerFocusEngine {
 
                 activeVerticalScrollJob?.cancel()
                 activeVerticalScrollJob = scope.launch {
+                    if (homeList != null) return@launch revealHomeRow(homeList, current, direction, scrollDistance)
                     val fallbackSpec = tween<Float>(200, easing = FastOutSlowInEasing)
                     if (listState != null) {
                         runCatching { listState.animateScrollBy(scrollDistance, fallbackSpec) }
@@ -1801,7 +1849,7 @@ object ControllerFocusEngine {
                 (scrollState != null && scrollState.canScrollBackward)
 
             if (canScrollUp && scope != null) {
-                if (activeVerticalScrollJob?.isActive == true) return true
+                if (waitForScroll) return true
                 val vh = listState?.layoutInfo?.viewportSize?.height?.toFloat()
                     ?: gridState?.layoutInfo?.viewportSize?.height?.toFloat()
                     ?: 900f
@@ -1814,6 +1862,7 @@ object ControllerFocusEngine {
 
                 activeVerticalScrollJob?.cancel()
                 activeVerticalScrollJob = scope.launch {
+                    if (homeList != null) return@launch revealHomeRow(homeList, current, direction, scrollDistance)
                     if (isAtTopBoundary) {
                         if (listState != null) runCatching { listState.animateScrollToItem(0, 0) }
                         else if (gridState != null) runCatching { gridState.animateScrollToItem(0, 0) }
@@ -2659,6 +2708,7 @@ fun Modifier.controllerFocusable(
         animationSpec = tween(durationMillis = 180),
         label = "controller_focus_sheen",
     )
+    val ringBrush = MaterialTheme.themePalette.focusRingBrush()
 
     this
         .bringIntoViewRequester(bringIntoViewRequester)
@@ -2794,8 +2844,8 @@ fun Modifier.controllerFocusable(
                 } else {
                     // Subtle Modern Focus Ring across all cards/elements:
                     // 1. Subtle drop shadow
-                    // 2. Soft diffused white glow (rgba(255, 255, 255, 0.45))
-                    // 3. Sleek thinner 1.6dp white primary border
+                    // 2. Soft diffused accent glow
+                    // 3. Sleek thinner 1.6dp accent border
                     val shadowStrokePx = 5.dp.toPx()
                     val glowStrokePx = 3.5f.dp.toPx()
                     val whiteBorderStrokePx = 1.6f.dp.toPx()
@@ -2809,12 +2859,13 @@ fun Modifier.controllerFocusable(
                         )
                         drawOutline(
                             outline = outline,
-                            color = Color.White.copy(alpha = 0.45f),
+                            brush = ringBrush,
+                            alpha = 0.45f,
                             style = Stroke(width = glowStrokePx),
                         )
                         drawOutline(
                             outline = outline,
-                            color = Color.White,
+                            brush = ringBrush,
                             style = Stroke(width = whiteBorderStrokePx),
                         )
                     } else {
@@ -2828,14 +2879,15 @@ fun Modifier.controllerFocusable(
                             style = Stroke(width = shadowStrokePx),
                         )
                         drawRoundRect(
-                            color = Color.White.copy(alpha = 0.45f),
+                            brush = ringBrush,
+                            alpha = 0.45f,
                             topLeft = Offset.Zero,
                             size = size,
                             cornerRadius = cr,
                             style = Stroke(width = glowStrokePx),
                         )
                         drawRoundRect(
-                            color = Color.White,
+                            brush = ringBrush,
                             topLeft = Offset.Zero,
                             size = size,
                             cornerRadius = cr,

@@ -198,10 +198,12 @@ internal class HandCursorController(private val window: ComposeWindow) : AWTEven
         val position = Offset(pointInContent.x * scale, pointInContent.y * scale)
         // Later owners are layers drawn above earlier ones (popups, dialogs): the topmost one under the
         // pointer decides, so a dialog never lets clicks targets behind it show the hand.
-        val owner = window.semanticsOwners.lastOrNull { owner ->
-            owner.rootSemanticsNode.boundsInWindow.contains(position)
-        } ?: return false
-        val target = findClickable(owner.rootSemanticsNode, position) ?: return false
+        val target = runCatching {
+            val owner = window.semanticsOwners.lastOrNull { owner ->
+                owner.rootSemanticsNode.boundsInWindow.contains(position)
+            } ?: return false
+            findClickable(owner.rootSemanticsNode, position)
+        }.getOrNull() ?: return false
         val config = target.config
         return !config.contains(SemanticsProperties.Disabled) &&
             !config.contains(SemanticsProperties.EditableText) &&
