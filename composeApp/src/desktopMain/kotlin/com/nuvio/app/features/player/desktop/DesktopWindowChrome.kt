@@ -24,19 +24,18 @@ internal fun configureMacosWindowBeforePeer(window: ComposeWindow) {
     }
 }
 
-internal fun applyNativeDesktopWindowChrome(window: Window) {
-    if (DesktopHostOs.current != DesktopHostOs.WINDOWS || !window.isDisplayable) return
-    applyWindowsWindowChrome(window)
-}
-
-private fun applyWindowsWindowChrome(window: Window) {
-    runCatching {
+/** Returns the HWND only when the Compose caption can replace the system caption. */
+internal fun applyNativeDesktopWindowChrome(window: Window, extendTitleBar: Boolean): Long? {
+    if (DesktopHostOs.current != DesktopHostOs.WINDOWS || !window.isDisplayable) return null
+    return runCatching {
+        val hwnd = AwtNativeViewResolver.resolveNativeViewPointer(window)
         NativePlayerBridge.applyWindowChrome(
-            windowHwnd = AwtNativeViewResolver.resolveNativeViewPointer(window),
+            windowHwnd = hwnd,
             darkMode = true,
             captionColorRgb = NuvioWindowBackgroundRgb,
             borderColorRgb = NuvioWindowBackgroundRgb,
             textColorRgb = NuvioWindowTextRgb,
         )
-    }
+        hwnd.takeIf { extendTitleBar && NativePlayerBridge.extendContentIntoTitleBar(it) }
+    }.getOrNull()
 }

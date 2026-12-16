@@ -107,6 +107,9 @@ internal object NativePlayerBridge {
     external fun addSubtitleUrl(handle: Long, url: String)
     external fun clearExternalSubtitles(handle: Long)
     external fun clearExternalSubtitlesAndSelect(handle: Long, trackId: Int)
+    external fun extendContentIntoTitleBar(windowHwnd: Long): Boolean
+    external fun setTitleBarSearchBounds(windowHwnd: Long, left: Int, top: Int, right: Int, bottom: Int)
+    external fun setTitleBarDragSize(windowHwnd: Long, width: Int, height: Int)
     external fun applyWindowChrome(
         windowHwnd: Long,
         darkMode: Boolean,

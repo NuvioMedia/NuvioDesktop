@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.PlatformWindowInsets
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.player.desktop.DesktopHostOs
+import com.nuvio.app.features.player.desktop.WindowsTitleBarHeight
 
 internal actual val nuvioPlatformExtraTopPadding: Dp = 0.dp
 internal actual val nuvioPlatformExtraBottomPadding: Dp = 0.dp
@@ -29,15 +30,17 @@ internal actual fun platformPhysicalTopInset(): Dp = 0.dp
 @Composable
 internal fun ProvideDesktopWindowInsets(
     isFullscreen: Boolean,
+    windowsTitleBar: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    if (DesktopHostOs.current != DesktopHostOs.MACOS) {
-        content()
-        return
+    val height = when {
+        windowsTitleBar -> WindowsTitleBarHeight
+        DesktopHostOs.current == DesktopHostOs.MACOS -> 28.dp
+        else -> 0.dp
     }
 
     val inheritedInsets = LocalPlatformWindowInsets.current
-    val titleBarTop = rememberUpdatedState(with(LocalDensity.current) { if (isFullscreen) 0 else 28.dp.roundToPx() })
+    val titleBarTop = rememberUpdatedState(with(LocalDensity.current) { if (isFullscreen) 0 else height.roundToPx() })
     val windowInsets = remember(inheritedInsets) {
         object : PlatformWindowInsets by inheritedInsets {
             override val captionBar = inheritedInsets.captionBar.withTopInset(titleBarTop)

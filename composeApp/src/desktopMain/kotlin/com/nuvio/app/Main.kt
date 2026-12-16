@@ -12,7 +12,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import org.jetbrains.compose.resources.painterResource
@@ -36,6 +38,8 @@ import com.nuvio.app.features.player.desktop.DesktopHostOs
 import com.nuvio.app.features.player.desktop.DesktopWindowGeometry
 import com.nuvio.app.features.player.desktop.DesktopWindowModeStorage
 import com.nuvio.app.features.player.desktop.NativePlayerBridge
+import com.nuvio.app.features.player.desktop.WindowsCaptionBackdrop
+import com.nuvio.app.features.player.desktop.WindowsTitleBar
 import com.nuvio.app.features.player.desktop.applyNativeDesktopWindowChrome
 import com.nuvio.app.features.player.desktop.configureMacosWindowBeforePeer
 import com.nuvio.app.features.player.desktop.installDesktopAppFullscreenShortcuts
@@ -144,8 +148,9 @@ fun main(args: Array<String>) {
                 WindowsAppShortcutIconUpdater.refreshCachedIcon(appIconState.selected)
             }
 
+            var captionHwnd by remember(window) { mutableStateOf<Long?>(null) }
             LaunchedEffect(window) {
-                applyNativeDesktopWindowChrome(window)
+                captionHwnd = applyNativeDesktopWindowChrome(window, extendTitleBar = smokePlayerUrl == null)
                 installLinuxExtendedMouseButtons()
                 installWindowsTouchScroll()
                 // Windows fullscreen is emulated natively and isn't reflected by
@@ -218,15 +223,22 @@ fun main(args: Array<String>) {
                         .platformTouchScroll()
                         .macosTitleBarDoubleClick(window = window, windowState = windowState),
                 ) {
+                    val fullscreen = fullscreenController.isFullscreen(window, windowState)
                     ProvideDesktopWindowInsets(
-                        isFullscreen = windowState.placement == WindowPlacement.Fullscreen,
+                        isFullscreen = fullscreen,
+                        windowsTitleBar = captionHwnd != null,
                     ) {
                         CompositionLocalProvider(
                             LocalLaunchIcon provides appIconState.selected,
                             LocalAppIconPreview provides ::windowsIconPreview,
                         ) {
-                            MiddleClickAutoscroll { App() }
+                            WindowsCaptionBackdrop(enabled = captionHwnd != null && !fullscreen) {
+                                MiddleClickAutoscroll { App() }
+                            }
                         }
+                    }
+                    captionHwnd?.let { hwnd ->
+                        if (!fullscreen) WindowsTitleBar(hwnd, windowState, closeApplication)
                     }
                 }
             } else {

@@ -1,5 +1,8 @@
 package com.nuvio.app.features.player.desktop
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowState
@@ -78,7 +81,7 @@ internal class DesktopAppFullscreenController(
     private var restoreWindowPlacement: WindowPlacement = WindowPlacement.Floating,
 ) {
     private val log = Logger.withTag("DesktopAppFullscreen")
-    private var windowsFullscreenState: WindowsFullscreenState? = null
+    private var windowsFullscreenState by mutableStateOf<WindowsFullscreenState?>(null)
 
     fun toggle(window: Window, windowState: WindowState) {
         when (DesktopHostOs.current) {

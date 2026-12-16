@@ -3,6 +3,7 @@
 #endif
 #include <windows.h>
 #include <windowsx.h>
+#include "extended_title_bar.h"
 #include <d3d11.h>
 #include <dwmapi.h>
 #include <shlobj.h>
@@ -3146,6 +3147,36 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_clearExternalSubtitlesAndSelect(JNIEnv *, jobject, jlong handle, jint trackId) {
     auto player = playerFromHandle(handle);
     if (player) player->removeExternalSubtitlesAndSelect(trackId);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_extendContentIntoTitleBar(
+    JNIEnv *, jobject, jlong windowHwnd
+) {
+    return nuvio::extendContentIntoTitleBar(reinterpret_cast<HWND>(windowHwnd)) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setTitleBarSearchBounds(
+    JNIEnv *, jobject, jlong windowHwnd, jint left, jint top, jint right, jint bottom
+) {
+    const auto hwnd = reinterpret_cast<HWND>(windowHwnd);
+    if (right <= left || bottom <= top) {
+        RemovePropW(hwnd, nuvio::searchStartKey);
+        RemovePropW(hwnd, nuvio::searchEndKey);
+        return;
+    }
+    SetPropW(hwnd, nuvio::searchStartKey, reinterpret_cast<HANDLE>(MAKEWPARAM(left, top)));
+    SetPropW(hwnd, nuvio::searchEndKey, reinterpret_cast<HANDLE>(MAKEWPARAM(right, bottom)));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setTitleBarDragSize(
+    JNIEnv *, jobject, jlong windowHwnd, jint width, jint height
+) {
+    const auto hwnd = reinterpret_cast<HWND>(windowHwnd);
+    SetPropW(hwnd, nuvio::dragSizeKey, reinterpret_cast<HANDLE>(MAKEWPARAM(width, height)));
+    PostMessageW(hwnd, nuvio::updateDragSurface, 0, 0);
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -16,10 +16,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowState
 import com.nuvio.app.features.player.desktop.DesktopHostOs
+import com.nuvio.app.features.player.desktop.WindowsTitleBar
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import kotlin.test.Test
@@ -33,13 +38,39 @@ class DesktopWindowInsetsTest {
     @Test
     fun titleBarClearanceSurvivesScalingAndFullscreenWithoutMovingTheBackdropOrResettingContent() {
         assumeTrue(DesktopHostOs.current == DesktopHostOs.MACOS)
+        verifyTitleBarInsets(windows = false, expectedTop = 56f)
+    }
+
+    @Test
+    fun extendedWindowsCaptionClearsControlsWithoutMovingBackdrop() {
+        verifyTitleBarInsets(windows = true, expectedTop = 96f)
+    }
+
+    @Test
+    fun windowsCaptionButtonsControlTheWindow() {
+        assumeTrue(DesktopHostOs.current == DesktopHostOs.WINDOWS)
+        val state = WindowState(placement = WindowPlacement.Floating, width = 900.dp)
+        var closeRequests = 0
+        compose.setContent { WindowsTitleBar(0L, state) { closeRequests++ } }
+
+        compose.onNodeWithContentDescription("Maximize").performClick()
+        compose.runOnIdle { assertEquals(WindowPlacement.Maximized, state.placement) }
+        compose.onNodeWithContentDescription("Restore").performClick()
+        compose.runOnIdle { assertEquals(WindowPlacement.Floating, state.placement) }
+        compose.onNodeWithContentDescription("Minimize").performClick()
+        compose.runOnIdle { assertEquals(true, state.isMinimized) }
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.runOnIdle { assertEquals(1, closeRequests) }
+    }
+
+    private fun verifyTitleBarInsets(windows: Boolean, expectedTop: Float) {
         val fullscreen = mutableStateOf(false)
         val uiScale = mutableFloatStateOf(1f)
         var contentIdentity: Any? = null
 
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(2f)) {
-                ProvideDesktopWindowInsets(isFullscreen = fullscreen.value) {
+                ProvideDesktopWindowInsets(isFullscreen = fullscreen.value, windowsTitleBar = windows) {
                     val identity = remember { Any() }
                     SideEffect { contentIdentity = identity }
                     NuvioTheme(desktopUiScale = uiScale.floatValue) {
@@ -56,12 +87,12 @@ class DesktopWindowInsetsTest {
         }
 
         assertTop("backdrop", 0f)
-        assertTop("control", 56f)
+        assertTop("control", expectedTop)
         val initialIdentity = contentIdentity
         val initialControlWidth = compose.onNodeWithTag("control").fetchSemanticsNode().boundsInRoot.width
 
         compose.runOnIdle { uiScale.floatValue = 1.18f }
-        assertTop("control", 56f)
+        assertTop("control", expectedTop)
         assertEquals(
             initialControlWidth * 1.18f,
             compose.onNodeWithTag("control").fetchSemanticsNode().boundsInRoot.width,
@@ -75,7 +106,7 @@ class DesktopWindowInsetsTest {
 
         compose.runOnIdle { fullscreen.value = false }
         assertTop("backdrop", 0f)
-        assertTop("control", 56f)
+        assertTop("control", expectedTop)
         assertSame(initialIdentity, contentIdentity)
     }
 
