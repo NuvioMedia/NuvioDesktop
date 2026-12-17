@@ -10,6 +10,7 @@ import coil3.fetch.SourceFetchResult
 import coil3.request.Options
 import coil3.request.maxBitmapSize
 import coil3.size.Precision
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
@@ -63,22 +64,31 @@ internal class HighQualitySkiaImageDecoder(
                 scale = options.scale,
                 maxSize = options.maxBitmapSize,
             )
+            val crop = options.extras[DesktopPosterCropKey] == true
+            val cropScale = if (crop && multiplier > 1.0) 1.0 / multiplier else 1.0
             if (options.precision == Precision.INEXACT) {
                 multiplier = multiplier.coerceAtMost(1.0)
             }
 
-            val dstWidth = (multiplier * srcWidth).toInt().coerceAtLeast(1)
-            val dstHeight = (multiplier * srcHeight).toInt().coerceAtLeast(1)
-            val isDownscaled = dstWidth < srcWidth || dstHeight < srcHeight
+            fun scaledSize(pixels: Int): Int {
+                val size = multiplier * pixels
+                return (if (crop) size.roundToInt() else size.toInt()).coerceAtLeast(1)
+            }
+            val scaledWidth = scaledSize(srcWidth)
+            val scaledHeight = scaledSize(srcHeight)
+            val dstWidth = if (crop) (target.first * cropScale).roundToInt().coerceIn(1, scaledWidth) else scaledWidth
+            val dstHeight = if (crop) (target.second * cropScale).roundToInt().coerceIn(1, scaledHeight) else scaledHeight
+            val isDownscaled = scaledWidth < srcWidth || scaledHeight < srcHeight
 
             val bitmap = Bitmap()
             try {
                 bitmap.allocN32Pixels(dstWidth, dstHeight)
                 Canvas(bitmap).use { canvas ->
+                    if (crop) canvas.translate((dstWidth - scaledWidth) / 2f, (dstHeight - scaledHeight) / 2f)
                     canvas.drawImageRect(
                         image = skiaImage,
                         src = SkiaRect.makeWH(srcWidth.toFloat(), srcHeight.toFloat()),
-                        dst = SkiaRect.makeWH(dstWidth.toFloat(), dstHeight.toFloat()),
+                        dst = SkiaRect.makeWH(scaledWidth.toFloat(), scaledHeight.toFloat()),
                         samplingMode = if (isDownscaled) {
                             FilterMipmap(FilterMode.LINEAR, MipmapMode.LINEAR)
                         } else {

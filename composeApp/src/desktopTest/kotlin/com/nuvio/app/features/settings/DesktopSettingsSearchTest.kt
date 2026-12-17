@@ -19,9 +19,13 @@ import com.nuvio.app.controller.controllerInputEnabled
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.ui.DesktopEscapeShortcut
 import com.nuvio.app.core.ui.NuvioTheme
+import com.nuvio.app.core.ui.automaticPosterResolution
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.settings_advanced_controller_input
 import nuvio.composeapp.generated.resources.settings_playback_decoder_priority
+import nuvio.composeapp.generated.resources.settings_poster_resolution
+import nuvio.composeapp.generated.resources.settings_poster_resolution_auto
+import nuvio.composeapp.generated.resources.settings_poster_resolution_original
 import org.jetbrains.compose.resources.stringResource
 import org.junit.Rule
 import kotlin.test.Test
@@ -32,6 +36,35 @@ import kotlin.test.assertNull
 class DesktopSettingsSearchTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun searchFindsPosterResolutionAndSavesTheDevicePreference() {
+        val original = automaticPosterResolution
+        lateinit var title: String
+        lateinit var automatic: String
+        lateinit var full: String
+        compose.setContent {
+            NuvioTheme {
+                title = stringResource(Res.string.settings_poster_resolution)
+                automatic = stringResource(Res.string.settings_poster_resolution_auto)
+                full = stringResource(Res.string.settings_poster_resolution_original)
+                SettingsScreen()
+            }
+        }
+        try {
+            compose.onNode(hasSetTextAction()).performTextInput(title)
+            compose.onNode(hasText(title) and !hasSetTextAction()).performClick()
+            for (enabled in listOf(!original, original)) {
+                compose.onNode(hasText(if (enabled) automatic else full)).performScrollTo().performClick()
+                compose.runOnIdle {
+                    assertEquals(enabled, automaticPosterResolution)
+                    assertEquals(enabled, DesktopStorage.store("nuvio_desktop_posters").getBoolean("automatic_resolution"))
+                }
+            }
+        } finally {
+            automaticPosterResolution = original
+        }
+    }
 
     @Test
     fun searchFindsTheControllerSwitchAndSavesChanges() {

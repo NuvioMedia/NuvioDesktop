@@ -4,7 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,6 +21,10 @@ import coil3.request.ImageRequest
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.NuvioDesktopImageScaling
+import com.nuvio.app.core.ui.NuvioPosterShape
+import com.nuvio.app.core.ui.aspectRatio
+import com.nuvio.app.core.ui.automaticPosterResolution
+import com.nuvio.app.core.ui.posterScalingForSize
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.cio.CIO
@@ -379,7 +383,21 @@ internal actual fun CollectionCardRemoteImage(
             .build()
     }
 
-    Box(modifier = modifier.hoverable(hoverInteractionSource)) {
+    BoxWithConstraints(modifier = modifier.hoverable(hoverInteractionSource)) {
+        val scaling = if (
+            automaticPosterResolution && contentScale == ContentScale.Crop &&
+            displayImageUrl == staticImageUrl && !displayImageUrl.substringBefore('?').endsWith(".gif", ignoreCase = true) &&
+            constraints.hasFixedWidth && constraints.hasFixedHeight && constraints.maxHeight > 0
+        ) {
+            val shape = when {
+                constraints.maxWidth > constraints.maxHeight -> NuvioPosterShape.Landscape
+                constraints.maxWidth < constraints.maxHeight -> NuvioPosterShape.Poster
+                else -> NuvioPosterShape.Square
+            }
+            posterScalingForSize(constraints.maxWidth.toFloat(), shape.aspectRatio)
+        } else {
+            NuvioDesktopImageScaling.Card
+        }
         // Stacked Base Layer: uses NuvioAsyncImage with desktop high-quality background downscaling
         AsyncImage(
             model = request,
@@ -387,7 +405,7 @@ internal actual fun CollectionCardRemoteImage(
             modifier = Modifier.matchParentSize(),
             contentScale = contentScale,
             filterQuality = FilterQuality.Medium,
-            desktopImageScaling = NuvioDesktopImageScaling.Card,
+            desktopImageScaling = scaling,
         )
 
         val animatedFrame = composeBitmap

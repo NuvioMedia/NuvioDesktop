@@ -11,12 +11,11 @@ import androidx.compose.ui.layout.ContentScale
 import coil3.ImageLoader
 import coil3.compose.AsyncImagePainter
 
-internal const val DesktopCardDecodeSizePx = 640
-
-internal enum class NuvioDesktopImageScaling {
-    Auto,
-    Card,
-    Disabled,
+internal sealed interface NuvioDesktopImageScaling {
+    data object Auto : NuvioDesktopImageScaling
+    data object Card : NuvioDesktopImageScaling
+    data object Disabled : NuvioDesktopImageScaling
+    data class Poster(val widthPx: Int, val heightPx: Int) : NuvioDesktopImageScaling
 }
 
 /** Desktop only: how animated GIF / WebP artwork plays. Other platforms already animate. */

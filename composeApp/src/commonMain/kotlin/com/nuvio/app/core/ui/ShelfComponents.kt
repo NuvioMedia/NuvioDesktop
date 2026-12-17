@@ -694,7 +694,7 @@ fun NuvioPosterCard(
                     contentDescription = title,
                     modifier = Modifier.matchParentSize(),
                     contentScale = ContentScale.Crop,
-                    desktopImageScaling = NuvioDesktopImageScaling.Card,
+                    desktopImageScaling = desktopPosterScaling(effectiveBasePosterWidthDp, shape),
                     desktopAnimation = posterCardStyle.animatedArtworkMode.toDesktopAnimation(),
                 )
             } else {
@@ -857,7 +857,7 @@ private fun NuvioViewAllPill(
 }
 
 internal const val NuvioDesktopCatalogShelfPosterScale = 1.4f
-private const val DesktopPosterHoverScale = 1.045f
+internal const val DesktopPosterHoverScale = 1.045f
 
 internal fun desktopCatalogShelfPosterBaseWidthDp(
     basePosterWidthDp: Int,
@@ -910,7 +910,7 @@ internal fun Modifier.nuvioShelfHoverOverdraw(inset: Dp): Modifier {
     }
 }
 
-private val NuvioPosterShape.aspectRatio: Float
+internal val NuvioPosterShape.aspectRatio: Float
     get() = when (this) {
         NuvioPosterShape.Poster -> 0.675f
         NuvioPosterShape.Square -> 1f
@@ -943,7 +943,7 @@ private fun catalogLogoOverlaySize(
         }
     }
 
-private fun NuvioPosterShape.cardWidth(basePosterWidthDp: Int): Dp =
+internal fun NuvioPosterShape.cardWidth(basePosterWidthDp: Int): Dp =
     when (this) {
         NuvioPosterShape.Poster -> basePosterWidthDp.dp
         NuvioPosterShape.Square -> basePosterWidthDp.dp
