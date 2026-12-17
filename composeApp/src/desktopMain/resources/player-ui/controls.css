@@ -2795,6 +2795,80 @@ button:disabled {
   gap: 6px;
 }
 
+#speedModal .track-list {
+  max-height: min(420px, calc(100vh - clamp(240px, 30vh, 300px)));
+}
+
+.speed-custom {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 12px 4px;
+  border-top: 1px solid rgba(255, 255, 255, .12);
+}
+
+.speed-custom-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.speed-custom-label {
+  color: rgba(255, 255, 255, .74);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+}
+
+.speed-custom-value {
+  color: #fff;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.speed-slider {
+  --speed-position: 20%;
+  width: 100%;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.speed-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background:
+    var(--theme-accent-gradient, linear-gradient(var(--theme-accent), var(--theme-accent)))
+      left center / var(--speed-position) 100% no-repeat,
+    rgba(255, 255, 255, .26);
+}
+
+.speed-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -7px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, .4);
+}
+
+.speed-slider:focus-visible {
+  outline: none;
+}
+
+.speed-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px var(--theme-focus);
+}
+
 
 .audio-rail-panel .track-list,
 .subtitle-rail-panel .track-list,

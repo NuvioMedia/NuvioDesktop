@@ -313,6 +313,13 @@
         <div class="track-panel audio-rail-panel">
           <div class="track-header" id="speedPanelTitle">Playback Speed</div>
           <div class="track-list" id="speedOptionList"></div>
+          <div class="speed-custom">
+            <div class="speed-custom-header">
+              <label class="speed-custom-label" id="speedCustomLabel" for="speedSlider">Custom speed</label>
+              <span class="speed-custom-value" id="speedCustomValue">1x</span>
+            </div>
+            <input id="speedSlider" class="speed-slider" type="range" min="0.25" max="4" step="0.05" value="1" aria-label="Custom playback speed">
+          </div>
         </div>
       </section>
       <section class="modal-layer player-rail-modal" id="audioModal" aria-label="Audio tracks" hidden>

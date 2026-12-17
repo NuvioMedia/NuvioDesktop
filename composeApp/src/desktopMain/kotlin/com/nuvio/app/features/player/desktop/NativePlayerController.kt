@@ -20,6 +20,7 @@ import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.MpvErrorLog
 import com.nuvio.app.features.player.PlayerEngineController
 import com.nuvio.app.features.player.PlayerMediaInfo
+import com.nuvio.app.features.player.nextPlaybackSpeed
 import com.nuvio.app.features.player.mpvHttpStatusCode
 import com.nuvio.app.features.player.mpvMediaInfo
 import com.nuvio.app.features.player.PlayerPlaybackSnapshot
@@ -815,9 +816,8 @@ internal class NativePlayerController(
     private fun cycleFallbackSpeed() {
         val current = handle
         if (current == 0L) return
-        val speeds = listOf(1f, 1.25f, 1.5f, 2f)
         val currentSpeed = NativePlayerBridge.speed(current)
-        val next = speeds.firstOrNull { it > currentSpeed + 0.01f } ?: speeds.first()
+        val next = nextPlaybackSpeed(currentSpeed)
         NativePlayerBridge.setSpeed(current, next)
     }
 
@@ -1640,6 +1640,8 @@ private fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRea
         appendJsonField("p2pConsentCancelLabel", p2pConsentCancelLabel)
         append(',')
         appendJsonField("speedPanelTitle", speedPanelTitle)
+        append(',')
+        appendJsonField("speedCustomLabel", speedCustomLabel)
         append(',')
         appendJsonField("audioTracksPanelTitle", audioTracksPanelTitle)
         append(',')

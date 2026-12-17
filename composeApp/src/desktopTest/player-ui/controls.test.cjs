@@ -156,3 +156,42 @@ test("the wheel leaves scrolling inside player menus alone", async t => {
   await page.dispatchEvent("#audioTrackList", "wheel", { deltaY: 100 });
   assert.deepEqual(await commands(page), []);
 });
+
+test("speed panel lists speeds above 2x and applies them", async t => {
+  const page = await player(t);
+  await page.click('[data-command="speed"]');
+  await page.clock.runFor(300);
+  assert.equal(await page.locator("#speedModal").isVisible(), true);
+  const labels = await page.locator("#speedOptionList .track-label").allTextContents();
+  assert.deepEqual(labels.slice(-3), ["2.5x", "3x", "4x"]);
+  await page.locator("#speedOptionList .track-row").last().click();
+  assert.deepEqual(await page.evaluate(() => window.events.splice(0)
+    .filter(event => event.type === "setPlaybackSpeed")
+    .map(event => [event.type, event.value])), [["setPlaybackSpeed", 4]]);
+});
+
+test("custom speed slider sends speeds above 2x and updates its label", async t => {
+  const page = await player(t);
+  await page.click('[data-command="speed"]');
+  await page.clock.runFor(300);
+  await page.focus("#speedSlider");
+  assert.equal(await page.locator("#speedCustomValue").textContent(), "1x");
+  await page.keyboard.press("End");
+  assert.equal(await page.locator("#speedCustomValue").textContent(), "4x");
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await page.locator("#speedCustomValue").textContent(), "3.9x");
+  assert.deepEqual(await page.evaluate(() => window.events.splice(0)
+    .filter(event => event.type === "setPlaybackSpeed")
+    .map(event => [event.type, event.value])), [
+      ["setPlaybackSpeed", 4],
+      ["setPlaybackSpeed", 3.95],
+      ["setPlaybackSpeed", 3.9],
+    ]);
+  await page.keyboard.press("Escape");
+  await page.focus("#playerRoot");
+  await page.keyboard.press("Shift+Period");
+  assert.deepEqual(await page.evaluate(() => window.events.splice(0)
+    .filter(event => event.type === "setPlaybackSpeed")
+    .map(event => [event.type, event.value])), [["setPlaybackSpeed", 4]]);
+});

@@ -2321,6 +2321,7 @@
     <string name="compose_player_more_actions">Más controles</string>
     <string name="compose_player_fewer_actions">Menos controles</string>
     <string name="compose_player_speed">Velocidad de reproducción</string>
+    <string name="compose_player_speed_custom">Velocidad personalizada</string>
     <string name="compose_player_show_elapsed_time">Mostrar tiempo transcurrido</string>
     <string name="compose_player_show_remaining_time">Mostrar tiempo restante</string>
     <string name="compose_player_brightness">Brillo</string>
