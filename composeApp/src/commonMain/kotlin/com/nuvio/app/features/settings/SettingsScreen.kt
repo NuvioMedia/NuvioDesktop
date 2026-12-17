@@ -474,6 +474,7 @@ fun SettingsScreen(
                         homescreenHeroEnabled = homescreenSettingsUiState.heroEnabled,
                         homescreenShowCatalogType = homescreenSettingsUiState.showCatalogType,
                         homescreenHideUnreleasedContent = homescreenSettingsUiState.hideUnreleasedContent,
+                        homescreenOnlyMoviesWithMinimumQualitySources = homescreenSettingsUiState.onlyMoviesWithMinimumQualitySources,
                         homescreenFollowAddonsOrder = homescreenSettingsUiState.followAddonsOrder,
                         homescreenItems = homescreenSettingsUiState.items,
                         homescreenCatalogLoading = addonManifestsLoading,
@@ -524,6 +525,7 @@ fun SettingsScreen(
                         homescreenHeroEnabled = homescreenSettingsUiState.heroEnabled,
                         homescreenShowCatalogType = homescreenSettingsUiState.showCatalogType,
                         homescreenHideUnreleasedContent = homescreenSettingsUiState.hideUnreleasedContent,
+                        homescreenOnlyMoviesWithMinimumQualitySources = homescreenSettingsUiState.onlyMoviesWithMinimumQualitySources,
                         homescreenFollowAddonsOrder = homescreenSettingsUiState.followAddonsOrder,
                         homescreenItems = homescreenSettingsUiState.items,
                         homescreenCatalogLoading = addonManifestsLoading,
@@ -587,6 +589,7 @@ private fun MobileSettingsScreen(
     homescreenHeroEnabled: Boolean,
     homescreenShowCatalogType: Boolean,
     homescreenHideUnreleasedContent: Boolean,
+    homescreenOnlyMoviesWithMinimumQualitySources: Boolean,
     homescreenFollowAddonsOrder: Boolean,
     homescreenItems: List<HomeCatalogSettingsItem>,
     homescreenCatalogLoading: Boolean,
@@ -849,6 +852,7 @@ private fun MobileSettingsScreen(
                     heroEnabled = homescreenHeroEnabled,
                     showCatalogType = homescreenShowCatalogType,
                     hideUnreleasedContent = homescreenHideUnreleasedContent,
+                    onlyMoviesWithMinimumQualitySources = homescreenOnlyMoviesWithMinimumQualitySources,
                     items = homescreenItems,
                 )
                 SettingsPage.Catalogs -> catalogsSettingsContent(
@@ -970,6 +974,7 @@ private fun TabletSettingsScreen(
     homescreenHeroEnabled: Boolean,
     homescreenShowCatalogType: Boolean,
     homescreenHideUnreleasedContent: Boolean,
+    homescreenOnlyMoviesWithMinimumQualitySources: Boolean,
     homescreenFollowAddonsOrder: Boolean,
     homescreenItems: List<HomeCatalogSettingsItem>,
     homescreenCatalogLoading: Boolean,
@@ -1303,6 +1308,7 @@ private fun TabletSettingsScreen(
                             heroEnabled = homescreenHeroEnabled,
                             showCatalogType = homescreenShowCatalogType,
                             hideUnreleasedContent = homescreenHideUnreleasedContent,
+                            onlyMoviesWithMinimumQualitySources = homescreenOnlyMoviesWithMinimumQualitySources,
                             items = homescreenItems,
                         )
                         SettingsPage.Catalogs -> catalogsSettingsContent(

@@ -53,6 +53,7 @@ fun HomescreenSettingsScreen(
             heroEnabled = homescreenSettingsUiState.heroEnabled,
             showCatalogType = homescreenSettingsUiState.showCatalogType,
             hideUnreleasedContent = homescreenSettingsUiState.hideUnreleasedContent,
+            onlyMoviesWithMinimumQualitySources = homescreenSettingsUiState.onlyMoviesWithMinimumQualitySources,
             items = homescreenSettingsUiState.items,
         )
     }

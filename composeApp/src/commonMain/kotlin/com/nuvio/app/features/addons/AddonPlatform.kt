@@ -45,3 +45,14 @@ expect suspend fun httpRequestRaw(
     /** When present, sends these bytes verbatim instead of UTF-8 encoding [body]. */
     bodyBytes: ByteArray? = null,
 ): RawHttpResponse
+
+/**
+ * Checks whether an HTTP media URL answers without downloading it: sends a GET for the first
+ * byte and follows redirects. Returns the final HTTP status, or null on timeout, network failure
+ * or cancellation of the calling coroutine.
+ */
+expect suspend fun httpProbeStatus(
+    url: String,
+    headers: Map<String, String> = emptyMap(),
+    timeoutMs: Long = 5_000L,
+): Int?

@@ -25,6 +25,9 @@ import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.filterReleasedItems
 import com.nuvio.app.core.poster.withCustomPosterUrls
+import com.nuvio.app.features.streams.MAX_FILTERED_EMPTY_PAGE_ADVANCES
+import com.nuvio.app.features.streams.MinimumMovieQualitySourceFilter
+import com.nuvio.app.features.streams.withMinimumMovieQualityMovieFilter
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -58,6 +61,7 @@ internal fun resolveDiscoverCatalog(
 private data class DiscoverRequestKey(
     val sources: List<DiscoverCatalogOption>,
     val hideUnreleasedContent: Boolean,
+    val onlyMoviesWithMinimumQualitySources: Boolean,
     val hasPendingAddonManifests: Boolean,
 )
 
@@ -120,10 +124,15 @@ object SearchRepository {
             return
         }
 
+        val snapshot = HomeCatalogSettingsRepository.snapshot()
+        val hideUnreleasedContent = snapshot.hideUnreleasedContent
+        val filterMovies = snapshot.onlyMoviesWithMinimumQualitySources
         val requestKey = buildString {
             append(normalizedQuery.lowercase())
             append('|')
-            append(HomeCatalogSettingsRepository.snapshot().hideUnreleasedContent)
+            append(hideUnreleasedContent)
+            append('|')
+            append(filterMovies)
             append('|')
             append(hasPendingAddonManifests)
             append('|')
@@ -137,17 +146,26 @@ object SearchRepository {
                 append(ref.connection.selectedLibraries(ref.kind).joinToString(",") { it.id })
             }
         }
-        val loaders: List<suspend () -> HomeCatalogSection> =
-            requests.map { request -> suspend { request.toSection(forceRefresh = forceRefresh) } } +
-                serverSearches.map { ref ->
-                    suspend {
-                        ServerCatalog.searchSection(ref, normalizedQuery).also { section ->
-                            require(section.items.isNotEmpty()) {
-                                getString(Res.string.search_error_no_results_for_catalog, section.title)
-                            }
-                        }
+        val loaders: List<suspend () -> HomeCatalogSection?> =
+            requests.map { request ->
+                suspend {
+                    request.toSection(
+                        forceRefresh = forceRefresh,
+                        hideUnreleasedContent = hideUnreleasedContent,
+                        filterMovies = filterMovies,
+                    )
+                }
+            } + serverSearches.map { ref ->
+                suspend {
+                    val section = ServerCatalog.searchSection(ref, normalizedQuery)
+                    val items = MinimumMovieQualitySourceFilter.filter(section.items, enabled = filterMovies)
+                    when {
+                        items.isEmpty() -> null
+                        items.size == section.items.size -> section
+                        else -> section.copy(items = items)
                     }
                 }
+            }
         if (canReuseRequestState(forceRefresh, requestKey, lastRequestKey)) return
         lastRequestKey = requestKey
 
@@ -276,10 +294,12 @@ object SearchRepository {
             )
         }
         val current = _discoverUiState.value
-        val hideUnreleasedContent = HomeCatalogSettingsRepository.snapshot().hideUnreleasedContent
+        val snapshot = HomeCatalogSettingsRepository.snapshot()
+        val hideUnreleasedContent = snapshot.hideUnreleasedContent
         val requestKey = DiscoverRequestKey(
             sources = sources,
             hideUnreleasedContent = hideUnreleasedContent,
+            onlyMoviesWithMinimumQualitySources = snapshot.onlyMoviesWithMinimumQualitySources,
             hasPendingAddonManifests = hasPendingAddonManifests,
         )
         if (canReuseRequestState(forceRefresh, requestKey, lastDiscoverRequestKey)) {
@@ -474,7 +494,11 @@ object SearchRepository {
                 }
         }
 
-    private suspend fun SearchCatalogRequest.toSection(forceRefresh: Boolean): HomeCatalogSection {
+    private suspend fun SearchCatalogRequest.toSection(
+        forceRefresh: Boolean,
+        hideUnreleasedContent: Boolean,
+        filterMovies: Boolean,
+    ): HomeCatalogSection? {
         val manifest = requireNotNull(addon.manifest)
         val page = fetchCatalogPage(
             manifestUrl = manifest.transportUrl,
@@ -482,15 +506,15 @@ object SearchRepository {
             catalogId = catalogId,
             search = query,
             forceRefresh = forceRefresh,
-        ).withUnreleasedFilter()
+        )
+            .withUnreleasedFilter(hideUnreleasedContent)
+            .withMinimumMovieQualityMovieFilter(filterMovies)
         val posterPattern = com.nuvio.app.core.poster.CustomPosterUrlRepository.let {
             it.ensureLoaded()
             it.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.SEARCH)
         }
         val items = page.items.withCustomPosterUrls(posterPattern)
-        require(items.isNotEmpty()) {
-            getString(Res.string.search_error_no_results_for_catalog, catalogName)
-        }
+        if (items.isEmpty()) return null
 
         return HomeCatalogSection(
             key = "${manifest.id}:search:$type:$catalogId:${query.lowercase()}",
@@ -547,19 +571,15 @@ object SearchRepository {
 
         activeDiscoverJob = scope.launch {
             runCatching {
-                val server = selectedCatalog.server
-                if (server != null) {
-                    ServerCatalog.page(server, skip = requestedSkip)
-                } else {
-                    fetchCatalogPage(
-                        manifestUrl = selectedCatalog.manifestUrl,
-                        type = selectedCatalog.type,
-                        catalogId = selectedCatalog.catalogId,
-                        genre = current.selectedGenre,
-                        skip = requestedSkip.takeIf { it > 0 },
-                        forceRefresh = forceRefresh,
-                    )
-                }.withUnreleasedFilter()
+                val snapshot = HomeCatalogSettingsRepository.snapshot()
+                fetchDiscoverCatalogPage(
+                    selectedCatalog = selectedCatalog,
+                    genre = current.selectedGenre,
+                    requestedSkip = requestedSkip,
+                    forceRefresh = forceRefresh,
+                    hideUnreleasedContent = snapshot.hideUnreleasedContent,
+                    filterMovies = snapshot.onlyMoviesWithMinimumQualitySources,
+                )
             }.fold(
                 onSuccess = { page ->
                     val latest = _discoverUiState.value
@@ -641,10 +661,63 @@ private data class IndexedSearchResult(
 private fun Array<IndexedSearchResult?>.orderedSections(): List<HomeCatalogSection> =
     mapNotNull { result -> result?.section }
 
-private fun CatalogPage.withUnreleasedFilter(): CatalogPage {
-    if (!HomeCatalogSettingsRepository.snapshot().hideUnreleasedContent) return this
+private fun CatalogPage.withUnreleasedFilter(hideUnreleasedContent: Boolean): CatalogPage {
+    if (!hideUnreleasedContent) return this
     val filteredItems = items.filterReleasedItems(CurrentDateProvider.todayIsoDate())
     return if (filteredItems.size == items.size) this else copy(items = filteredItems)
+}
+
+private suspend fun fetchDiscoverCatalogPage(
+    selectedCatalog: DiscoverCatalogOption,
+    genre: String?,
+    requestedSkip: Int,
+    forceRefresh: Boolean,
+    hideUnreleasedContent: Boolean,
+    filterMovies: Boolean,
+): CatalogPage {
+    suspend fun fetchAt(skip: Int): CatalogPage {
+        val server = selectedCatalog.server
+        val rawPage = if (server != null) {
+            ServerCatalog.page(server, skip = skip)
+        } else {
+            fetchCatalogPage(
+                manifestUrl = selectedCatalog.manifestUrl,
+                type = selectedCatalog.type,
+                catalogId = selectedCatalog.catalogId,
+                genre = genre,
+                skip = skip.takeIf { it > 0 },
+                forceRefresh = forceRefresh,
+            )
+        }
+        return rawPage
+            .withUnreleasedFilter(hideUnreleasedContent)
+            .withMinimumMovieQualityMovieFilter(filterMovies)
+    }
+
+    var skip = requestedSkip
+    var page = fetchAt(skip)
+    if (!filterMovies) return page
+    var aggregate = page
+    var extraPages = 0
+    while (
+        aggregate.items.isEmpty() &&
+        aggregate.nextSkip != null &&
+        extraPages < MAX_FILTERED_EMPTY_PAGE_ADVANCES
+    ) {
+        val supportsPagination = selectedCatalog.supportsPagination || page.rawItemCount >= CATALOG_PAGE_SIZE
+        if (!supportsPagination) break
+        val nextSkip = aggregate.nextSkip ?: break
+        if (nextSkip <= skip) break
+        skip = nextSkip
+        page = fetchAt(skip)
+        aggregate = CatalogPage(
+            items = mergeCatalogItems(aggregate.items, page.items),
+            rawItemCount = aggregate.rawItemCount + page.rawItemCount,
+            nextSkip = page.nextSkip,
+        )
+        extraPages++
+    }
+    return aggregate
 }
 
 private data class SearchCatalogRequest(

@@ -50,6 +50,8 @@ import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.action_reset
 import nuvio.composeapp.generated.resources.layout_hide_unreleased
 import nuvio.composeapp.generated.resources.layout_hide_unreleased_sub
+import nuvio.composeapp.generated.resources.layout_only_verified_movie_sources
+import nuvio.composeapp.generated.resources.layout_only_verified_movie_sources_sub
 import nuvio.composeapp.generated.resources.layout_catalog_type
 import nuvio.composeapp.generated.resources.layout_catalog_type_sub
 import nuvio.composeapp.generated.resources.settings_homescreen_empty_message
@@ -82,6 +84,7 @@ internal fun LazyListScope.homescreenSettingsContent(
     heroEnabled: Boolean,
     showCatalogType: Boolean,
     hideUnreleasedContent: Boolean,
+    onlyMoviesWithMinimumQualitySources: Boolean,
     items: List<HomeCatalogSettingsItem>,
 ) {
     val selectedHeroSourceCount = items.count { it.heroSourceEnabled }
@@ -122,6 +125,14 @@ internal fun LazyListScope.homescreenSettingsContent(
                     checked = hideUnreleasedContent,
                     isTablet = isTablet,
                     onCheckedChange = HomeCatalogSettingsRepository::setHideUnreleasedContent,
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.layout_only_verified_movie_sources),
+                    description = stringResource(Res.string.layout_only_verified_movie_sources_sub),
+                    checked = onlyMoviesWithMinimumQualitySources,
+                    isTablet = isTablet,
+                    onCheckedChange = HomeCatalogSettingsRepository::setOnlyMoviesWithMinimumQualitySources,
                 )
             }
         }

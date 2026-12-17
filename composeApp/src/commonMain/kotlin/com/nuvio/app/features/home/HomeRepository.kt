@@ -17,6 +17,9 @@ import com.nuvio.app.features.collection.TmdbCollectionSourceResolver
 import com.nuvio.app.features.collection.catalogRouteKey
 import com.nuvio.app.features.collection.findCollectionCatalog
 import com.nuvio.app.features.servers.ServerCatalog
+import com.nuvio.app.features.streams.MAX_FILTERED_EMPTY_PAGE_ADVANCES
+import com.nuvio.app.features.streams.MinimumMovieQualitySourceFilter
+import com.nuvio.app.features.streams.withMinimumMovieQualityMovieFilter
 import com.nuvio.app.features.trakt.TraktPublicListSourceResolver
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import com.nuvio.app.isDesktop
@@ -231,6 +234,19 @@ object HomeRepository {
         )
     }
 
+    /** Reloads rows and collection heroes after the movie source filter was turned on or off. */
+    fun reloadForMinimumQualityChange() {
+        cachedSections = emptyMap()
+        loadedRequestKey = null
+        lastErrorMessage = null
+        cachedCollectionHeroItems = emptyList()
+        collectionHeroRequestKey = null
+        refresh(
+            addons = AddonRepository.uiState.value.addons.enabledAddons(),
+            force = true,
+        )
+    }
+
     fun clear() {
         activeJob?.cancel()
         activeJob = null
@@ -328,14 +344,41 @@ object HomeRepository {
         serverConnectionId?.let { connectionId -> return LoadedHomeRow(toServerSection(connectionId)) }
         CustomPosterUrlRepository.ensureLoaded()
         val pattern = CustomPosterUrlRepository.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.HOME)
-        val page = fetchCatalogPage(
+        val filterMovies = HomeCatalogSettingsRepository.snapshot().onlyMoviesWithMinimumQualitySources
+        val maxItems = if (isDesktop) DESKTOP_HOME_ROW_ITEM_LIMIT else HOME_CATALOG_PREVIEW_FETCH_LIMIT
+        var page = fetchCatalogPage(
             manifestUrl = manifestUrl,
             type = type,
             catalogId = catalogId,
-            maxItems = if (isDesktop) DESKTOP_HOME_ROW_ITEM_LIMIT else HOME_CATALOG_PREVIEW_FETCH_LIMIT,
+            maxItems = maxItems,
             forceRefresh = forceRefresh,
-        )
-        val items = if (pattern.isNotBlank()) page.items.withCustomPosterUrls(pattern) else page.items
+        ).withMinimumMovieQualityMovieFilter(filterMovies)
+        if (!isDesktop && filterMovies && page.items.isEmpty() && supportsPagination) {
+            var extraPages = 0
+            while (
+                page.items.isEmpty() &&
+                page.nextSkip != null &&
+                extraPages < MAX_FILTERED_EMPTY_PAGE_ADVANCES
+            ) {
+                val skip = page.nextSkip ?: break
+                val next = fetchCatalogPage(
+                    manifestUrl = manifestUrl,
+                    type = type,
+                    catalogId = catalogId,
+                    skip = skip,
+                    maxItems = maxItems,
+                    forceRefresh = forceRefresh,
+                ).withMinimumMovieQualityMovieFilter(enabled = true)
+                page = CatalogPage(
+                    items = mergeCatalogItems(page.items, next.items),
+                    rawItemCount = page.rawItemCount + next.rawItemCount,
+                    nextSkip = next.nextSkip,
+                )
+                extraPages++
+            }
+        }
+        val rawItems = page.items
+        val items = if (pattern.isNotBlank()) rawItems.withCustomPosterUrls(pattern) else rawItems
         if (items.isEmpty()) {
             return LoadedHomeRow(HomeCatalogSection(
                 key = key,
@@ -366,7 +409,7 @@ object HomeRepository {
                 supportsPagination = supportsPagination,
             ),
             items = items,
-            availableItemCount = page.rawItemCount,
+            availableItemCount = if (filterMovies) rawItems.size else page.rawItemCount,
             hasMore = supportsPagination && page.nextSkip != null,
         )
         return LoadedHomeRow(
@@ -389,6 +432,7 @@ object HomeRepository {
         var rawItemCount = 0
         var nextSkip: Int? = continuation.nextSkip
         var pagesFetched = continuation.pagesFetched
+        val filterMovies = HomeCatalogSettingsRepository.snapshot().onlyMoviesWithMinimumQualitySources
         while (
             nextSkip != null &&
             loadedItemCount + items.size < DESKTOP_HOME_ROW_ITEM_LIMIT &&
@@ -401,7 +445,7 @@ object HomeRepository {
                 skip = nextSkip,
                 maxItems = DESKTOP_HOME_ROW_ITEM_LIMIT - loadedItemCount - items.size,
                 forceRefresh = forceRefresh,
-            )
+            ).withMinimumMovieQualityMovieFilter(filterMovies)
             items = mergeCatalogItems(items, page.items)
             rawItemCount += page.rawItemCount
             nextSkip = page.nextSkip
@@ -470,7 +514,9 @@ object HomeRepository {
 
     private suspend fun HomeCatalogDefinition.toServerSection(connectionId: String): HomeCatalogSection {
         val target = CatalogTarget.Server(connectionId, catalogId, type)
+        val filterMovies = HomeCatalogSettingsRepository.snapshot().onlyMoviesWithMinimumQualitySources
         val page = ServerCatalog.page(target, skip = 0, limit = HOME_CATALOG_PREVIEW_FETCH_LIMIT)
+            .withMinimumMovieQualityMovieFilter(filterMovies)
         return HomeCatalogSection(
             key = key,
             title = defaultTitle,
@@ -478,7 +524,7 @@ object HomeRepository {
             addonName = addonName,
             target = target,
             items = page.items,
-            availableItemCount = page.rawItemCount,
+            availableItemCount = if (filterMovies) page.items.size else page.rawItemCount,
             hasMore = page.nextSkip != null,
         )
     }
@@ -577,11 +623,16 @@ object HomeRepository {
                 )
             }
         }
-        val items = page.items
-        return if (HomeCatalogSettingsRepository.snapshot().hideUnreleasedContent) {
-            items.filterReleasedItems(CurrentDateProvider.todayIsoDate())
+        val snapshot = HomeCatalogSettingsRepository.snapshot()
+        val releasedItems = if (snapshot.hideUnreleasedContent) {
+            page.items.filterReleasedItems(CurrentDateProvider.todayIsoDate())
         } else {
-            items
+            page.items
+        }
+        return if (snapshot.onlyMoviesWithMinimumQualitySources) {
+            MinimumMovieQualitySourceFilter.filter(releasedItems, enabled = true)
+        } else {
+            releasedItems
         }
     }
 
@@ -611,6 +662,8 @@ object HomeRepository {
         append(requestKey.orEmpty())
         append("|hideUnreleased=")
         append(snapshot.hideUnreleasedContent)
+        append("|onlyMoviesWithMinQuality=")
+        append(snapshot.onlyMoviesWithMinimumQualitySources)
         append("|collections=")
         collections.forEach { collection ->
             val preference = snapshot.preferences["collection_${collection.id}"]
