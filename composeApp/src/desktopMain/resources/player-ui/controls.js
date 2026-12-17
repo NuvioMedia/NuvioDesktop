@@ -1734,7 +1734,8 @@ filterRows.forEach(filterRow => {
   };
 
   filterRow.addEventListener("pointerdown", (event) => {
-    if (event.button == 0) prepareDrag(event);
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    prepareDrag(event);
   });
   filterRow.addEventListener("pointermove", drag);
   filterRow.addEventListener("pointerup", clearDrag);
@@ -3603,14 +3604,15 @@ skipPrompt.addEventListener("click", event => {
   send("skipInterval", 0);
 });
 
-nextEpisodeCardStartRight =
+let nextEpisodeCardStartRight =
   Number(getComputedStyle(nextEpisodeCard).getPropertyValue("--hp").replace(/[^0-9.-]/g, ''));
-nextEpisodeCardStartX = null;
-nextEpisodeCardPointerId = null;
-nextEpisodeCardDragging = false;
+let nextEpisodeCardStartX = null;
+let nextEpisodeCardPointerId = null;
+let nextEpisodeCardDragging = false;
 
 nextEpisodeCard.addEventListener("pointerdown", event => {
-  if (event.button == 0) nextEpisodeCardStartX = event.screenX;
+  if (event.pointerType === "mouse" && event.button !== 0) return;
+  nextEpisodeCardStartX = event.screenX;
 });
 
 nextEpisodeCard.addEventListener("pointermove", event => {
@@ -3638,10 +3640,12 @@ const checkNextEpisodeCardClickType = (event) => {
       dismissed = true;
       send("dismissNextEpisode", 0);
     }
-  } else if (event && event.button == 0 && state.nextEpisodeExitLabel && event.target.closest("#nextEpisodeExit")) {
-    send("exitStillWatching", 0);
-  } else if (event && event.button == 0 && state.nextEpisodePlayable) {
-    send("playNextEpisode", 0);
+  } else if (event && (event.pointerType !== "mouse" || event.button === 0)) {
+    if (state.nextEpisodeExitLabel && event.target.closest("#nextEpisodeExit")) {
+      send("exitStillWatching", 0);
+    } else if (state.nextEpisodePlayable) {
+      send("playNextEpisode", 0);
+    }
   }
   clearNextEpisodeCardDrag(event, dismissed);
 };
