@@ -63,6 +63,44 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
 
+internal fun buildUpdatedProfilePayloads(
+    profiles: List<NuvioProfile>,
+    profileIndex: Int,
+    name: String,
+    avatarColorHex: String,
+    avatarId: String? = null,
+    avatarUrl: String? = null,
+    profileBackgroundId: String? = null,
+    profileBackgroundUrl: String? = null,
+    usesPrimaryAddons: Boolean = false,
+): List<ProfilePushPayload> = profiles.map { profile ->
+    if (profile.profileIndex == profileIndex) {
+        ProfilePushPayload(
+            profileIndex = profileIndex,
+            name = name,
+            avatarColorHex = avatarColorHex,
+            usesPrimaryAddons = usesPrimaryAddons,
+            usesPrimaryPlugins = profile.usesPrimaryPlugins,
+            avatarId = avatarId,
+            avatarUrl = avatarUrl,
+            profileBackgroundId = profileBackgroundId,
+            profileBackgroundUrl = profileBackgroundUrl,
+        )
+    } else {
+        ProfilePushPayload(
+            profileIndex = profile.profileIndex,
+            name = profile.name,
+            avatarColorHex = profile.avatarColorHex,
+            usesPrimaryAddons = profile.usesPrimaryAddons,
+            usesPrimaryPlugins = profile.usesPrimaryPlugins,
+            avatarId = profile.avatarId,
+            avatarUrl = profile.avatarUrl,
+            profileBackgroundId = profile.profileBackgroundId,
+            profileBackgroundUrl = profile.profileBackgroundUrl,
+        )
+    }
+}
+
 @Serializable
 private data class StoredProfilePayload(
     val userId: String,
@@ -310,32 +348,17 @@ object ProfileRepository {
         profileBackgroundUrl: String? = null,
         usesPrimaryAddons: Boolean = false,
     ) {
-        val allPayloads = _state.value.profiles.map { profile ->
-            if (profile.profileIndex == profileIndex) {
-                ProfilePushPayload(
-                    profileIndex = profileIndex,
-                    name = name,
-                    avatarColorHex = avatarColorHex,
-                    usesPrimaryAddons = usesPrimaryAddons,
-                    avatarId = avatarId,
-                    avatarUrl = avatarUrl,
-                    profileBackgroundId = profileBackgroundId,
-                    profileBackgroundUrl = profileBackgroundUrl,
-                )
-            } else {
-                ProfilePushPayload(
-                    profileIndex = profile.profileIndex,
-                    name = profile.name,
-                    avatarColorHex = profile.avatarColorHex,
-                    usesPrimaryAddons = profile.usesPrimaryAddons,
-                    usesPrimaryPlugins = profile.usesPrimaryPlugins,
-                    avatarId = profile.avatarId,
-                    avatarUrl = profile.avatarUrl,
-                    profileBackgroundId = profile.profileBackgroundId,
-                    profileBackgroundUrl = profile.profileBackgroundUrl,
-                )
-            }
-        }
+        val allPayloads = buildUpdatedProfilePayloads(
+            profiles = _state.value.profiles,
+            profileIndex = profileIndex,
+            name = name,
+            avatarColorHex = avatarColorHex,
+            avatarId = avatarId,
+            avatarUrl = avatarUrl,
+            profileBackgroundId = profileBackgroundId,
+            profileBackgroundUrl = profileBackgroundUrl,
+            usesPrimaryAddons = usesPrimaryAddons,
+        )
 
         pushProfiles(allPayloads)
     }
