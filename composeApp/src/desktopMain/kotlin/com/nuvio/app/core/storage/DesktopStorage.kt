@@ -140,6 +140,15 @@ internal object DesktopStorage {
             if (properties.remove(key) != null) persist()
         }
 
+        /** Removes every key of this store. */
+        fun clear() = synchronized(lock) {
+            ensureLoaded()
+            if (properties.isNotEmpty()) {
+                properties.clear()
+                persist()
+            }
+        }
+
         fun removeAll(keys: Iterable<String>) = synchronized(lock) {
             ensureLoaded()
             var changed = false

@@ -954,6 +954,68 @@ abstract class GenerateNativeRuntimeIndexTask : DefaultTask() {
     }
 }
 
+// Built-in Usenet starts the engine executable that NuvioMedia/nuvio-usenet-engine built, tested
+// and published for its source. It is downloaded during a build, never at configuration time, and
+// verified against these checksums before it is packaged.
+val usenetEngineRelease = "usenet-desktop-7aa1cabcf859a259"
+val usenetEngineSha256 = mapOf(
+    "windows-x64" to "5e475c328efb57213430f89d19da590d105f40e0a8ad0f45dd4abb2c2c19a1f6",
+    "linux-x64" to "e9afe46ed82743dda1976c0971f44d220573febda83e2fbd7dcf23740914e6c4",
+    "macos-arm64" to "78634a5a019e4063f96be39cb789e1208cb11a40800460aa0cb7d01ab9f4dd90",
+    "macos-x64" to "4a59200b0e5eccbba2ba269e12ac9270a892147b0f2a46ef5337da96cfe17d15",
+)
+val isX64Host = System.getProperty("os.arch").lowercase() in setOf("amd64", "x86_64", "x64")
+// The engine exists for Windows and Linux on x64 and for both macOS architectures; other builds go without it.
+val usenetEngineTarget: String? = when {
+    isWindowsHost && isX64Host -> "windows-x64"
+    isLinuxHost && isX64Host -> "linux-x64"
+    isMacHost -> if (macosPlayerBridgeArch == "arm64") "macos-arm64" else "macos-x64"
+    else -> null
+}
+val usenetEngineFileName = if (isWindowsHost) "nuvio-usenet.exe" else "nuvio-usenet"
+val downloadUsenetEngine = tasks.register<DownloadUsenetEngineTask>("downloadUsenetEngine") {
+    enabled = usenetEngineTarget != null
+    val target = usenetEngineTarget ?: "none"
+    val asset = "nuvio-usenet-$target" + if (isWindowsHost) ".exe" else ""
+    url.set("https://github.com/NuvioMedia/nuvio-usenet-engine/releases/download/$usenetEngineRelease/$asset")
+    sha256.set(usenetEngineSha256[target].orEmpty())
+    outputFile.set(layout.buildDirectory.file("usenet-engine/$usenetEngineRelease/$target/$usenetEngineFileName"))
+}
+// The engine's own license and its dependencies' notices, as the Android app ships them.
+val usenetEngineLicenses = rootProject.layout.projectDirectory.dir("native/usenet/licenses")
+
+abstract class DownloadUsenetEngineTask : DefaultTask() {
+    @get:Input
+    abstract val url: Property<String>
+
+    @get:Input
+    abstract val sha256: Property<String>
+
+    @get:OutputFile
+    abstract val outputFile: RegularFileProperty
+
+    @TaskAction
+    fun download() {
+        val binary = outputFile.get().asFile
+        binary.parentFile.mkdirs()
+        val partial = File(binary.path + ".part")
+        val source = URI(url.get())
+        try {
+            source.toURL().openConnection().apply {
+                connectTimeout = 30_000
+                readTimeout = 60_000
+            }.getInputStream().use { input -> partial.outputStream().use { input.copyTo(it) } }
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(partial.readBytes()).joinToString("") { "%02x".format(it) }
+            check(digest == sha256.get()) { "Checksum mismatch for $source" }
+            partial.setExecutable(true, false)
+            Files.move(partial.toPath(), binary.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            partial.delete()
+        }
+    }
+}
+
 val prepareMacosPlayerRuntime = tasks.register<Sync>("prepareMacosPlayerRuntime") {
     enabled = isMacHost
     from(bundledMacosLibmpvRuntimeDir) {
@@ -970,6 +1032,10 @@ val prepareMacosPlayerAppResources = tasks.register<Sync>("prepareMacosPlayerApp
         include("*.dylib")
     }
     from(layout.projectDirectory.file("src/desktopMain/native/macos/engine/libnuvio_engine.dylib"))
+    // Packaging signs executable resources with the app, as notarization requires.
+    from(downloadUsenetEngine) {
+        filePermissions { unix("rwxr-xr-x") }
+    }
     into(macosPlayerAppResourcesRoot.map { it.dir("macos/native/macos") })
 }
 
@@ -985,6 +1051,11 @@ tasks.withType<Jar>().configureEach {
         from(layout.projectDirectory.file("src/desktopMain/native/windows/engine/nuvio_engine.dll")) {
             into("native/windows")
         }
+        if (usenetEngineTarget != null) {
+            from(downloadUsenetEngine) {
+                into("native/windows")
+            }
+        }
     }
     if (isLinuxHost && name == "desktopJar") {
         dependsOn(buildLinuxPlayerBridge)
@@ -993,6 +1064,16 @@ tasks.withType<Jar>().configureEach {
         }
         from(layout.projectDirectory.file("src/desktopMain/native/linux/engine/libnuvio_engine.so")) {
             into("native/linux")
+        }
+        if (usenetEngineTarget != null) {
+            from(downloadUsenetEngine) {
+                into("native/linux")
+            }
+        }
+    }
+    if (name == "desktopJar") {
+        from(usenetEngineLicenses) {
+            into("licenses/usenet-engine")
         }
     }
 }
@@ -1139,6 +1220,12 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().matching { it.name == "deskt
         environment("XDG_CACHE_HOME", profile.resolve("cache").absolutePath)
         environment("APPDATA", profile.resolve("Roaming").absolutePath)
         environment("LOCALAPPDATA", profile.resolve("Local").absolutePath)
+    }
+    if (usenetEngineTarget != null) {
+        // The engine host test starts the engine this build packages.
+        val usenetEngine = downloadUsenetEngine.flatMap { it.outputFile }
+        dependsOn(downloadUsenetEngine)
+        doFirst { systemProperty("nuvio.usenet.engine", usenetEngine.get().asFile.absolutePath) }
     }
 }
 
