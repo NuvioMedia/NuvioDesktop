@@ -10,7 +10,9 @@ import java.util.jar.JarOutputStream
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 class DesktopCacheTest {
     @Test
@@ -47,6 +49,24 @@ class DesktopCacheTest {
         } finally {
             deleteRecursively(DesktopStorage.cacheDir.resolve(namespace))
             deleteRecursively(workDir)
+        }
+    }
+
+    @Test
+    fun prune_removes_other_versions_and_keeps_current_and_unrelated_folders() {
+        val namespace = "test-${UUID.randomUUID()}"
+        try {
+            val old = DesktopCache.installVersionedFiles(namespace, mapOf("lib.bin" to byteArrayOf(1)))
+            val current = DesktopCache.installVersionedFiles(namespace, mapOf("lib.bin" to byteArrayOf(2)))
+            val unrelated = Files.createDirectories(DesktopStorage.cacheDir.resolve(namespace).resolve("keep-me"))
+
+            DesktopCache.pruneOtherVersions(current, lockProbe = "lib.bin")
+
+            assertFalse(Files.exists(old))
+            assertTrue(Files.exists(current.resolve("lib.bin")))
+            assertTrue(Files.exists(unrelated))
+        } finally {
+            deleteRecursively(DesktopStorage.cacheDir.resolve(namespace))
         }
     }
 

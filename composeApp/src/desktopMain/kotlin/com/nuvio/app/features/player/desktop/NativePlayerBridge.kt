@@ -222,6 +222,7 @@ internal object NativePlayerBridge {
         loadNativeRuntimeDependencies(platform, directory)
         System.load(directory.resolve(libraryName).absolutePath)
         nativeLibraryDirectory = directory
+        DesktopCache.pruneOtherVersionsInBackground(directory.toPath(), lockProbe = libraryName)
     }
 
     private fun findPackagedApplicationLibrary(platformDir: String, libraryName: String): File? {
