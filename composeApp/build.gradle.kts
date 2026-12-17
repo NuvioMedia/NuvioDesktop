@@ -1433,10 +1433,11 @@ compose.desktop {
             // Without these the JVM sizes the heap from the machine's RAM (about
             // 1 GB initial and a quarter of RAM as maximum) and G1 keeps hundreds
             // of MB committed for a live set of roughly 100 MB.
-            "-Xms256m",
+            if (isWindowsHost) "-Xms128m" else "-Xms256m",
             "-Xmx2g",
             "-XX:MinHeapFreeRatio=15",
             "-XX:MaxHeapFreeRatio=50",
+            "-Djdk.nio.maxCachedBufferSize=65536".takeIf { isWindowsHost },
             // Lets an idle app hand unused heap back to the system.
             "-XX:G1PeriodicGCInterval=15000",
             // Skiko's FrameWatcher calls System.gc() every 30 s while frames are
