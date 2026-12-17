@@ -1202,6 +1202,8 @@ const speedOptions = [
   { value: 1.5, label: "1.5x" },
   { value: 1.75, label: "1.75x" },
   { value: 2.0, label: "2x" },
+  { value: 2.5, label: "2.5x" },
+  { value: 3.0, label: "3x" },
 ];
 
 const renderSpeedOptionList = () => {
