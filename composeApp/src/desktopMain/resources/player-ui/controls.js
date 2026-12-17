@@ -94,6 +94,9 @@ const subtitleModal = document.getElementById("subtitleModal");
 const speedModal = document.getElementById("speedModal");
 const speedOptionList = document.getElementById("speedOptionList");
 const speedPanelTitle = document.getElementById("speedPanelTitle");
+const speedSlider = document.getElementById("speedSlider");
+const speedCustomLabel = document.getElementById("speedCustomLabel");
+const speedCustomValue = document.getElementById("speedCustomValue");
 const audioPanelTitle = document.getElementById("audioPanelTitle");
 const audioTrackList = document.getElementById("audioTrackList");
 const subtitleTrackList = document.getElementById("subtitleTrackList");
@@ -445,6 +448,11 @@ const clearPendingCustomSubtitleStyling = () => {
 };
 let pendingSpeedIndex = null;
 let pendingSpeedTimer = 0;
+const clearPendingSpeedSelection = () => {
+  pendingSpeedIndex = null;
+  window.clearTimeout(pendingSpeedTimer);
+  pendingSpeedTimer = 0;
+};
 let submitIntroDraft = {
   contentKey: "",
   segmentType: "intro",
@@ -1193,6 +1201,8 @@ const appendEmptyTrackState = (container, label) => {
   container.appendChild(empty);
 };
 
+const minPlaybackSpeed = 0.25;
+const maxPlaybackSpeed = 4.0;
 const speedOptions = [
   { value: 0.25, label: "0.25x" },
   { value: 0.5, label: "0.5x" },
@@ -1202,7 +1212,67 @@ const speedOptions = [
   { value: 1.5, label: "1.5x" },
   { value: 1.75, label: "1.75x" },
   { value: 2.0, label: "2x" },
+  { value: 2.5, label: "2.5x" },
+  { value: 3.0, label: "3x" },
+  { value: 4.0, label: "4x" },
 ];
+
+const clampPlaybackSpeed = speed => {
+  const numeric = Number(speed);
+  if (!Number.isFinite(numeric)) return 1.0;
+  return Math.min(maxPlaybackSpeed, Math.max(minPlaybackSpeed, numeric));
+};
+
+const playbackSpeedFromLabel = label => {
+  const parsed = parseFloat(String(label || "").replace(/x$/i, ""));
+  return Number.isFinite(parsed) ? clampPlaybackSpeed(parsed) : 1.0;
+};
+
+const formatPlaybackSpeedLabel = speed => {
+  const rounded = Math.round(clampPlaybackSpeed(speed) * 100) / 100;
+  return `${Number(rounded.toFixed(2))}x`;
+};
+
+let speedSliderDragging = false;
+
+const syncSpeedSlider = (speed = playbackSpeedFromLabel(state.playbackSpeedLabel)) => {
+  const customLabel = state.speedCustomLabel || "Custom speed";
+  if (speedCustomLabel) {
+    speedCustomLabel.textContent = customLabel;
+  }
+  if (speedCustomValue) {
+    speedCustomValue.textContent = formatPlaybackSpeedLabel(speed);
+  }
+  if (!speedSlider) return;
+  speedSlider.setAttribute("aria-label", customLabel);
+  speedSlider.setAttribute("aria-valuetext", formatPlaybackSpeedLabel(speed));
+  speedSlider.setAttribute("title", customLabel);
+  speedSlider.style.setProperty("--speed-position", `${((speed - minPlaybackSpeed) / (maxPlaybackSpeed - minPlaybackSpeed)) * 100}%`);
+  if (!speedSliderDragging) {
+    speedSlider.value = String(speed);
+  }
+};
+
+const findSpeedOptionIndex = speed =>
+  speedOptions.findIndex(option => Math.abs(option.value - speed) < 0.001);
+
+const speedOptionIndexForStep = (speed, step, wrap = false) => {
+  const exactIndex = findSpeedOptionIndex(speed);
+  if (exactIndex >= 0) {
+    const nextIndex = exactIndex + step;
+    if (wrap) return (nextIndex + speedOptions.length) % speedOptions.length;
+    return nextIndex;
+  }
+  if (step > 0) {
+    const nextIndex = speedOptions.findIndex(option => option.value > speed + 0.001);
+    if (nextIndex >= 0) return nextIndex;
+    return wrap ? 0 : speedOptions.length;
+  }
+  for (let index = speedOptions.length - 1; index >= 0; index--) {
+    if (speedOptions[index].value < speed - 0.001) return index;
+  }
+  return wrap ? speedOptions.length - 1 : -1;
+};
 
 const renderSpeedOptionList = () => {
   if (!speedOptionList) return;
@@ -1211,16 +1281,18 @@ const renderSpeedOptionList = () => {
     speedPanelTitle.textContent = state.speedPanelTitle || "Playback Speed";
   }
 
-  const currentSpeedStr = String(state.playbackSpeedLabel || "1x");
-  const currentSpeedNum = parseFloat(currentSpeedStr.replace("x", "")) || 1.0;
+  const currentSpeed = playbackSpeedFromLabel(state.playbackSpeedLabel);
+  syncSpeedSlider(currentSpeed);
 
   speedOptions.forEach(opt => {
-    const isSelected = Math.abs(currentSpeedNum - opt.value) < 0.05;
+    const isSelected = Math.abs(currentSpeed - opt.value) < 0.001;
     const row = document.createElement("button");
     row.type = "button";
     row.className = `track-row${isSelected ? " selected" : ""}`;
     row.addEventListener("click", event => {
       event.stopPropagation();
+      clearPendingSpeedSelection();
+      syncSpeedSlider(opt.value);
       send("setPlaybackSpeed", opt.value);
       window.setTimeout(closePlayerModal, 120);
     });
@@ -3725,6 +3797,35 @@ volumeButton.addEventListener("click", () => {
   send("volumeChangeTemporary", state.volumeLevel);
 });
 
+if (speedSlider) {
+  const finishSpeedSliderDrag = () => {
+    if (!speedSliderDragging) return;
+    speedSliderDragging = false;
+    syncSpeedSlider();
+  };
+  speedSlider.addEventListener("pointerdown", () => {
+    speedSliderDragging = true;
+  });
+  speedSlider.addEventListener("pointerup", finishSpeedSliderDrag);
+  speedSlider.addEventListener("pointercancel", finishSpeedSliderDrag);
+  speedSlider.addEventListener("blur", finishSpeedSliderDrag);
+  speedSlider.addEventListener("input", event => {
+    if (event && !event.isTrusted) return;
+    noteChromeActivity();
+    clearPendingSpeedSelection();
+    const nextSpeed = clampPlaybackSpeed(Number(speedSlider.value));
+    state.playbackSpeedLabel = formatPlaybackSpeedLabel(nextSpeed);
+    syncSpeedSlider(nextSpeed);
+    send("setPlaybackSpeed", nextSpeed);
+  });
+  speedSlider.addEventListener("change", () => {
+    noteChromeActivity();
+    const nextSpeed = clampPlaybackSpeed(Number(speedSlider.value));
+    state.playbackSpeedLabel = formatPlaybackSpeedLabel(nextSpeed);
+    syncSpeedSlider(nextSpeed);
+  });
+}
+
 timeLabel.addEventListener("click", () => {
   noteChromeActivity();
   timeLabelShowRemaining = !timeLabelShowRemaining;
@@ -4306,20 +4407,15 @@ document.addEventListener("keydown", event => {
 
   if (activeModal === "speed" && (event.code === "ArrowUp" || event.code === "ArrowDown")) {
     event.preventDefault();
-    const currentSpeedStr = String(state.playbackSpeedLabel || "1x");
-    let currentIndex = pendingSpeedIndex !== null ? pendingSpeedIndex : speedOptions.findIndex(o => currentSpeedStr.startsWith(o.label.split(" ")[0]));
-    if (currentIndex >= 0) {
-      if (event.code === "ArrowUp") {
-        currentIndex = currentIndex > 0 ? currentIndex - 1 : speedOptions.length - 1;
-      } else {
-        currentIndex = currentIndex < speedOptions.length - 1 ? currentIndex + 1 : 0;
-      }
-      pendingSpeedIndex = currentIndex;
-      window.clearTimeout(pendingSpeedTimer);
-      pendingSpeedTimer = window.setTimeout(() => pendingSpeedIndex = null, 1000);
-      queueSettingToast("speed");
-      send("setPlaybackSpeed", speedOptions[currentIndex].value);
-    }
+    const step = event.code === "ArrowUp" ? -1 : 1;
+    const nextIndex = pendingSpeedIndex !== null
+      ? (pendingSpeedIndex + step + speedOptions.length) % speedOptions.length
+      : speedOptionIndexForStep(playbackSpeedFromLabel(state.playbackSpeedLabel), step, true);
+    pendingSpeedIndex = nextIndex;
+    window.clearTimeout(pendingSpeedTimer);
+    pendingSpeedTimer = window.setTimeout(() => pendingSpeedIndex = null, 1000);
+    queueSettingToast("speed");
+    send("setPlaybackSpeed", speedOptions[nextIndex].value);
     return;
   }
 
@@ -4512,10 +4608,11 @@ document.addEventListener("keydown", event => {
   }
   if (event.shiftKey && event.code === "Comma") {
     event.preventDefault();
-    const currentSpeedStr = String(state.playbackSpeedLabel || "1x");
-    let currentIndex = pendingSpeedIndex !== null ? pendingSpeedIndex : speedOptions.findIndex(o => currentSpeedStr.startsWith(o.label.split(" ")[0]));
-    if (currentIndex > 0) {
-      pendingSpeedIndex = currentIndex - 1;
+    const nextIndex = pendingSpeedIndex !== null
+      ? pendingSpeedIndex - 1
+      : speedOptionIndexForStep(playbackSpeedFromLabel(state.playbackSpeedLabel), -1);
+    if (nextIndex >= 0) {
+      pendingSpeedIndex = nextIndex;
       window.clearTimeout(pendingSpeedTimer);
       pendingSpeedTimer = window.setTimeout(() => pendingSpeedIndex = null, 1000);
       queueSettingToast("speed");
@@ -4525,10 +4622,11 @@ document.addEventListener("keydown", event => {
   }
   if (event.shiftKey && event.code === "Period") {
     event.preventDefault();
-    const currentSpeedStr = String(state.playbackSpeedLabel || "1x");
-    let currentIndex = pendingSpeedIndex !== null ? pendingSpeedIndex : speedOptions.findIndex(o => currentSpeedStr.startsWith(o.label.split(" ")[0]));
-    if (currentIndex >= 0 && currentIndex < speedOptions.length - 1) {
-      pendingSpeedIndex = currentIndex + 1;
+    const nextIndex = pendingSpeedIndex !== null
+      ? pendingSpeedIndex + 1
+      : speedOptionIndexForStep(playbackSpeedFromLabel(state.playbackSpeedLabel), 1);
+    if (nextIndex >= 0 && nextIndex < speedOptions.length) {
+      pendingSpeedIndex = nextIndex;
       window.clearTimeout(pendingSpeedTimer);
       pendingSpeedTimer = window.setTimeout(() => pendingSpeedIndex = null, 1000);
       queueSettingToast("speed");
