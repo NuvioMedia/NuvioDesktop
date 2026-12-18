@@ -82,7 +82,8 @@ internal fun StreamItem.hasMinimumMovieQuality(): Boolean =
     minimumMovieQuality() in MINIMUM_MOVIE_QUALITIES
 
 private val P2P_SEEDER_PATTERNS = listOf(
-    Regex("""[👤👥]\uFE0F?\s*(\d+)"""),
+    // Regular string so the optional emoji variation selector is a real character on every target.
+    Regex("[👤👥]\uFE0F?\\s*(\\d+)"),
     Regex("""(?i)\b(?:seeders?|seeds?)\b\s*[:=]?\s*(\d+)"""),
     Regex("""(?i)\b(\d+)\s*(?:seeders?|seeds?)\b"""),
 )

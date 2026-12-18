@@ -204,6 +204,7 @@ class MinimumMovieQualityFilterTest {
 
         assertEquals(42, stream(title = "Movie 2024 1080p WEBRip", description = "Seeders: 42").reportedP2pSeeders())
         assertEquals(7, stream(title = "Movie 2024 1080p WEBRip", description = "7 seeders").reportedP2pSeeders())
+        assertEquals(12, stream(title = "Movie 2024 1080p WEBRip", description = "👤\uFE0F 12").reportedP2pSeeders())
 
         val cam = stream(
             title = "Movie 2024 HDCAM 1080p\n👤 155",
