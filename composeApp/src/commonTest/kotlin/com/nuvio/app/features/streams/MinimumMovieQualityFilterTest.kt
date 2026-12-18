@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MinimumMovieQualityFilterTest {
@@ -129,8 +130,24 @@ class MinimumMovieQualityFilterTest {
             name = "Movie.2024.1080p.WEBRip",
             infoHash = "0123456789abcdef0123456789abcdef01234567",
         )
-        assertTrue(torrent.isVerifiedReproducibleSource(cachedTorrentAvailable = { true }))
-        assertFalse(torrent.isVerifiedReproducibleSource(cachedTorrentAvailable = { false }))
+        assertTrue(
+            torrent.isVerifiedReproducibleSource(
+                cachedTorrentAvailable = { true },
+                p2pTorrentAvailable = { false },
+            ),
+        )
+        assertTrue(
+            torrent.isVerifiedReproducibleSource(
+                cachedTorrentAvailable = { false },
+                p2pTorrentAvailable = { true },
+            ),
+        )
+        assertFalse(
+            torrent.isVerifiedReproducibleSource(
+                cachedTorrentAvailable = { false },
+                p2pTorrentAvailable = { false },
+            ),
+        )
 
         val directDebrid = stream(
             name = "Movie.2024.1080p.WEB-DL",
@@ -152,6 +169,84 @@ class MinimumMovieQualityFilterTest {
         )
 
         assertFalse(external.isVerifiedReproducibleSource())
+    }
+
+    @Test
+    fun `P2P torrents need an info hash and reported seeders`() = runTest {
+        val torrentio = stream(
+            name = "Torrentio\n4k HDR",
+            title = "Movie 2024 2160p BluRay\n👤 155 💾 6.91 GB ⚙️ YTS",
+            infoHash = "c3da9a3dc2ce14d0d4fc0e87d1b2023502f8dcd6",
+            behaviorHints = StreamBehaviorHints(filename = "Movie.2024.2160p.BluRay.x265.mkv"),
+        )
+        assertEquals(155, torrentio.reportedP2pSeeders())
+        assertTrue(torrentio.hasReportedP2pAvailability())
+        assertTrue(torrentio.hasPlayableP2pTorrent(p2pSupported = true))
+        assertFalse(torrentio.hasPlayableP2pTorrent(p2pSupported = false))
+        assertEquals(StreamReleaseQuality.BLURAY, torrentio.minimumMovieQuality())
+
+        val dead = stream(
+            title = "Movie 2024 1080p WEBRip\n👤 0 💾 1.2 GB",
+            infoHash = "0123456789abcdef0123456789abcdef01234567",
+        )
+        assertEquals(0, dead.reportedP2pSeeders())
+        assertFalse(dead.hasReportedP2pAvailability())
+
+        val unknownSeeders = stream(
+            title = "Movie 2024 1080p WEBRip",
+            infoHash = "0123456789abcdef0123456789abcdef01234567",
+        )
+        assertNull(unknownSeeders.reportedP2pSeeders())
+        assertFalse(unknownSeeders.hasReportedP2pAvailability())
+
+        val noInfoHash = stream(title = "Movie 2024 1080p WEBRip\n👤 25")
+        assertFalse(noInfoHash.hasReportedP2pAvailability())
+
+        assertEquals(42, stream(title = "Movie 2024 1080p WEBRip", description = "Seeders: 42").reportedP2pSeeders())
+        assertEquals(7, stream(title = "Movie 2024 1080p WEBRip", description = "7 seeders").reportedP2pSeeders())
+
+        val cam = stream(
+            title = "Movie 2024 HDCAM 1080p\n👤 155",
+            infoHash = "0123456789abcdef0123456789abcdef01234567",
+        )
+        assertTrue(cam.hasReportedP2pAvailability())
+        assertFalse(cam.isVerifiedReproducibleSource(p2pTorrentAvailable = { cam.hasPlayableP2pTorrent(true) }))
+    }
+
+    @Test
+    fun `Torrentio shaped WEBRip torrent counts as reproducible through P2P`() = runTest {
+        val torrentio = stream(
+            name = "Torrentio\n4k HDR",
+            title = "The Shawshank Redemption 1994 2160p BluRay\n👤 155 💾 6.91 GB ⚙️ YTS",
+            infoHash = "c3da9a3dc2ce14d0d4fc0e87d1b2023502f8dcd6",
+            behaviorHints = StreamBehaviorHints(
+                filename = "The.Shawshank.Redemption.1994.2160p.4K.BluRay.x265.10bit.HDR.AAC5.1-[YTS.MX].mkv",
+            ),
+        )
+        assertTrue(torrentio.hasMinimumMovieQuality())
+        assertTrue(
+            torrentio.isVerifiedReproducibleSource(
+                cachedTorrentAvailable = { false },
+                p2pTorrentAvailable = { torrentio.hasPlayableP2pTorrent(p2pSupported = true) },
+            ),
+        )
+        assertFalse(
+            torrentio.isVerifiedReproducibleSource(
+                cachedTorrentAvailable = { false },
+                p2pTorrentAvailable = { torrentio.hasPlayableP2pTorrent(p2pSupported = false) },
+            ),
+        )
+
+        val dead = stream(
+            title = "The Shawshank Redemption 1994 1080p WEBRip\n👤 0 💾 2.1 GB",
+            infoHash = "0123456789abcdef0123456789abcdef01234567",
+        )
+        assertFalse(
+            dead.isVerifiedReproducibleSource(
+                cachedTorrentAvailable = { false },
+                p2pTorrentAvailable = { dead.hasPlayableP2pTorrent(p2pSupported = true) },
+            ),
+        )
     }
 
     @Test
@@ -295,6 +390,7 @@ class MinimumMovieQualityFilterTest {
 
     private fun stream(
         name: String? = null,
+        title: String? = null,
         description: String? = null,
         url: String? = null,
         infoHash: String? = null,
@@ -304,6 +400,7 @@ class MinimumMovieQualityFilterTest {
         behaviorHints: StreamBehaviorHints = StreamBehaviorHints(),
     ): StreamItem = StreamItem(
         name = name,
+        title = title,
         description = description,
         url = url,
         infoHash = infoHash,

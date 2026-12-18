@@ -81,16 +81,49 @@ internal fun StreamItem.minimumMovieQuality(): StreamReleaseQuality {
 internal fun StreamItem.hasMinimumMovieQuality(): Boolean =
     minimumMovieQuality() in MINIMUM_MOVIE_QUALITIES
 
+private val P2P_SEEDER_PATTERNS = listOf(
+    Regex("""[👤👥]\uFE0F?\s*(\d+)"""),
+    Regex("""(?i)\b(?:seeders?|seeds?)\b\s*[:=]?\s*(\d+)"""),
+    Regex("""(?i)\b(\d+)\s*(?:seeders?|seeds?)\b"""),
+)
+
+/** Seeders an add-on reports in the stream text, or null when it does not report a count. */
+internal fun StreamItem.reportedP2pSeeders(): Int? {
+    for (text in listOfNotNull(name, title, description)) {
+        for (pattern in P2P_SEEDER_PATTERNS) {
+            pattern.find(text)?.groupValues?.get(1)?.toIntOrNull()?.let { return it }
+        }
+    }
+    return null
+}
+
+/**
+ * A torrent is an available P2P source when it has an info hash and the add-on reports at least
+ * one seeder. Add-ons that omit the count are rejected because availability cannot be verified
+ * without starting a download.
+ */
+internal fun StreamItem.hasReportedP2pAvailability(): Boolean =
+    isTorrentStream && p2pInfoHash != null && (reportedP2pSeeders() ?: 0) > 0
+
+/**
+ * P2P playback is available when this platform supports it and the torrent reports a seeder.
+ * The profile's P2P consent toggle is deliberately not checked: the player asks for consent
+ * when a P2P source starts, just like it does for any other selectable torrent stream.
+ */
+internal fun StreamItem.hasPlayableP2pTorrent(
+    p2pSupported: Boolean = AppFeaturePolicy.p2pEnabled,
+): Boolean = p2pSupported && hasReportedP2pAvailability()
+
 /**
  * A stream is reproducible when the user's current sources can actually play it:
  * - a server candidate is ready for playback through the configured server connection;
  * - a Usenet release can be opened by the engine and was not marked unavailable;
  * - a direct debrid client-resolve stream is cached and backed by the active resolver;
  * - a direct URL answers a short HTTP range probe with 2xx;
- * - a torrent is confirmed cached by the active debrid service that can resolve it locally.
+ * - a torrent is confirmed cached by the active debrid service that can resolve it locally,
+ *   or P2P playback is supported by this platform and the torrent reports at least one seeder.
  *
- * P2P playback without a cached debrid confirmation is intentionally not accepted, and external
- * links/YouTube ids are not media sources on their own.
+ * External links and YouTube ids are not media sources on their own.
  */
 internal suspend fun StreamItem.isVerifiedReproducibleSource(
     probe: suspend (url: String, headers: Map<String, String>) -> Int? = { url, headers ->
@@ -108,6 +141,7 @@ internal suspend fun StreamItem.isVerifiedReproducibleSource(
             DebridSettingsRepository.snapshot().canResolvePlayableLinks &&
             DirectDebridPlaybackResolver.shouldResolveToPlayableStream(this)
     },
+    p2pTorrentAvailable: () -> Boolean = { hasPlayableP2pTorrent() },
 ): Boolean {
     if (!hasMinimumMovieQuality()) return false
     if (serverTarget != null) return serverAvailable()
@@ -118,7 +152,7 @@ internal suspend fun StreamItem.isVerifiedReproducibleSource(
         val status = probe(directUrl, behaviorHints.proxyHeaders?.request.orEmpty()) ?: return false
         return status in 200..299
     }
-    if (isTorrentStream) return cachedTorrentAvailable()
+    if (isTorrentStream) return cachedTorrentAvailable() || p2pTorrentAvailable()
     return false
 }
 
