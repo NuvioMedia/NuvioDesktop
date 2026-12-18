@@ -393,6 +393,7 @@ data class PlayerControlEpisodeItem(
     val released: String = "",
     val season: Int = 0,
     val episode: Int = 0,
+    val seasonName: String? = null,
     val isCurrent: Boolean = false,
     val isWatched: Boolean = false,
 )
