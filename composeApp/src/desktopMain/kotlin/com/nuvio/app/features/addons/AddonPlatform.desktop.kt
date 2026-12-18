@@ -1,6 +1,7 @@
 package com.nuvio.app.features.addons
 
 import com.nuvio.app.core.storage.DesktopStorage
+import com.nuvio.app.core.build.AppVersionConfig
 import com.nuvio.app.core.network.DesktopIPv4FirstDns
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -50,6 +51,21 @@ internal val desktopHttpClient = OkHttpClient.Builder()
     .writeTimeout(60, TimeUnit.SECONDS)
     .followRedirects(true)
     .followSslRedirects(true)
+    .addInterceptor { chain ->
+        val request = chain.request()
+        if (request.header("User-Agent") == null) {
+            chain.proceed(
+                request.newBuilder()
+                    .header(
+                        "User-Agent",
+                        "Nuvio/${AppVersionConfig.VERSION_NAME.ifBlank { "dev" }}",
+                    )
+                    .build(),
+            )
+        } else {
+            chain.proceed(request)
+        }
+    }
     .build()
 
 private const val truncationSuffix = "\n...[truncated]"
