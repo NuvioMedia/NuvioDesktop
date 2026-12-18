@@ -176,8 +176,15 @@ internal class AvailabilityCheckCache(
     private val inFlight = mutableMapOf<String, CompletableDeferred<Boolean>>()
     private val permits = Semaphore(maxConcurrentChecks.coerceAtLeast(1))
 
+    /**
+     * Bumped by [clear]. A load that started before the clear still answers its waiter, but its
+     * result is not stored, so it cannot repopulate the cache after the clear.
+     */
+    private var generation = 0L
+
     suspend fun getOrLoad(key: String, load: suspend () -> Boolean): Boolean {
         var owned: CompletableDeferred<Boolean>? = null
+        var ownedGeneration = -1L
         val pending = mutex.withLock {
             val now = nowMs()
             purgeExpiredLocked(now)
@@ -191,6 +198,7 @@ internal class AvailabilityCheckCache(
             CompletableDeferred<Boolean>().also { created ->
                 inFlight[key] = created
                 owned = created
+                ownedGeneration = generation
             }
         }
         owned?.let { result ->
@@ -199,7 +207,9 @@ internal class AvailabilityCheckCache(
                     val available = permits.withPermit { load() }
                     mutex.withLock {
                         if (inFlight[key] === result) inFlight.remove(key)
-                        putLocked(key, Entry(available, nowMs()))
+                        if (generation == ownedGeneration) {
+                            putLocked(key, Entry(available, nowMs()))
+                        }
                     }
                     result.complete(available)
                 } catch (error: CancellationException) {
@@ -219,9 +229,13 @@ internal class AvailabilityCheckCache(
         return pending.await()
     }
 
+    /**
+     * Drops cached results. In-flight checks are left alone: their waiters must still complete,
+     * and [generation] keeps their results from being cached after this call.
+     */
     suspend fun clear() = mutex.withLock {
         entries.clear()
-        inFlight.clear()
+        generation++
     }
 
     private fun purgeExpiredLocked(now: Long) {
@@ -266,13 +280,6 @@ internal object MinimumMovieQualitySourceFilter {
         return filterMoviesWithVerifiedSources(items) { item -> isMovieAvailable(item) }
     }
 
-    internal suspend fun filterMovieIds(ids: List<String>, type: String = "movie"): List<String> {
-        val movies = ids.map { id -> MetaPreview(id = id, type = type, name = id) }
-        return filter(movies, enabled = true).map(MetaPreview::id)
-    }
-
-    suspend fun clearCache() = cache.clear()
-
     private suspend fun isMovieAvailable(item: MetaPreview): Boolean {
         val type = item.type.trim().lowercase()
         val videoId = item.id.trim()
@@ -293,31 +300,23 @@ internal object MinimumMovieQualitySourceFilter {
                 append(debridFingerprint)
                 embeddedStreams.forEach { stream ->
                     append('|')
-                    append(stream.addonId)
-                    append(':')
-                    append(stream.url.hashCode())
-                    append(':')
-                    append(stream.infoHash.hashCode())
-                    append(':')
-                    append(stream.name.hashCode())
-                    append(':')
-                    append(stream.description.hashCode())
-                    append(':')
-                    append(stream.behaviorHints.filename.hashCode())
-                    append(':')
-                    append(stream.clientResolve?.infoHash.hashCode())
-                    append(':')
-                    append(stream.clientResolve?.isCached)
+                    append(stream.hashCode())
                 }
             }
-            return cache.getOrLoad(key) {
-                embeddedStreams.any { stream -> stream.isVerifiedReproducibleSource() }
-            }
+            val verifiedEmbedded = runCatchingUnlessCancelled {
+                cache.getOrLoad(key) {
+                    embeddedStreams.any { stream -> stream.isVerifiedReproducibleSource() }
+                }
+            }.getOrDefault(false)
+            // Embedded streams are not the only possible source: a movie can still be playable
+            // through the configured add-ons, servers or debrid when none of its embedded
+            // streams meets the minimum quality.
+            if (verifiedEmbedded) return true
         }
 
         val targets = buildSearchTargets(type = type, videoId = videoId)
         if (targets == null || targets.totalTasks == 0) return false
-        val key = "$profileId|$type|$videoId|${targets.sourceConfiguration}"
+        val key = "$profileId|$type|$videoId|$debridFingerprint|${targets.sourceConfiguration}"
         return cache.getOrLoad(key) {
             searchForVerifiedSource(targets)
         }

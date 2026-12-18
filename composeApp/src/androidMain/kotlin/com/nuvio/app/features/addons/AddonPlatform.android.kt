@@ -7,6 +7,7 @@ import com.nuvio.app.core.diagnostics.SentryNetworkBreadcrumbInterceptor
 import com.nuvio.app.core.network.API_RESPONSE_MAX_BYTES
 import com.nuvio.app.core.network.IPv4FirstDns
 import com.nuvio.app.core.network.NetworkErrorInterceptor
+import io.ktor.http.HttpHeaders
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -366,7 +367,8 @@ actual suspend fun httpProbeStatus(
                 key.isNotBlank() &&
                 value.isNotBlank() &&
                 !key.equals("Range", ignoreCase = true) &&
-                !key.equals("Accept", ignoreCase = true)
+                !key.equals("Accept", ignoreCase = true) &&
+                !HttpHeaders.isUnsafe(key)
             ) {
                 builder.header(key, value)
             }

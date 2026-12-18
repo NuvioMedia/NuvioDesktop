@@ -240,7 +240,10 @@ object HomeRepository {
         loadedRequestKey = null
         lastErrorMessage = null
         cachedCollectionHeroItems = emptyList()
+        collectionHeroJob?.cancel()
+        collectionHeroJob = null
         collectionHeroRequestKey = null
+        lastPublishedCatalogHeroEmpty = true
         refresh(
             addons = AddonRepository.uiState.value.addons.enabledAddons(),
             force = true,
@@ -353,14 +356,15 @@ object HomeRepository {
             maxItems = maxItems,
             forceRefresh = forceRefresh,
         ).withMinimumMovieQualityMovieFilter(filterMovies)
-        if (!isDesktop && filterMovies && page.items.isEmpty() && supportsPagination) {
+        if (filterMovies && page.items.isEmpty() && supportsPagination) {
             var extraPages = 0
+            var nextSkip = page.nextSkip
             while (
                 page.items.isEmpty() &&
-                page.nextSkip != null &&
+                nextSkip != null &&
                 extraPages < MAX_FILTERED_EMPTY_PAGE_ADVANCES
             ) {
-                val skip = page.nextSkip ?: break
+                val skip = nextSkip ?: break
                 val next = fetchCatalogPage(
                     manifestUrl = manifestUrl,
                     type = type,
@@ -372,8 +376,9 @@ object HomeRepository {
                 page = CatalogPage(
                     items = mergeCatalogItems(page.items, next.items),
                     rawItemCount = page.rawItemCount + next.rawItemCount,
-                    nextSkip = next.nextSkip,
+                    nextSkip = next.nextSkip?.takeIf { it > skip },
                 )
+                nextSkip = page.nextSkip
                 extraPages++
             }
         }
@@ -515,8 +520,28 @@ object HomeRepository {
     private suspend fun HomeCatalogDefinition.toServerSection(connectionId: String): HomeCatalogSection {
         val target = CatalogTarget.Server(connectionId, catalogId, type)
         val filterMovies = HomeCatalogSettingsRepository.snapshot().onlyMoviesWithMinimumQualitySources
-        val page = ServerCatalog.page(target, skip = 0, limit = HOME_CATALOG_PREVIEW_FETCH_LIMIT)
+        var page = ServerCatalog.page(target, skip = 0, limit = HOME_CATALOG_PREVIEW_FETCH_LIMIT)
             .withMinimumMovieQualityMovieFilter(filterMovies)
+        if (filterMovies && page.items.isEmpty()) {
+            var extraPages = 0
+            var nextSkip = page.nextSkip
+            while (
+                page.items.isEmpty() &&
+                nextSkip != null &&
+                extraPages < MAX_FILTERED_EMPTY_PAGE_ADVANCES
+            ) {
+                val skip = nextSkip ?: break
+                val next = ServerCatalog.page(target, skip = skip, limit = HOME_CATALOG_PREVIEW_FETCH_LIMIT)
+                    .withMinimumMovieQualityMovieFilter(enabled = true)
+                page = CatalogPage(
+                    items = mergeCatalogItems(page.items, next.items),
+                    rawItemCount = page.rawItemCount + next.rawItemCount,
+                    nextSkip = next.nextSkip?.takeIf { it > skip },
+                )
+                nextSkip = page.nextSkip
+                extraPages++
+            }
+        }
         return HomeCatalogSection(
             key = key,
             title = defaultTitle,

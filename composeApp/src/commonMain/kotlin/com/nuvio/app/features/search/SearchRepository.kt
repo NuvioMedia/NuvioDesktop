@@ -528,7 +528,7 @@ object SearchRepository {
                 supportsPagination = supportsPagination,
             ),
             items = items,
-            availableItemCount = page.rawItemCount,
+            availableItemCount = if (filterMovies) items.size else page.rawItemCount,
             hasMore = supportsPagination && page.nextSkip != null,
         )
     }

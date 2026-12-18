@@ -800,7 +800,7 @@
     <string name="settings_homescreen_background_mode_description">Choose how the hero artwork blends into the Home background.</string>
     <string name="layout_hide_unreleased">Hide Unreleased Content</string>
     <string name="layout_hide_unreleased_sub">Hide movies and shows that haven't been released yet.</string>
-    <string name="layout_only_verified_movie_sources">Only Movies With Available Sources</string>
+    <string name="layout_only_verified_movie_sources">Only Movies With WEBRip+ Sources</string>
     <string name="layout_only_verified_movie_sources_sub">Hide movies without at least one available, playable WEBRip or higher source from your current add-ons, servers or connected services. CAM recordings and unknown qualities do not count.</string>
     <string name="layout_catalog_type">Show Catalog Type</string>
     <string name="layout_catalog_type_sub">Show type suffix next to catalog name (Movie/Series).</string>

@@ -2,6 +2,7 @@ package com.nuvio.app.features.addons
 
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.network.DesktopIPv4FirstDns
+import io.ktor.http.HttpHeaders
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -161,7 +162,8 @@ actual suspend fun httpProbeStatus(
                 key.isNotBlank() &&
                 value.isNotBlank() &&
                 !key.equals("Range", ignoreCase = true) &&
-                !key.equals("Accept", ignoreCase = true)
+                !key.equals("Accept", ignoreCase = true) &&
+                !HttpHeaders.isUnsafe(key)
             ) {
                 requestBuilder.header(key, value)
             }
