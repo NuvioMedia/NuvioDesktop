@@ -78,7 +78,7 @@ class ShelfRowTest {
         fun background() = header.captureToImage().toPixelMap()[500, 10]
         val original = background()
         header.performMouseInput { enter(center) }
-        compose.mainClock.advanceTimeBy(300)
+        compose.waitForIdle()
         assertEquals(original, background())
         header.performMouseInput { click() }
         compose.runOnIdle { assertEquals(1, clicks) }
@@ -91,12 +91,15 @@ class ShelfRowTest {
         row.performMouseInput { enter(center) }
         previous.assertDoesNotExist()
         next.performMouseInput { click() }
+        waitForShelf("the first page settles") { state.firstVisibleItemIndex == 3 }
         previous.assertIsDisplayed()
         compose.runOnIdle { assertEquals(3, state.firstVisibleItemIndex) }
         next.performMouseInput { click() }
+        waitForShelf("the end of the shelf") { !state.canScrollForward }
         next.assertDoesNotExist()
         compose.runOnIdle { assertFalse(state.canScrollForward) }
         previous.performMouseInput { click() }
+        waitForShelf("the shelf pages back") { state.canScrollForward }
         next.assertIsDisplayed()
         row.performMouseInput { exit() }
         previous.assertDoesNotExist()
@@ -123,9 +126,11 @@ class ShelfRowTest {
         val middle = row.fetchSemanticsNode().boundsInRoot.center.x
         assertTrue(next.fetchSemanticsNode().boundsInRoot.center.x < middle)
         next.performMouseInput { click() }
+        waitForShelf("the first RTL page settles") { state.firstVisibleItemIndex == 3 }
         assertTrue(previous.fetchSemanticsNode().boundsInRoot.center.x > middle)
         compose.runOnIdle { assertEquals(3, state.firstVisibleItemIndex) }
         previous.performMouseInput { click() }
+        waitForShelf("the start of the shelf") { !state.canScrollBackward }
         compose.runOnIdle { assertFalse(state.canScrollBackward) }
     }
 
@@ -146,11 +151,13 @@ class ShelfRowTest {
             enter(center)
             scroll(Offset(1f, 0f))
         }
+        waitForShelf("the horizontal wheel moves the shelf") { state.canScrollBackward }
         compose.runOnIdle {
             assertTrue(state.canScrollBackward)
             assertEquals(0, page.value)
         }
         row.performMouseInput { scroll(Offset(0f, 1f)) }
+        waitForPageScroll()
         compose.runOnIdle { assertTrue(page.value > 0) }
     }
 
@@ -171,6 +178,7 @@ class ShelfRowTest {
             moveTo(center)
             scroll(Offset(forward, 0f))
         }
+        waitForShelf("the horizontal wheel moves the shelf") { state.canScrollBackward }
         compose.runOnIdle {
             assertTrue(state.canScrollBackward)
             assertEquals(0, page.value)
@@ -179,11 +187,13 @@ class ShelfRowTest {
             moveTo(center)
             scroll(Offset(-forward, 0f))
         }
+        waitForShelf("the wheel returns to the start") { !state.canScrollBackward }
         compose.runOnIdle { assertFalse(state.canScrollBackward) }
         next.performMouseInput {
             moveTo(center)
             scroll(Offset(0f, 1f))
         }
+        waitForPageScroll()
         compose.runOnIdle {
             assertTrue(page.value > 0)
             assertEquals(0, clicks)
@@ -205,9 +215,22 @@ class ShelfRowTest {
         row.performMouseInput {
             dragAndDrop(Offset(width * start, height - 3f), Offset(width * end, height - 3f))
         }
+        waitForShelf("the scrollbar jumps across the season") { state.firstVisibleItemIndex in 600..850 }
         compose.runOnIdle {
             assertTrue(state.firstVisibleItemIndex in 600..850)
             assertEquals(0, clicks)
+        }
+    }
+
+    private fun waitForShelf(description: String, condition: () -> Boolean) {
+        compose.waitUntil(description, timeoutMillis = 15_000) {
+            compose.runOnIdle { !state.isScrollInProgress && condition() }
+        }
+    }
+
+    private fun waitForPageScroll() {
+        compose.waitUntil("the vertical wheel moves the page", timeoutMillis = 15_000) {
+            compose.runOnIdle { !page.isScrollInProgress && page.value > 0 }
         }
     }
 

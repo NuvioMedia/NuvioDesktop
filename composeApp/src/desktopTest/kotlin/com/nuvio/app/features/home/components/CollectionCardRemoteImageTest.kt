@@ -11,10 +11,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.unit.dp
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Rule
 import java.awt.Color
 import java.awt.image.BufferedImage
@@ -26,6 +29,7 @@ import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 
 class CollectionCardRemoteImageTest {
     @get:Rule
@@ -51,14 +55,21 @@ class CollectionCardRemoteImageTest {
         server.start()
         try {
             val baseUrl = "http://127.0.0.1:${server.address.port}"
-            var visible by mutableStateOf(true)
+            val urls = List(6) { "$baseUrl/$it.gif" }
+            // Warm the real codecs before exercising cancellation of playback's frame decodes.
+            runBlocking {
+                withTimeout(15_000) {
+                    for (url in urls) assertNotNull(loadDesktopGifCodec(url))
+                }
+            }
+            var visible by mutableStateOf(false)
             compose.mainClock.autoAdvance = false
             compose.setContent {
                 Row {
                     if (visible) {
-                        repeat(6) { index ->
+                        urls.forEach { url ->
                             CollectionCardRemoteImage(
-                                imageUrl = "$baseUrl/$index.gif",
+                                imageUrl = url,
                                 staticImageUrl = null,
                                 contentDescription = "Collection preview",
                                 modifier = Modifier.size(64.dp),
@@ -69,18 +80,21 @@ class CollectionCardRemoteImageTest {
                     }
                 }
             }
-            repeat(20) {
-                compose.mainClock.advanceTimeBy(200)
-                Thread.sleep(20)
-            }
-            repeat(200) { round ->
+            val previews = compose.onAllNodesWithContentDescription("Collection preview", useUnmergedTree = true)
+            repeat(200) {
                 compose.runOnIdle { visible = true }
-                repeat(1 + round % 4) {
-                    compose.mainClock.advanceTimeBy(150)
-                    Thread.sleep((round % 7).toLong())
+                compose.waitUntil("every card draws an animated frame", timeoutMillis = 15_000) {
+                    compose.mainClock.advanceTimeByFrame()
+                    // Each card contributes its base image and, once decoded, its animated overlay.
+                    previews.fetchSemanticsNodes().size == urls.size * 2
                 }
+                // Advance to the next decode without waiting for its result, then remove the cards.
+                compose.mainClock.advanceTimeBy(100)
                 compose.runOnIdle { visible = false }
-                compose.mainClock.advanceTimeByFrame()
+                compose.waitUntil("the animated cards are removed", timeoutMillis = 15_000) {
+                    compose.mainClock.advanceTimeByFrame()
+                    previews.fetchSemanticsNodes().isEmpty()
+                }
             }
         } finally {
             server.stop(0)
@@ -127,6 +141,7 @@ class CollectionCardRemoteImageTest {
         server.start()
         try {
             val baseUrl = "http://127.0.0.1:${server.address.port}"
+            compose.mainClock.autoAdvance = false
             compose.setContent {
                 CollectionCardRemoteImage(
                     imageUrl = "$baseUrl/$path",
@@ -139,7 +154,8 @@ class CollectionCardRemoteImageTest {
             }
             val card = compose.onNodeWithTag("card")
             fun waitForColor(channel: Int) {
-                compose.waitUntil(timeoutMillis = 5_000) {
+                compose.waitUntil("$path displays color channel $channel", timeoutMillis = 15_000) {
+                    compose.mainClock.advanceTimeByFrame()
                     val color = card.captureToImage().toPixelMap()[16, 16]
                     when (channel) {
                         0 -> color.red > 0.8f && color.green < 0.1f
