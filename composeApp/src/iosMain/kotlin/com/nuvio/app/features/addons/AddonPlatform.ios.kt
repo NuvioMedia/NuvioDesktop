@@ -216,7 +216,7 @@ actual suspend fun httpProbeStatus(
     if (timeoutMs <= 0L) return null
     val timeout = timeoutMs.coerceIn(500L, 30_000L)
     return try {
-        addonHttpClient.prepareGet(url) {
+        addonHttpClient.prepareGet(url.encodeUnsafeHttpUrlCharacters()) {
             header(HttpHeaders.Range, "bytes=0-0")
             header(HttpHeaders.Accept, "*/*")
             headers.forEach { (key, value) ->
@@ -225,6 +225,7 @@ actual suspend fun httpProbeStatus(
                     value.isNotBlank() &&
                     !key.equals("Range", ignoreCase = true) &&
                     !key.equals("Accept", ignoreCase = true) &&
+                    !key.equals("Accept-Encoding", ignoreCase = true) &&
                     !HttpHeaders.isUnsafe(key)
                 ) {
                     header(key, value)
