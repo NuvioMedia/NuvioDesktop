@@ -221,7 +221,7 @@ fun DetailSeriesContent(
                             title = if (meta.type != "series" && seasonForContent <= 0) {
                                 stringResource(Res.string.details_videos)
                             } else {
-                                seasonForContent.label()
+                                seasonDisplayLabel(seasonForContent, groupedEpisodes)
                             },
                         )
                     }
@@ -316,7 +316,7 @@ internal fun DetailSeriesListHeader(
                     title = if (meta.type != "series" && currentSeason <= 0) {
                         stringResource(Res.string.details_videos)
                     } else {
-                        currentSeason.label()
+                        seasonDisplayLabel(currentSeason, groupedEpisodes)
                     },
                 )
             }
@@ -443,6 +443,7 @@ private fun SeriesSeasonSelector(
                     )
                     SeasonViewMode.Text -> SeasonTextChipScrollRow(
                         seasons = seasons,
+                        groupedEpisodes = groupedEpisodes,
                         currentSeason = currentSeason,
                         sizing = sizing,
                         horizontalScrollPadding = horizontalScrollPadding,
@@ -454,6 +455,7 @@ private fun SeriesSeasonSelector(
         } else {
             SeasonTextChipScrollRow(
                 seasons = seasons,
+                groupedEpisodes = groupedEpisodes,
                 currentSeason = currentSeason,
                 sizing = sizing,
                 horizontalScrollPadding = horizontalScrollPadding,
@@ -503,6 +505,7 @@ private fun SeasonViewModeToggle(
 @Composable
 private fun SeasonTextChipScrollRow(
     seasons: List<Int>,
+    groupedEpisodes: Map<Int, List<MetaVideo>>,
     currentSeason: Int,
     sizing: SeriesContentSizing,
     horizontalScrollPadding: Dp,
@@ -560,7 +563,7 @@ private fun SeasonTextChipScrollRow(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = season.label(),
+                    text = seasonDisplayLabel(season, groupedEpisodes),
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontSize = sizing.seasonChipTextSize,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.SemiBold,
@@ -613,7 +616,7 @@ private fun SeasonPosterScrollRow(
     ) {
         items(seasons, key = { season -> season }) { season ->
             SeasonPosterButton(
-                label = season.label(),
+                label = seasonDisplayLabel(season, groupedEpisodes),
                 imageUrl = resolveSeasonPoster(
                     season = season,
                     groupedEpisodes = groupedEpisodes,
@@ -1545,6 +1548,14 @@ private fun seriesContentSizing(maxWidthDp: Float): SeriesContentSizing =
             badgeVerticalPadding = 2.dp,
         )
     }
+
+private fun seasonDisplayLabel(
+    season: Int,
+    groupedEpisodes: Map<Int, List<MetaVideo>>,
+): String =
+    groupedEpisodes[season]
+        ?.firstNotNullOfOrNull { it.seasonName }
+        ?: season.label()
 
 private fun Int.label(): String =
     if (this <= 0) {

@@ -2016,6 +2016,7 @@ private fun PlayerScreenRuntime.buildPlayerControlEpisodeItems(): List<PlayerCon
                     .orEmpty(),
                 season = video.season?.coerceAtLeast(0) ?: 0,
                 episode = video.episode ?: 0,
+                seasonName = video.seasonName,
                 isCurrent = video.season == activeSeasonNumber && video.episode == activeEpisodeNumber,
                 isWatched = isWatched,
             ),
@@ -2036,11 +2037,15 @@ private fun PlayerScreenRuntime.buildPlayerControlSeasonItems(
         }
     val items = mutableListOf<PlayerControlSeasonItem>()
     for (season in availableSeasons) {
-        val label = if (season == 0) {
-            stringResource(Res.string.episodes_specials)
-        } else {
-            stringResource(Res.string.episodes_season, season)
-        }
+        val label = episodes
+            .firstOrNull { it.season == season }
+            ?.seasonName
+            ?.takeIf { it.isNotBlank() }
+            ?: if (season == 0) {
+                stringResource(Res.string.episodes_specials)
+            } else {
+                stringResource(Res.string.episodes_season, season)
+            }
         items.add(
             PlayerControlSeasonItem(
                 season = season,
