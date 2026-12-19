@@ -10,10 +10,11 @@ import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.debrid.LocalDebridAvailabilityService
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.home.filterReleasedItems
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.servers.ServerStreams
-import com.nuvio.app.features.usenet.StreamRankingFacts
+import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import com.nuvio.app.features.usenet.StreamReleaseQuality
 import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.usenet.UsenetRepository
@@ -44,11 +45,43 @@ internal val MINIMUM_MOVIE_QUALITIES = setOf(
 )
 
 /**
- * Reads every quality clue a stream carries. A CAM/TS/SCR mention rejects the stream even when
- * another label looks better, while an accepted quality passes only when no CAM label was found.
- * Resolution alone ("1080p", "4K") and unknown labels do not pass.
+ * Explicit quality labels this filter trusts. A bare "WEB", a resolution ("1080p") or a label
+ * such as "HDTV"/"DVD" is not enough: those are how screen recordings and other low-quality
+ * releases often disguise themselves.
  */
-internal fun StreamItem.minimumMovieQuality(): StreamReleaseQuality {
+private val EXPLICIT_QUALITY_PATTERNS: List<Pair<Regex, StreamReleaseQuality>> = listOf(
+    Regex("""(?i)(?:^|[^a-z0-9])(?:remux|bd[ ._-]?remux)(?:[^a-z0-9]|$)""") to
+        StreamReleaseQuality.REMUX,
+    Regex("""(?i)(?:^|[^a-z0-9])(?:blu[ ._-]?ray|bd[ ._-]?rip|br[ ._-]?rip|bdmv)(?:[^a-z0-9]|$)""") to
+        StreamReleaseQuality.BLURAY,
+    Regex("""(?i)(?:^|[^a-z0-9])web[ ._-]?dl(?:[ ._-]?rip)?(?:[^a-z0-9]|$)""") to
+        StreamReleaseQuality.WEB_DL,
+    Regex("""(?i)(?:^|[^a-z0-9])web[ ._-]?rip(?:[^a-z0-9]|$)""") to StreamReleaseQuality.WEBRIP,
+)
+
+/**
+ * Screen-recording markers. These are matched anywhere in the stream text, including inside
+ * common suffixes such as "CAMRip", "HDCAMRip", "BDSCR" or "SCRRip", and always reject the stream
+ * even when another label looks better.
+ */
+private val CAM_QUALITY_PATTERNS = listOf(
+    Regex("""(?i)(?:^|[^a-z0-9])(?:hd|hq)?cam(?:rip|r)?(?:[^a-z0-9]|$)"""),
+    Regex("""(?i)(?:^|[^a-z0-9])(?:hd)?(?:ts|tc)(?:rip|r)?(?:[^a-z0-9]|$)"""),
+    Regex("""(?i)(?:^|[^a-z0-9])tele[ ._-]?(?:sync|cine)(?:[^a-z0-9]|$)"""),
+    Regex("""(?i)(?:^|[^a-z0-9])(?:(?:dvd|bd|hd)[ ._-]?)?scr(?:eener|een|ip|rip|r)?(?:[^a-z0-9]|$)"""),
+    Regex("""(?i)(?:^|[^a-z0-9])(?:new[ ._-]?source|newsrc)(?:[^a-z0-9]|$)"""),
+)
+
+/**
+ * Reads every quality clue a stream carries. A CAM/TS/SCR mention rejects the stream even when
+ * another label looks better, while an accepted quality passes only when it is named explicitly.
+ * Resolution alone ("1080p", "4K"), a bare "WEB" and unknown labels do not pass.
+ *
+ * [movieTitle] is removed from each text before parsing so a movie called "Cam", "TS" or "Web"
+ * does not turn its own title into a quality label.
+ */
+internal fun StreamItem.minimumMovieQuality(movieTitle: String? = null): StreamReleaseQuality {
+    val titlePattern = movieTitle?.let(::movieTitlePattern)
     val qualityTexts = buildList {
         addAll(
             listOfNotNull(
@@ -63,23 +96,58 @@ internal fun StreamItem.minimumMovieQuality(): StreamReleaseQuality {
                 clientResolve?.stream?.raw?.filename,
                 clientResolve?.stream?.raw?.parsed?.rawTitle,
                 clientResolve?.stream?.raw?.parsed?.parsedTitle,
+                clientResolve?.stream?.raw?.parsed?.quality,
             ),
         )
+    }.map { text ->
+        if (titlePattern == null) text else stripMovieTitle(text, titlePattern)
     }
-    val qualities = buildList {
-        qualityTexts.forEach { text -> add(StreamRankingFacts.parse(text).quality) }
-        clientResolve?.stream?.raw?.parsed?.quality
-            ?.takeIf { it.isNotBlank() }
-            ?.let { quality -> add(StreamRankingFacts.parse(quality).quality) }
+    if (qualityTexts.any { text -> CAM_QUALITY_PATTERNS.any { pattern -> pattern.containsMatchIn(text) } }) {
+        return StreamReleaseQuality.CAM
     }
-    if (qualities.any { it == StreamReleaseQuality.CAM }) return StreamReleaseQuality.CAM
-    return qualities.firstOrNull { it in MINIMUM_MOVIE_QUALITIES }
-        ?: qualities.firstOrNull { it != StreamReleaseQuality.UNKNOWN }
-        ?: StreamReleaseQuality.UNKNOWN
+    return EXPLICIT_QUALITY_PATTERNS.firstOrNull { (pattern, _) ->
+        qualityTexts.any(pattern::containsMatchIn)
+    }?.second ?: StreamReleaseQuality.UNKNOWN
 }
 
-internal fun StreamItem.hasMinimumMovieQuality(): Boolean =
-    minimumMovieQuality() in MINIMUM_MOVIE_QUALITIES
+private fun movieTitlePattern(movieTitle: String): Regex? {
+    val title = movieTitle.trim()
+    if (title.isBlank()) return null
+    val words = title.split(Regex("\\s+"))
+        .filter(String::isNotBlank)
+        .joinToString("[ ._-]+") { word -> Regex.escape(word) }
+    if (words.isBlank()) return null
+    return Regex("(?i)(?:^|[^a-z0-9])$words(?:[^a-z0-9]|$)")
+}
+
+/**
+ * Removes title occurrences without eating an explicit accepted quality label they overlap, so a
+ * movie named "Web" does not erase the "WEB-DL" label from its own release name.
+ */
+private fun stripMovieTitle(text: String, titlePattern: Regex): String {
+    val titleMatches = titlePattern.findAll(text).toList()
+    if (titleMatches.isEmpty()) return text
+    val qualityRanges = EXPLICIT_QUALITY_PATTERNS.flatMap { (pattern, _) ->
+        pattern.findAll(text).map { match -> match.range }
+    }
+    if (qualityRanges.isEmpty()) return titlePattern.replace(text, " ")
+    return buildString(text.length) {
+        var cursor = 0
+        for (match in titleMatches) {
+            val overlapsQuality = qualityRanges.any { range ->
+                match.range.first <= range.last && range.first <= match.range.last
+            }
+            if (overlapsQuality) continue
+            append(text, cursor, match.range.first)
+            append(' ')
+            cursor = match.range.last + 1
+        }
+        append(text, cursor, text.length)
+    }
+}
+
+internal fun StreamItem.hasMinimumMovieQuality(movieTitle: String? = null): Boolean =
+    minimumMovieQuality(movieTitle) in MINIMUM_MOVIE_QUALITIES
 
 private val P2P_SEEDER_PATTERNS = listOf(
     // Regular string so the optional emoji variation selector is a real character on every target.
@@ -143,8 +211,9 @@ internal suspend fun StreamItem.isVerifiedReproducibleSource(
             DirectDebridPlaybackResolver.shouldResolveToPlayableStream(this)
     },
     p2pTorrentAvailable: () -> Boolean = { hasPlayableP2pTorrent() },
+    movieTitle: String? = null,
 ): Boolean {
-    if (!hasMinimumMovieQuality()) return false
+    if (!hasMinimumMovieQuality(movieTitle)) return false
     if (serverTarget != null) return serverAvailable()
     if (isUsenet) return usenetAvailable()
     val directUrl = playableDirectUrl
@@ -162,6 +231,61 @@ internal fun MetaPreview.isMovieForMinimumQualityFilter(): Boolean =
 
 /** How many extra raw pages are fetched when a filtered page comes back empty. */
 internal const val MAX_FILTERED_EMPTY_PAGE_ADVANCES = 3
+
+/** Batch sizes used to filter long catalog pages before returning them. */
+internal const val FILTERED_CATALOG_BATCH_SIZE = 12
+internal const val FILTERED_CATALOG_MIN_ITEMS = 12
+internal const val FILTERED_CATALOG_MAX_BATCHES = 4
+
+/**
+ * Filters only the first verified batch of a long, offset-paginated page. The returned page points
+ * the next skip at the first item that was not checked yet, so the rest keeps coming in later pages
+ * instead of waiting for every movie on a 100-item page to be checked. Page-numbered or
+ * non-paginated sources pass [resumable] as false: they are filtered in full so no verified item is
+ * dropped without a way to load it later.
+ */
+internal suspend fun CatalogPage.withIncrementalMovieQualityFilter(
+    skip: Int,
+    hideUnreleasedContent: Boolean,
+    filterMovies: Boolean,
+    resumable: Boolean,
+): CatalogPage {
+    if (!filterMovies) return withUnreleasedFilter(hideUnreleasedContent)
+    if (items.isEmpty()) return withUnreleasedFilter(hideUnreleasedContent)
+    val rawItems = items
+    if (!resumable) {
+        val filtered = MinimumMovieQualitySourceFilter.filter(rawItems, enabled = true)
+        val verifiedItems = if (hideUnreleasedContent) {
+            filtered.filterReleasedItems(CurrentDateProvider.todayIsoDate())
+        } else {
+            filtered
+        }
+        return copy(items = verifiedItems)
+    }
+    val batch = MinimumMovieQualitySourceFilter.filterBatch(
+        items = rawItems,
+        batchSize = FILTERED_CATALOG_BATCH_SIZE,
+        minimumItems = FILTERED_CATALOG_MIN_ITEMS,
+        maxBatches = FILTERED_CATALOG_MAX_BATCHES,
+    )
+    val verifiedItems = if (hideUnreleasedContent) {
+        batch.items.filterReleasedItems(CurrentDateProvider.todayIsoDate())
+    } else {
+        batch.items
+    }
+    val consumed = batch.nextIndex
+    return CatalogPage(
+        items = verifiedItems,
+        rawItemCount = rawItemCount,
+        nextSkip = if (consumed < rawItems.size) skip + consumed else nextSkip,
+    )
+}
+
+private fun CatalogPage.withUnreleasedFilter(hideUnreleasedContent: Boolean): CatalogPage {
+    if (!hideUnreleasedContent) return this
+    val filteredItems = items.filterReleasedItems(CurrentDateProvider.todayIsoDate())
+    return if (filteredItems.size == items.size) this else copy(items = filteredItems)
+}
 
 internal suspend fun CatalogPage.withMinimumMovieQualityMovieFilter(enabled: Boolean): CatalogPage {
     if (!enabled) return this
@@ -194,6 +318,55 @@ internal suspend fun filterMoviesWithVerifiedSources(
         }.awaitAll()
     }
     return items.filterIndexed { index, _ -> availability[index] }
+}
+
+/** A verified slice of a list, and the index where the next slice starts. */
+internal data class FilteredMovieBatch(
+    val items: List<MetaPreview>,
+    val nextIndex: Int,
+    val done: Boolean,
+)
+
+/**
+ * Verifies [items] in small slices so callers can show results before the whole list is checked.
+ * Stops after [minimumItems] verified entries, or after [maxBatches] slices, and returns the index
+ * the next call should start from. A [minimumItems] of zero checks exactly one slice.
+ */
+internal suspend fun filterMovieBatch(
+    items: List<MetaPreview>,
+    startIndex: Int = 0,
+    batchSize: Int,
+    minimumItems: Int = 1,
+    maxBatches: Int = 4,
+    isAvailable: suspend (MetaPreview) -> Boolean,
+): FilteredMovieBatch {
+    if (items.isEmpty()) return FilteredMovieBatch(emptyList(), 0, true)
+    val start = startIndex.coerceIn(0, items.size)
+    if (items.none(MetaPreview::isMovieForMinimumQualityFilter)) {
+        // Series, anime and mixed-shelf non-movie lists are not affected by the movie filter,
+        // so return the whole slice at once instead of pacing it through background batches.
+        return FilteredMovieBatch(
+            items = items.drop(start),
+            nextIndex = items.size,
+            done = true,
+        )
+    }
+    var index = start
+    val verified = mutableListOf<MetaPreview>()
+    var batches = 0
+    val size = batchSize.coerceAtLeast(1)
+    while (index < items.size && batches < maxBatches) {
+        val end = minOf(index + size, items.size)
+        verified += filterMoviesWithVerifiedSources(items.subList(index, end), isAvailable)
+        index = end
+        batches++
+        if (verified.size >= minimumItems) break
+    }
+    return FilteredMovieBatch(
+        items = verified,
+        nextIndex = index,
+        done = index >= items.size,
+    )
 }
 
 /** Bounded in-memory cache with TTL, in-flight de-duplication and a concurrency limit. */
@@ -299,8 +472,8 @@ internal class AvailabilityCheckCache(
  */
 internal object MinimumMovieQualitySourceFilter {
     private const val CACHE_TTL_MS = 15L * 60L * 1_000L
-    private const val MAX_CACHE_ENTRIES = 500
-    private const val MAX_CONCURRENT_CHECKS = 4
+    private const val MAX_CACHE_ENTRIES = 1_500
+    private const val MAX_CONCURRENT_CHECKS = 8
     private const val VERIFY_BATCH_SIZE = 4
 
     private val cache = AvailabilityCheckCache(
@@ -314,6 +487,26 @@ internal object MinimumMovieQualitySourceFilter {
         if (!enabled) return items
         return filterMoviesWithVerifiedSources(items) { item -> isMovieAvailable(item) }
     }
+
+    /**
+     * Filters a slice of [items] at [startIndex], checking up to [batchSize] entries per pass.
+     * Stops once [minimumItems] movies are verified or [maxBatches] passes ran, so callers can
+     * publish a row or page without waiting for every entry to be checked.
+     */
+    suspend fun filterBatch(
+        items: List<MetaPreview>,
+        startIndex: Int = 0,
+        batchSize: Int,
+        minimumItems: Int = 1,
+        maxBatches: Int = 4,
+    ): FilteredMovieBatch = filterMovieBatch(
+        items = items,
+        startIndex = startIndex,
+        batchSize = batchSize,
+        minimumItems = minimumItems,
+        maxBatches = maxBatches,
+        isAvailable = { item -> isMovieAvailable(item) },
+    )
 
     private suspend fun isMovieAvailable(item: MetaPreview): Boolean {
         val type = item.type.trim().lowercase()
@@ -333,6 +526,8 @@ internal object MinimumMovieQualitySourceFilter {
                 append(videoId)
                 append('|')
                 append(debridFingerprint)
+                append('|')
+                append(item.name.hashCode())
                 embeddedStreams.forEach { stream ->
                     append('|')
                     append(stream.hashCode())
@@ -340,7 +535,9 @@ internal object MinimumMovieQualitySourceFilter {
             }
             val verifiedEmbedded = runCatchingUnlessCancelled {
                 cache.getOrLoad(key) {
-                    embeddedStreams.any { stream -> stream.isVerifiedReproducibleSource() }
+                    embeddedStreams.any { stream ->
+                        stream.isVerifiedReproducibleSource(movieTitle = item.name)
+                    }
                 }
             }.getOrDefault(false)
             // Embedded streams are not the only possible source: a movie can still be playable
@@ -351,9 +548,9 @@ internal object MinimumMovieQualitySourceFilter {
 
         val targets = buildSearchTargets(type = type, videoId = videoId)
         if (targets == null || targets.totalTasks == 0) return false
-        val key = "$profileId|$type|$videoId|$debridFingerprint|${targets.sourceConfiguration}"
+        val key = "$profileId|$type|$videoId|$debridFingerprint|${item.name.hashCode()}|${targets.sourceConfiguration}"
         return cache.getOrLoad(key) {
-            searchForVerifiedSource(targets)
+            searchForVerifiedSource(targets, movieTitle = item.name)
         }
     }
 
@@ -425,7 +622,10 @@ internal object MinimumMovieQualitySourceFilter {
         )
     }
 
-    private suspend fun searchForVerifiedSource(targets: StreamSearchTargets): Boolean {
+    private suspend fun searchForVerifiedSource(
+        targets: StreamSearchTargets,
+        movieTitle: String?,
+    ): Boolean {
         if (targets.pluginProviderGroups.isNotEmpty()) {
             PluginRepository.setLocalPluginSearchPaused(false)
         }
@@ -435,7 +635,7 @@ internal object MinimumMovieQualitySourceFilter {
             targets = targets,
             forceRefresh = false,
         ).transformWhile<StreamLoadCompletion, Boolean> { completion ->
-            if (hasVerifiedStream(completion)) {
+            if (hasVerifiedStream(completion, movieTitle)) {
                 verified = true
                 false
             } else {
@@ -445,20 +645,24 @@ internal object MinimumMovieQualitySourceFilter {
         return verified
     }
 
-    private suspend fun hasVerifiedStream(completion: StreamLoadCompletion): Boolean {
+    private suspend fun hasVerifiedStream(
+        completion: StreamLoadCompletion,
+        movieTitle: String?,
+    ): Boolean {
         val streams = when (completion) {
             is StreamLoadCompletion.Addon -> completion.group.streams
             is StreamLoadCompletion.PluginScraper -> completion.streams
         }
-        val candidates = streams.filter { stream -> stream.hasMinimumMovieQuality() }
+        val candidates = streams.filter { stream -> stream.hasMinimumMovieQuality(movieTitle) }
         if (candidates.isEmpty()) return false
         // Probe a few candidates at a time and stop at the first batch that has a playable source.
         return candidates.chunked(VERIFY_BATCH_SIZE).any { batch ->
             coroutineScope {
                 batch.map { stream ->
                     async {
-                        runCatchingUnlessCancelled { stream.isVerifiedReproducibleSource() }
-                            .getOrDefault(false)
+                        runCatchingUnlessCancelled {
+                            stream.isVerifiedReproducibleSource(movieTitle = movieTitle)
+                        }.getOrDefault(false)
                     }
                 }.awaitAll().any { verified -> verified }
             }

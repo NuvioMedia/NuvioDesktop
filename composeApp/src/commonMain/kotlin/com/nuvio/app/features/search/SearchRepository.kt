@@ -23,12 +23,10 @@ import com.nuvio.app.features.catalog.supportsPagination
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
-import com.nuvio.app.features.home.filterReleasedItems
 import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.features.streams.MAX_FILTERED_EMPTY_PAGE_ADVANCES
 import com.nuvio.app.features.streams.MinimumMovieQualitySourceFilter
-import com.nuvio.app.features.streams.withMinimumMovieQualityMovieFilter
-import com.nuvio.app.features.watchprogress.CurrentDateProvider
+import com.nuvio.app.features.streams.withIncrementalMovieQualityFilter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -506,9 +504,12 @@ object SearchRepository {
             catalogId = catalogId,
             search = query,
             forceRefresh = forceRefresh,
+        ).withIncrementalMovieQualityFilter(
+            skip = 0,
+            hideUnreleasedContent = hideUnreleasedContent,
+            filterMovies = filterMovies,
+            resumable = false,
         )
-            .withUnreleasedFilter(hideUnreleasedContent)
-            .withMinimumMovieQualityMovieFilter(filterMovies)
         val posterPattern = com.nuvio.app.core.poster.CustomPosterUrlRepository.let {
             it.ensureLoaded()
             it.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.SEARCH)
@@ -661,12 +662,6 @@ private data class IndexedSearchResult(
 private fun Array<IndexedSearchResult?>.orderedSections(): List<HomeCatalogSection> =
     mapNotNull { result -> result?.section }
 
-private fun CatalogPage.withUnreleasedFilter(hideUnreleasedContent: Boolean): CatalogPage {
-    if (!hideUnreleasedContent) return this
-    val filteredItems = items.filterReleasedItems(CurrentDateProvider.todayIsoDate())
-    return if (filteredItems.size == items.size) this else copy(items = filteredItems)
-}
-
 private suspend fun fetchDiscoverCatalogPage(
     selectedCatalog: DiscoverCatalogOption,
     genre: String?,
@@ -689,9 +684,15 @@ private suspend fun fetchDiscoverCatalogPage(
                 forceRefresh = forceRefresh,
             )
         }
-        return rawPage
-            .withUnreleasedFilter(hideUnreleasedContent)
-            .withMinimumMovieQualityMovieFilter(filterMovies)
+        val resumable = server != null ||
+            selectedCatalog.supportsPagination ||
+            rawPage.rawItemCount >= CATALOG_PAGE_SIZE
+        return rawPage.withIncrementalMovieQualityFilter(
+            skip = skip,
+            hideUnreleasedContent = hideUnreleasedContent,
+            filterMovies = filterMovies,
+            resumable = resumable,
+        )
     }
 
     var skip = requestedSkip

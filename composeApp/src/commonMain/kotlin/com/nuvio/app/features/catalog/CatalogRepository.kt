@@ -9,11 +9,9 @@ import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.servers.ServerCatalog
 import com.nuvio.app.features.servers.serverMessage
 import com.nuvio.app.features.streams.MAX_FILTERED_EMPTY_PAGE_ADVANCES
-import com.nuvio.app.features.streams.withMinimumMovieQualityMovieFilter
+import com.nuvio.app.features.streams.withIncrementalMovieQualityFilter
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
-import com.nuvio.app.features.home.filterReleasedItems
 import com.nuvio.app.features.trakt.TraktPublicListSourceResolver
-import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -210,10 +208,23 @@ private suspend fun fetchFilteredCatalogPage(
     requestedSkip: Int,
     forceRefresh: Boolean,
 ): CatalogPage {
+    suspend fun fetchAt(skip: Int): CatalogPage {
+        val rawPage = fetchCatalogPageAt(request, skip, forceRefresh)
+        // Offset pagination is only resumable when the target supports it or the page is large
+        // enough for the catalog screen to treat it as paginated. Page-numbered collection
+        // sources cannot resume at an item offset, and short fixed pages have no load-more.
+        val resumable = request.target !is CatalogTarget.CollectionSource &&
+            (request.target.supportsPagination || rawPage.rawItemCount >= CATALOG_PAGE_SIZE)
+        return rawPage.withIncrementalMovieQualityFilter(
+            skip = skip,
+            hideUnreleasedContent = request.hideUnreleasedContent,
+            filterMovies = request.onlyMoviesWithMinimumQualitySources,
+            resumable = resumable,
+        )
+    }
+
     var skip = requestedSkip
-    var page = fetchCatalogPageAt(request, skip, forceRefresh)
-        .withUnreleasedFilter(request.hideUnreleasedContent)
-        .withMinimumMovieQualityMovieFilter(request.onlyMoviesWithMinimumQualitySources)
+    var page = fetchAt(skip)
     if (!request.onlyMoviesWithMinimumQualitySources) return page
     var aggregate = page
     var extraPages = 0
@@ -227,9 +238,7 @@ private suspend fun fetchFilteredCatalogPage(
         val nextSkip = aggregate.nextSkip ?: break
         if (nextSkip <= skip) break
         skip = nextSkip
-        page = fetchCatalogPageAt(request, skip, forceRefresh)
-            .withUnreleasedFilter(request.hideUnreleasedContent)
-            .withMinimumMovieQualityMovieFilter(enabled = true)
+        page = fetchAt(skip)
         aggregate = CatalogPage(
             items = mergeCatalogItems(aggregate.items, page.items),
             rawItemCount = aggregate.rawItemCount + page.rawItemCount,
@@ -262,12 +271,6 @@ private suspend fun fetchCatalogPageAt(
     is CatalogTarget.Server -> ServerCatalog.page(target, skip = skip)
 
     is CatalogTarget.Library -> error(getString(Res.string.catalog_load_failed))
-}
-
-private fun CatalogPage.withUnreleasedFilter(hideUnreleasedContent: Boolean): CatalogPage {
-    if (!hideUnreleasedContent) return this
-    val filteredItems = items.filterReleasedItems(CurrentDateProvider.todayIsoDate())
-    return if (filteredItems.size == items.size) this else copy(items = filteredItems)
 }
 
 private suspend fun fetchCollectionSourcePage(

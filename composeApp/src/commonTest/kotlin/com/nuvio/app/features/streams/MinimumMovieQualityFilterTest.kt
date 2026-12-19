@@ -31,6 +31,22 @@ class MinimumMovieQualityFilterTest {
             StreamReleaseQuality.REMUX,
             stream(name = "Movie.2024.2160p.REMUX").minimumMovieQuality(),
         )
+        assertEquals(
+            StreamReleaseQuality.WEB_DL,
+            stream(name = "Movie.2024.1080p.WEB-DLRip.x264").minimumMovieQuality(),
+        )
+        assertEquals(
+            StreamReleaseQuality.REMUX,
+            stream(name = "Movie.2024.2160p.BD-Remux").minimumMovieQuality(),
+        )
+        assertEquals(
+            StreamReleaseQuality.BLURAY,
+            stream(name = "Movie.2024.1080p.BDRip.x264").minimumMovieQuality(),
+        )
+        assertEquals(
+            StreamReleaseQuality.WEB_DL,
+            stream(name = "Movie.2024.1080p.WEB-DL.DDP5.1.H.264-CAMERON").minimumMovieQuality(),
+        )
     }
 
     @Test
@@ -59,6 +75,168 @@ class MinimumMovieQualityFilterTest {
                 ),
             ).minimumMovieQuality(),
         )
+    }
+
+    @Test
+    fun `quality parser rejects CAM variants and bare labels`() {
+        val camTitles = listOf(
+            "Movie.2024.CAMRip.1080p",
+            "Movie.2024.1080p.HDCAMRip.x264",
+            "Movie.2024.1080p.HDTC.x264",
+            "Movie.2024.1080p.TSRip.x264",
+            "Movie.2024.DVDSCR.1080p",
+            "Movie.2024.1080p.SCREENER.x264",
+            "Movie.2024.1080p.New.Source.x264",
+            "Movie.2024.1080p.WEB-DL.HDCAMRip",
+            "Movie.2024.1080p.HQCAMRip.x264",
+            "Movie.2024.BDSCR.1080p",
+            "Movie.2024.1080p.DVDScr.x264",
+            "Movie.2024.1080p.SCRRip.x264",
+            "Movie.2024.1080p.TeleSync.x264",
+            "Movie.2024.1080p.HDTS.x264",
+        )
+        camTitles.forEach { title ->
+            assertEquals(
+                StreamReleaseQuality.CAM,
+                stream(name = title).minimumMovieQuality(),
+                "expected CAM for $title",
+            )
+            assertFalse(stream(name = title).hasMinimumMovieQuality(), title)
+        }
+        assertEquals(
+            StreamReleaseQuality.UNKNOWN,
+            stream(name = "Movie.2024.1080p.WEB.h264-GRACE").minimumMovieQuality(),
+        )
+        assertFalse(stream(name = "Movie.2024.1080p.WEB.h264-GRACE").hasMinimumMovieQuality())
+        assertTrue(stream(name = "Movie.2024.1080p.WEBRip.x265").hasMinimumMovieQuality())
+    }
+
+    @Test
+    fun `Torrentio bare WEB releases and screen recordings are rejected`() {
+        val realSamples = listOf(
+            Triple("Avengers.Doomsday.2026.1080p.WEB.h264-GRACE", "Avengers: Doomsday", StreamReleaseQuality.UNKNOWN),
+            Triple("Dune.Part.Three.2026.1080p.WEB.h264-KOGi", "Dune: Part Three", StreamReleaseQuality.UNKNOWN),
+            Triple("Avengers.Doomsday.2026.1080p.HDCAMRip.x264", "Avengers: Doomsday", StreamReleaseQuality.CAM),
+            Triple("Dune.Part.Three.2026.1080p.CAMRip.x264", "Dune: Part Three", StreamReleaseQuality.CAM),
+        )
+        realSamples.forEach { (release, movieTitle, expectedQuality) ->
+            val candidate = stream(name = "Torrentio\n1080p", title = release)
+            assertEquals(
+                expectedQuality,
+                candidate.minimumMovieQuality(movieTitle = movieTitle),
+                release,
+            )
+            assertFalse(candidate.hasMinimumMovieQuality(movieTitle = movieTitle), release)
+        }
+
+        assertTrue(
+            stream(
+                name = "Torrentio\n1080p",
+                title = "In.a.Holidaze.2025.1080p.WEB-DL.DDP5.1.H.264-GROUP",
+            ).hasMinimumMovieQuality(movieTitle = "In a Holidaze"),
+        )
+    }
+
+    @Test
+    fun `quality parser ignores the movie title and reads explicit release labels`() {
+        assertEquals(
+            StreamReleaseQuality.WEB_DL,
+            stream(
+                name = "Torrentio\n1080p",
+                title = "Cam 2024 1080p WEB-DL x264",
+            ).minimumMovieQuality(movieTitle = "Cam"),
+        )
+        assertEquals(
+            StreamReleaseQuality.WEBRIP,
+            stream(
+                name = "Torrentio\n1080p",
+                title = "Web 2024 1080p WEBRip x265",
+            ).minimumMovieQuality(movieTitle = "Web"),
+        )
+        assertEquals(
+            StreamReleaseQuality.WEB_DL,
+            stream(
+                name = "Torrentio\n1080p",
+                title = "Web 2024 1080p WEB-DL x264",
+            ).minimumMovieQuality(movieTitle = "Web"),
+        )
+        assertEquals(
+            StreamReleaseQuality.CAM,
+            stream(
+                name = "Torrentio\nCAM",
+                title = "Movie 2024 1080p WEB-DL x264",
+            ).minimumMovieQuality(movieTitle = "Movie"),
+        )
+    }
+
+    @Test
+    fun `batch filter stops early and resumes where it left off`() = runTest {
+        val items = (0 until 10).map { index -> movie("movie-$index") }
+        val available = mapOf("movie-1" to true, "movie-4" to true, "movie-7" to true)
+        var checks = 0
+        suspend fun isAvailable(item: MetaPreview): Boolean {
+            checks++
+            return available[item.id] == true
+        }
+
+        val first = filterMovieBatch(
+            items = items,
+            startIndex = 0,
+            batchSize = 3,
+            minimumItems = 2,
+            maxBatches = 2,
+            isAvailable = ::isAvailable,
+        )
+        assertEquals(listOf("movie-1", "movie-4"), first.items.map(MetaPreview::id))
+        assertEquals(6, first.nextIndex)
+        assertFalse(first.done)
+        assertEquals(6, checks)
+
+        val second = filterMovieBatch(
+            items = items,
+            startIndex = first.nextIndex,
+            batchSize = 3,
+            minimumItems = 2,
+            maxBatches = 2,
+            isAvailable = ::isAvailable,
+        )
+        assertEquals(listOf("movie-7"), second.items.map(MetaPreview::id))
+        assertEquals(10, second.nextIndex)
+        assertTrue(second.done)
+
+        val single = filterMovieBatch(
+            items = items,
+            startIndex = 0,
+            batchSize = 4,
+            minimumItems = 0,
+            maxBatches = 5,
+            isAvailable = ::isAvailable,
+        )
+        assertEquals(4, single.nextIndex)
+    }
+
+    @Test
+    fun `batch filter leaves non-movie lists in one pass`() = runTest {
+        val series = (0 until 15).map { index ->
+            MetaPreview(id = "series-$index", type = "series", name = "Series $index")
+        }
+        var checks = 0
+        val batch = filterMovieBatch(
+            items = series,
+            startIndex = 0,
+            batchSize = 6,
+            minimumItems = 3,
+            maxBatches = 2,
+            isAvailable = {
+                checks++
+                false
+            },
+        )
+
+        assertEquals(series.map(MetaPreview::id), batch.items.map(MetaPreview::id))
+        assertEquals(series.size, batch.nextIndex)
+        assertTrue(batch.done)
+        assertEquals(0, checks)
     }
 
     @Test

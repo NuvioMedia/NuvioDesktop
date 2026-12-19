@@ -19,6 +19,7 @@ import com.nuvio.app.features.collection.findCollectionCatalog
 import com.nuvio.app.features.servers.ServerCatalog
 import com.nuvio.app.features.streams.MAX_FILTERED_EMPTY_PAGE_ADVANCES
 import com.nuvio.app.features.streams.MinimumMovieQualitySourceFilter
+import com.nuvio.app.features.streams.isMovieForMinimumQualityFilter
 import com.nuvio.app.features.streams.withMinimumMovieQualityMovieFilter
 import com.nuvio.app.features.trakt.TraktPublicListSourceResolver
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
@@ -120,7 +121,7 @@ object HomeRepository {
                 }
                 .mapTo(mutableSetOf(), HomeCatalogDefinition::cacheKey)
             val attemptedKeys = mutableSetOf<String>()
-            val desktopContinuations = mutableMapOf<String, DesktopRowContinuation>()
+            val desktopCompletions = mutableMapOf<String, DesktopRowCompletion>()
             var heroSourcesPublished = false
             var firstErrorMessage: String? = null
 
@@ -155,14 +156,23 @@ object HomeRepository {
                     val cacheKey = request.cacheKey
                     val earlier = loadedSections[cacheKey]
                     if (!force && earlier != null && earlier.continuesWith(row.section)) {
-                        desktopContinuations.remove(cacheKey)
+                        // Keep the grown row, but a filtered row may still have batches to verify.
+                        val completion = row.completion
+                        if (
+                            completion is DesktopRowCompletion.Filter &&
+                            earlier.items.size < DESKTOP_HOME_ROW_ITEM_LIMIT
+                        ) {
+                            desktopCompletions[cacheKey] = completion
+                        } else {
+                            desktopCompletions.remove(cacheKey)
+                        }
                     } else {
                         loadedSections[cacheKey] = row.section
-                        val continuation = row.continuation
-                        if (continuation != null) {
-                            desktopContinuations[cacheKey] = continuation
+                        val completion = row.completion
+                        if (completion != null) {
+                            desktopCompletions[cacheKey] = completion
                         } else {
-                            desktopContinuations.remove(cacheKey)
+                            desktopCompletions.remove(cacheKey)
                         }
                     }
                 }
@@ -210,10 +220,10 @@ object HomeRepository {
                 refreshSources = true,
                 requestKey = requestKey,
             )
-            if (desktopContinuations.isNotEmpty()) {
+            if (desktopCompletions.isNotEmpty()) {
                 completeDesktopRows(
                     definitions = prioritizedRequests,
-                    continuations = desktopContinuations,
+                    completions = desktopCompletions,
                     requestKey = requestKey,
                     forceRefresh = force,
                 )
@@ -349,13 +359,20 @@ object HomeRepository {
         val pattern = CustomPosterUrlRepository.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.HOME)
         val filterMovies = HomeCatalogSettingsRepository.snapshot().onlyMoviesWithMinimumQualitySources
         val maxItems = if (isDesktop) DESKTOP_HOME_ROW_ITEM_LIMIT else HOME_CATALOG_PREVIEW_FETCH_LIMIT
-        var page = fetchCatalogPage(
+        val firstPage = fetchCatalogPage(
             manifestUrl = manifestUrl,
             type = type,
             catalogId = catalogId,
             maxItems = maxItems,
             forceRefresh = forceRefresh,
-        ).withMinimumMovieQualityMovieFilter(filterMovies)
+        )
+        if (filterMovies && isDesktop && firstPage.items.any(MetaPreview::isMovieForMinimumQualityFilter)) {
+            return toIncrementallyFilteredRow(
+                firstPage = firstPage,
+                pattern = pattern,
+            )
+        }
+        var page = firstPage.withMinimumMovieQualityMovieFilter(filterMovies)
         if (filterMovies && page.items.isEmpty() && supportsPagination) {
             var extraPages = 0
             var nextSkip = page.nextSkip
@@ -417,14 +434,65 @@ object HomeRepository {
             availableItemCount = if (filterMovies) rawItems.size else page.rawItemCount,
             hasMore = supportsPagination && page.nextSkip != null,
         )
+        val continuation = if (isDesktop) {
+            desktopRowContinuation(supportsPagination, page, items.size)
+        } else {
+            null
+        }
         return LoadedHomeRow(
             section = section,
-            continuation = if (isDesktop) {
-                desktopRowContinuation(supportsPagination, page, items.size)
-            } else {
-                null
-            },
+            completion = continuation?.let(DesktopRowCompletion::Pages),
         )
+    }
+
+    /**
+     * Desktop rows with the movie filter enabled only wait for a small first batch of verified
+     * movies before they are shown. The rest of the page and its later catalog pages are verified
+     * in the background by [completeDesktopRows], which keeps scanning even when this first batch
+     * found nothing.
+     */
+    private suspend fun HomeCatalogDefinition.toIncrementallyFilteredRow(
+        firstPage: CatalogPage,
+        pattern: String,
+    ): LoadedHomeRow {
+        val candidates = firstPage.items
+        val batch = MinimumMovieQualitySourceFilter.filterBatch(
+            items = candidates,
+            batchSize = FILTERED_HOME_FIRST_BATCH_SIZE,
+            minimumItems = FILTERED_HOME_FIRST_MIN_ITEMS,
+            maxBatches = FILTERED_HOME_FIRST_MAX_BATCHES,
+        )
+        val verified = batch.items
+        val remaining = candidates.drop(batch.nextIndex)
+        val hasMore = remaining.isNotEmpty() || (supportsPagination && firstPage.nextSkip != null)
+        val items = if (pattern.isNotBlank()) verified.withCustomPosterUrls(pattern) else verified
+        val section = HomeCatalogSection(
+            key = key,
+            title = defaultTitle,
+            subtitle = addonName,
+            addonName = addonName,
+            target = CatalogTarget.Addon(
+                manifestUrl = manifestUrl,
+                contentType = type,
+                catalogId = catalogId,
+                supportsPagination = supportsPagination,
+            ),
+            items = items,
+            availableItemCount = items.size,
+            hasMore = hasMore,
+        )
+        val completion = if (hasMore) {
+            DesktopRowCompletion.Filter(
+                FilteredRowContinuation(
+                    pendingItems = remaining,
+                    nextSkip = firstPage.nextSkip,
+                    pagesFetched = 1,
+                ),
+            )
+        } else {
+            null
+        }
+        return LoadedHomeRow(section = section, completion = completion)
     }
 
     /** Fetches the pages of a desktop row after the ones already loaded, up to the row limit. */
@@ -463,28 +531,107 @@ object HomeRepository {
         )
     }
 
+    /** Verifies one small batch of the raw items still pending on a filtered desktop row. */
+    private suspend fun HomeCatalogDefinition.fetchFilteredRowBatch(
+        continuation: FilteredRowContinuation,
+        loadedItemCount: Int,
+        forceRefresh: Boolean,
+    ): FilteredRowBatchResult {
+        var pendingItems = continuation.pendingItems
+        var nextSkip = continuation.nextSkip
+        var pagesFetched = continuation.pagesFetched
+        while (
+            pendingItems.isEmpty() &&
+            supportsPagination &&
+            nextSkip != null &&
+            pagesFetched < DESKTOP_HOME_ROW_MAX_PAGES &&
+            loadedItemCount < DESKTOP_HOME_ROW_ITEM_LIMIT
+        ) {
+            val page = fetchCatalogPage(
+                manifestUrl = manifestUrl,
+                type = type,
+                catalogId = catalogId,
+                skip = nextSkip,
+                maxItems = DESKTOP_HOME_ROW_ITEM_LIMIT - loadedItemCount,
+                forceRefresh = forceRefresh,
+            )
+            pendingItems = page.items
+            nextSkip = page.nextSkip
+            pagesFetched++
+        }
+        if (pendingItems.isEmpty()) return FilteredRowBatchResult(emptyList(), null)
+        val batch = MinimumMovieQualitySourceFilter.filterBatch(
+            items = pendingItems,
+            startIndex = 0,
+            batchSize = FILTERED_HOME_COMPLETION_BATCH_SIZE,
+            minimumItems = 0,
+            maxBatches = 1,
+        )
+        val remaining = pendingItems.drop(batch.nextIndex)
+        val done = loadedItemCount + batch.items.size >= DESKTOP_HOME_ROW_ITEM_LIMIT ||
+            (
+                remaining.isEmpty() &&
+                    (
+                        !supportsPagination ||
+                            nextSkip == null ||
+                            pagesFetched >= DESKTOP_HOME_ROW_MAX_PAGES
+                        )
+                )
+        val next = if (done) {
+            null
+        } else {
+            continuation.copy(
+                pendingItems = remaining,
+                nextSkip = nextSkip,
+                pagesFetched = pagesFetched,
+            )
+        }
+        return FilteredRowBatchResult(items = batch.items, next = next)
+    }
+
     /**
-     * Completes desktop rows that were shown with their first page only, a batch at a time,
+     * Completes desktop rows that were shown with only their first batch, a batch at a time,
      * publishing after each batch. Stops when a newer home load has started.
      */
     private suspend fun completeDesktopRows(
         definitions: List<HomeCatalogDefinition>,
-        continuations: Map<String, DesktopRowContinuation>,
+        completions: Map<String, DesktopRowCompletion>,
         requestKey: String,
         forceRefresh: Boolean,
     ) = coroutineScope {
-        val pending = definitions.mapNotNull { definition ->
-            continuations[definition.cacheKey]?.let { continuation -> definition to continuation }
+        val pending = definitions.mapNotNullTo(mutableListOf()) { definition ->
+            completions[definition.cacheKey]?.let { completion -> definition to completion }
         }
-        pending.chunked(HOME_CATALOG_FETCH_BATCH_SIZE).forEach { batch ->
+        while (pending.isNotEmpty()) {
             if (currentRequestKey != requestKey) return@coroutineScope
-            val pages = batch.map { (definition, continuation) ->
+            val batch = pending.take(HOME_CATALOG_FETCH_BATCH_SIZE)
+            pending.subList(0, batch.size).clear()
+            val results = batch.map { (definition, completion) ->
                 async {
                     val loadedItemCount = cachedSections[definition.cacheKey]?.items?.size
                         ?: return@async null
                     runCatching {
-                        definition.fetchDesktopRowRest(continuation, loadedItemCount, forceRefresh)
-                    }.getOrNull()?.let { page -> Triple(definition.cacheKey, continuation, page) }
+                        when (completion) {
+                            is DesktopRowCompletion.Pages -> DesktopRowBatchResult(
+                                definition = definition,
+                                completion = completion,
+                                page = definition.fetchDesktopRowRest(
+                                    continuation = completion.continuation,
+                                    loadedItemCount = loadedItemCount,
+                                    forceRefresh = forceRefresh,
+                                ),
+                            )
+                            is DesktopRowCompletion.Filter -> DesktopRowBatchResult(
+                                definition = definition,
+                                completion = completion,
+                                filtered = definition.fetchFilteredRowBatch(
+                                    continuation = completion.continuation,
+                                    loadedItemCount = loadedItemCount,
+                                    forceRefresh = forceRefresh,
+                                ),
+                            )
+                        }
+                    }.getOrNull()
                 }
             }.awaitAll().filterNotNull()
             if (currentRequestKey != requestKey) return@coroutineScope
@@ -494,13 +641,49 @@ object HomeRepository {
             )
             val updated = cachedSections.toMutableMap()
             var changed = false
-            pages.forEach { (cacheKey, continuation, page) ->
+            results.forEach { result ->
+                val cacheKey = result.definition.cacheKey
                 val section = updated[cacheKey] ?: return@forEach
-                val laterItems = if (pattern.isNotBlank()) page.items.withCustomPosterUrls(pattern) else page.items
-                val extended = section.extendedWith(page.copy(items = laterItems), continuation)
-                if (extended != section) {
-                    updated[cacheKey] = extended
-                    changed = true
+                when (val completion = result.completion) {
+                    is DesktopRowCompletion.Pages -> {
+                        val page = result.page ?: return@forEach
+                        val laterItems = if (pattern.isNotBlank()) {
+                            page.items.withCustomPosterUrls(pattern)
+                        } else {
+                            page.items
+                        }
+                        val extended = section.extendedWith(
+                            laterPages = page.copy(items = laterItems),
+                            continuation = completion.continuation,
+                        )
+                        if (extended != section) {
+                            updated[cacheKey] = extended
+                            changed = true
+                        }
+                    }
+                    is DesktopRowCompletion.Filter -> {
+                        val filtered = result.filtered ?: return@forEach
+                        val newItems = if (pattern.isNotBlank()) {
+                            filtered.items.withCustomPosterUrls(pattern)
+                        } else {
+                            filtered.items
+                        }
+                        val mergedItems = mergeCatalogItems(section.items, newItems)
+                            .take(DESKTOP_HOME_ROW_ITEM_LIMIT)
+                        val next = filtered.next
+                        val updatedSection = section.copy(
+                            items = mergedItems,
+                            availableItemCount = mergedItems.size,
+                            hasMore = next != null,
+                        )
+                        if (updatedSection != section) {
+                            updated[cacheKey] = updatedSection
+                            changed = true
+                        }
+                        if (next != null) {
+                            pending += result.definition to DesktopRowCompletion.Filter(next)
+                        }
+                    }
                 }
             }
             if (changed) {
@@ -511,10 +694,33 @@ object HomeRepository {
         }
     }
 
+    private data class FilteredRowContinuation(
+        val pendingItems: List<MetaPreview>,
+        val nextSkip: Int?,
+        val pagesFetched: Int,
+    )
+
+    private data class FilteredRowBatchResult(
+        val items: List<MetaPreview>,
+        val next: FilteredRowContinuation?,
+    )
+
+    private class DesktopRowBatchResult(
+        val definition: HomeCatalogDefinition,
+        val completion: DesktopRowCompletion,
+        val page: CatalogPage? = null,
+        val filtered: FilteredRowBatchResult? = null,
+    )
+
+    private sealed interface DesktopRowCompletion {
+        data class Pages(val continuation: DesktopRowContinuation) : DesktopRowCompletion
+        data class Filter(val continuation: FilteredRowContinuation) : DesktopRowCompletion
+    }
+
     private class LoadedHomeRow(
         val section: HomeCatalogSection,
-        /** Set for desktop rows shown with their first page only. */
-        val continuation: DesktopRowContinuation? = null,
+        /** Set for desktop rows that still have pages or filtered items to load. */
+        val completion: DesktopRowCompletion? = null,
     )
 
     private suspend fun HomeCatalogDefinition.toServerSection(connectionId: String): HomeCatalogSection {
@@ -728,6 +934,12 @@ private const val HOME_COLLECTION_HERO_SOURCE_ITEM_LIMIT = 8
 private const val HOME_CATALOG_FETCH_BATCH_SIZE = 4
 private const val HOME_CATALOG_PREVIEW_FETCH_LIMIT = 18
 private const val HOME_CATALOG_PUBLISH_INTERVAL = 2
+/** Items verified before a filtered desktop row is first shown; at most two batches are waited on. */
+private const val FILTERED_HOME_FIRST_BATCH_SIZE = 6
+private const val FILTERED_HOME_FIRST_MIN_ITEMS = 3
+private const val FILTERED_HOME_FIRST_MAX_BATCHES = 2
+/** Items verified per background batch when completing a filtered desktop row. */
+private const val FILTERED_HOME_COMPLETION_BATCH_SIZE = 12
 
 private fun prioritizeDefinitions(
     definitions: List<HomeCatalogDefinition>,
