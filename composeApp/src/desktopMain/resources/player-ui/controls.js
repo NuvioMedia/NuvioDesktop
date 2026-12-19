@@ -2131,7 +2131,20 @@ const appendEpisodeRow = (container, item) => {
     copy.appendChild(overview);
   }
   row.appendChild(copy);
-  container.appendChild(row);
+  const group = document.createElement("div");
+  group.className = "episode-download-row";
+  const save = document.createElement("button");
+  save.className = "episode-download";
+  save.type = "button";
+  save.title = "Download episode";
+  save.setAttribute("aria-label", "Download " + (item.code || item.title || "episode"));
+  save.appendChild(document.querySelector("#downloadEpisodeButton svg").cloneNode(true));
+  save.addEventListener("click", event => {
+    event.stopPropagation();
+    send("downloadEpisode", Number(item.index));
+  });
+  group.append(row, save);
+  container.appendChild(group);
 };
 
 const ensureEpisodeSeason = (modalOpened) => {
@@ -2866,6 +2879,8 @@ const renderChrome = () => {
   setVisible(videoSettingsButton, Boolean(state.showVideoSettings));
   setVisible(sourcesButton, Boolean(state.showSources));
   setVisible(episodesButton, Boolean(state.showEpisodes));
+  setVisible(document.getElementById("downloadEpisodeButton"), Boolean(state.showEpisodes));
+  setActionButtonLabel("downloadEpisode", "Download episode");
   const hasChapters = Array.isArray(state.chapters) && state.chapters.length > 0;
   setVisible(chaptersButton, hasChapters);
   setTextContent(chaptersLabel, state.chaptersLabel || "Chapters");
@@ -3280,6 +3295,10 @@ document.querySelectorAll("[data-command]").forEach(button => {
       sourceFilterId = "";
       openPlayerModal("sources");
       send("sources", 0);
+      return;
+    }
+    if (command === "downloadEpisode") {
+      send("downloadEpisode", -1);
       return;
     }
     if (command === "episodes") {

@@ -22,6 +22,8 @@ import java.net.http.HttpResponse
 import java.time.Duration
 import kotlin.io.path.createDirectories
 
+private class StorageLimitReached : Exception()
+
 private val desktopDownloadHttpClient: HttpClient = HttpClient.newBuilder()
     .connectTimeout(Duration.ofSeconds(60))
     .followRedirects(HttpClient.Redirect.NORMAL)
@@ -71,6 +73,7 @@ internal actual object DownloadsPlatformDownloader {
                         }
                     }
 
+                    currentCoroutineContext().ensureActive()
                     if (destination.exists()) {
                         destination.delete()
                     }
@@ -84,7 +87,14 @@ internal actual object DownloadsPlatformDownloader {
                     return@launch
                 } catch (error: CancellationException) {
                     throw error
+                } catch (_: StorageLimitReached) {
+                    onFailure(InsufficientStorage)
+                    return@launch
                 } catch (error: IOException) {
+                    if (insufficientSpace(downloadsDir.usableSpace, null, 0L)) {
+                        onFailure(InsufficientStorage)
+                        return@launch
+                    }
                     if (tempFile.partialLength() > bytesBeforeAttempt) {
                         failedAttemptsWithoutProgress = 0
                     }
@@ -196,14 +206,22 @@ internal actual object DownloadsPlatformDownloader {
         var lastProgressAtNanos = System.nanoTime()
 
         response.body().use { input ->
+            if (insufficientSpace(downloadsDir.usableSpace, totalBytes, startingBytes)) throw StorageLimitReached()
+            var checkedAt = startingBytes
             FileOutputStream(tempFile, appendToTemp).use { output ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                val buffer = ByteArray(64 * 1024)
                 while (true) {
                     currentCoroutineContext().ensureActive()
                     val read = runInterruptible { input.read(buffer) }
                     if (read <= 0) break
                     if (freshRangeEndExclusive != null && read > freshRangeEndExclusive - downloadedBytes) {
                         throw IOException("Download server returned more bytes than its Content-Range")
+                    }
+                    DownloadRate.consume(read)
+                    currentCoroutineContext().ensureActive()
+                    if (downloadedBytes - checkedAt >= 16L * 1024 * 1024) {
+                        checkedAt = downloadedBytes
+                        if (insufficientSpace(downloadsDir.usableSpace, null, 0L)) throw StorageLimitReached()
                     }
                     output.write(buffer, 0, read)
                     downloadedBytes += read.toLong()

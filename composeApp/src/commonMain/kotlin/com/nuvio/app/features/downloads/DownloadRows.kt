@@ -1,5 +1,6 @@
 package com.nuvio.app.features.downloads
 
+import com.nuvio.app.isDesktop
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,11 +18,15 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.delay
+import nuvio.composeapp.generated.resources.batch_stalled
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -38,6 +43,7 @@ import com.nuvio.app.core.ui.nuvioTypeScale
 import com.nuvio.app.core.ui.themePalette
 import com.nuvio.app.features.p2p.P2pDownloadStreamStats
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.batch_space_paused
 import nuvio.composeapp.generated.resources.action_resume
 import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.compose_action_pause
@@ -68,8 +74,17 @@ internal fun ActiveDownloadRow(
 ) {
     val tokens = MaterialTheme.nuvio
     val progress by animateFloatAsState(targetValue = item.progressFraction, label = "downloadProgress")
+    val stalled by produceState(false, item.id, item.downloadedBytes, item.status) {
+        value = false
+        if (isDesktop && item.status == DownloadStatus.Downloading) {
+            delay(60_000L)
+            value = true
+        }
+    }
     val torrentStats by DownloadTorrentStatsStore.stats.collectAsState()
     val queuedTorrents by DownloadTorrentStatsStore.queued.collectAsState()
+    val playing by SeriesBatch.playingHash.collectAsState()
+    val waiting = item.shouldWait(queuedTorrents, playing)
     DownloadRow(
         artwork = {
             DownloadThumbnail(imageUrl = item.landscapeArtwork())
@@ -79,16 +94,29 @@ internal fun ActiveDownloadRow(
         onClick = onOpenActions,
         onLongClick = onOpenActions,
         footer = {
+            if (isDesktop && item.status != DownloadStatus.Failed && item.hasKnownSize) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = NuvioTokens.Space.s4),
+                    color = tokens.colors.accent,
+                    trackColor = tokens.colors.borderDefault,
+                )
+            }
             if (item.status == DownloadStatus.Failed) {
                 StatusText(
                     text = item.errorMessage ?: stringResource(Res.string.downloads_status_failed),
                     color = tokens.colors.danger,
                 )
             } else {
-                StatusText(text = activeStatusText(item, speedBytesPerSecond))
-                if (item.torrentSource != null && item.status == DownloadStatus.Downloading) {
+                StatusText(text = listOfNotNull(
+                    item.providerName.takeIf { isDesktop && it.isNotBlank() },
+                    activeStatusText(item, if (stalled) null else speedBytesPerSecond),
+                ).joinToString(DownloadTextSeparator))
+                if (stalled && !waiting) {
+                    StatusText(stringResource(Res.string.batch_stalled), color = tokens.colors.danger)
+                } else if (item.torrentSource != null && item.status == DownloadStatus.Downloading) {
                     StatusText(
-                        text = if (item.id in queuedTorrents) {
+                        text = if (waiting) {
                             stringResource(Res.string.downloads_torrent_waiting)
                         } else {
                             torrentStatusText(torrentStats[item.id])
@@ -240,7 +268,7 @@ private fun DownloadRow(
 }
 
 @Composable
-private fun TransferButton(
+internal fun TransferButton(
     item: DownloadItem,
     progress: Float,
     onClick: () -> Unit,
@@ -344,7 +372,10 @@ private fun torrentStatusText(stats: P2pDownloadStreamStats?): String =
     }
 
 @Composable
-private fun activeStatusText(item: DownloadItem, speedBytesPerSecond: Long?): String {
+internal fun activeStatusText(item: DownloadItem, speedBytesPerSecond: Long?): String {
+    if (item.status == DownloadStatus.Paused && item.errorMessage == InsufficientStorage) {
+        return stringResource(Res.string.batch_space_paused)
+    }
     val total = item.totalBytes?.takeIf { it > 0L }
     val transferred = if (total != null) {
         "${formatBytes(item.downloadedBytes)} / ${formatBytes(total)}"
@@ -368,7 +399,7 @@ private fun activeStatusText(item: DownloadItem, speedBytesPerSecond: Long?): St
         return listOf(transferred, speedText).joinToString(DownloadTextSeparator)
     }
     val timeLeft = formatTimeLeft((total - item.downloadedBytes).coerceAtLeast(0L) * 1_000L / speed)
-    return listOf(percent, speedText, timeLeft).joinToString(DownloadTextSeparator)
+    return listOfNotNull(percent, transferred.takeIf { isDesktop }, speedText, timeLeft).joinToString(DownloadTextSeparator)
 }
 
 @Composable

@@ -44,7 +44,7 @@ internal fun DownloadShowDestination(
     )
 }
 
-private fun NuvioNavigator.openDownloadDetails(item: DownloadItem) {
+internal fun NuvioNavigator.openDownloadDetails(item: DownloadItem) {
     navigate(
         DetailRoute(
             type = item.parentMetaType,

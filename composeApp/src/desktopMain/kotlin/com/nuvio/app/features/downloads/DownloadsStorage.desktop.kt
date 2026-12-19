@@ -12,4 +12,10 @@ internal actual object DownloadsStorage {
     actual fun savePayload(payload: String) {
         store.putString(ProfileScopedKey.of("downloads"), payload)
     }
+
+    actual fun loadQueue(): String? = store.getString(ProfileScopedKey.of("episode_queue_v1"))
+    actual fun saveQueue(payload: String?) = store.putString(ProfileScopedKey.of("episode_queue_v1"), payload)
+    actual fun freeBytes(): Long = DesktopStorage.rootDir.toFile().usableSpace
+    actual fun loadLimit(): Int = store.getInt("transfer_limit_kib") ?: 0
+    actual fun saveLimit(value: Int) = store.putInt("transfer_limit_kib", value)
 }

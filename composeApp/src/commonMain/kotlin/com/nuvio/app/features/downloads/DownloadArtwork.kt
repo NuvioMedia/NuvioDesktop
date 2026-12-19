@@ -40,6 +40,13 @@ internal fun DownloadPoster(
     val customPoster = remember(item.parentMetaId, item.parentMetaType, pattern) {
         item.customPosterUrl(pattern)
     }
+    if (com.nuvio.app.isDesktop && customPoster.isNullOrBlank() && originalPoster.isNullOrBlank()) {
+        Box(modifier.width(48.dp).aspectRatio(2f / 3f).clip(MaterialTheme.nuvio.shapes.compactCard)
+            .background(MaterialTheme.nuvio.colors.surfaceCard), contentAlignment = Alignment.Center) {
+            Icon(Icons.Rounded.Movie, null, tint = MaterialTheme.nuvio.colors.textMuted)
+        }
+        return
+    }
     NuvioPosterCard(
         title = item.title,
         imageUrl = customPoster ?: originalPoster,

@@ -5,6 +5,11 @@ import com.nuvio.app.features.p2p.buildP2pMagnetUri
 import com.nuvio.app.features.player.SubtitleRequestExtras
 import com.nuvio.app.features.player.addonSubtitleRequests
 import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.isDesktop
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +41,11 @@ object DownloadsRepository {
     }
 
     fun onProfileChanged() {
+        SeriesBatch.detach()
+        if (isDesktop) {
+            activeHandles.values.forEach(DownloadsTaskHandle::cancel)
+            activeHandles.clear()
+        }
         loadFromDisk()
     }
 
@@ -44,6 +54,7 @@ object DownloadsRepository {
     }
 
     fun clearLocalState() {
+        SeriesBatch.clear()
         activeHandles.values.forEach(DownloadsTaskHandle::cancel)
         activeHandles.clear()
         hasLoaded = false
@@ -277,6 +288,7 @@ object DownloadsRepository {
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
         if (item.status != DownloadStatus.Paused && item.status != DownloadStatus.Failed) return
 
+        interrupted.remove(downloadId)
         val reset = item.copy(
             status = DownloadStatus.Downloading,
             errorMessage = null,
@@ -303,10 +315,17 @@ object DownloadsRepository {
         if (restored.status == DownloadStatus.Downloading) startDownload(restored)
     }
 
+    internal fun cancelIfIncomplete(downloadId: String) {
+        if (_uiState.value.items.any { it.id == downloadId && it.status != DownloadStatus.Completed }) {
+            cancelDownload(downloadId)
+        }
+    }
+
     fun cancelDownload(downloadId: String) {
         ensureLoaded()
         val item = _uiState.value.items.firstOrNull { it.id == downloadId } ?: return
 
+        interrupted.remove(downloadId)
         activeHandles.remove(downloadId)?.cancel()
         DownloadsPlatformDownloader.removeFile(playableLocalFileUri(item) ?: item.localFileUri)
         DownloadsPlatformDownloader.removePartialFile(item.fileName)
@@ -315,7 +334,32 @@ object DownloadsRepository {
         persist()
     }
 
+    internal val interrupted = mutableSetOf<String>()
+
+    internal fun deleteSelected(ids: Set<String>): Int {
+        val selected = _uiState.value.items.filter { it.id in ids }
+        val failed = mutableSetOf<String>()
+        selected.forEach { item ->
+            interrupted.remove(item.id)
+            activeHandles.remove(item.id)?.cancel()
+            val file = DownloadsPlatformDownloader.resolveLocalFileUri(item.localFileUri, item.fileName)
+            if (file != null && !DownloadsPlatformDownloader.removeFile(file)) failed.add(item.id)
+            if (!DownloadsPlatformDownloader.removePartialFile(item.fileName)) failed.add(item.id)
+        }
+        publish(_uiState.value.items.mapNotNull { item ->
+            when {
+                item.id !in ids -> item
+                item.id !in failed -> null
+                item.status == DownloadStatus.Downloading -> item.copy(status = DownloadStatus.Paused)
+                else -> item
+            }
+        })
+        persist()
+        return failed.size
+    }
+
     private fun loadFromDisk() {
+        interrupted.clear()
         _hasUnseenCompleted.value = false
         hasLoaded = true
         val payload = DownloadsStorage.loadPayload().orEmpty().trim()
@@ -329,6 +373,9 @@ object DownloadsRepository {
         val normalized = DownloadsCodec.decodeItems(payload)
             .map { item ->
                 val statusNormalized = DownloadsPlatformDownloader.restoreItem(item)
+                if (isDesktop && item.status == DownloadStatus.Downloading && statusNormalized.status == DownloadStatus.Paused) {
+                    interrupted.add(item.id)
+                }
 
                 val localUriNormalized = normalizeCompletedLocalFileUri(statusNormalized)
                 if (localUriNormalized != item) {
@@ -346,67 +393,92 @@ object DownloadsRepository {
             .forEach(::startDownload)
     }
 
+    // Desktop transfers call back from IO threads. Serialize their state changes with
+    // UI actions and discard late callbacks from a paused or replaced transfer.
+    private val desktopEvents by lazy { CoroutineScope(SupervisorJob() + Dispatchers.Main) }
+
     private fun startDownload(item: DownloadItem, attempt: Int = 1) {
         val request = DownloadPlatformRequest(item)
 
-        val handle = DownloadsPlatformDownloader.start(
+        lateinit var handle: DownloadsTaskHandle
+        fun event(action: () -> Unit) {
+            if (isDesktop) {
+                desktopEvents.launch {
+                    if (activeHandles[item.id] === handle) action()
+                }
+            } else action()
+        }
+
+        handle = DownloadsPlatformDownloader.start(
             request = request,
             onProgress = { downloadedBytes, totalBytes ->
-                mutateItem(item.id) { current ->
-                    if (current.status != DownloadStatus.Downloading) {
-                        current
-                    } else {
-                        current.copy(
-                            downloadedBytes = downloadedBytes.coerceAtLeast(0L),
-                            totalBytes = totalBytes?.takeIf { it > 0L },
-                            updatedAtEpochMs = DownloadsClock.nowEpochMs(),
-                            errorMessage = null,
-                        )
+                event {
+                    mutateItem(item.id) { current ->
+                        if (current.status != DownloadStatus.Downloading) {
+                            current
+                        } else {
+                            current.copy(
+                                downloadedBytes = downloadedBytes.coerceAtLeast(0L),
+                                totalBytes = totalBytes?.takeIf { it > 0L },
+                                updatedAtEpochMs = DownloadsClock.nowEpochMs(),
+                                errorMessage = null,
+                            )
+                        }
                     }
                 }
             },
             onSuccess = { localFileUri, totalBytes ->
-                activeHandles.remove(item.id)
-                mutateItem(item.id) { current ->
-                    if (current.status != DownloadStatus.Downloading) return@mutateItem current
-                    current.copy(
-                        status = DownloadStatus.Completed,
-                        localFileUri = localFileUri,
-                        downloadedBytes = if (totalBytes != null && totalBytes > 0L) {
-                            totalBytes
-                        } else {
-                            current.downloadedBytes
-                        },
-                        totalBytes = totalBytes?.takeIf { it > 0L } ?: current.totalBytes,
-                        errorMessage = null,
-                        updatedAtEpochMs = DownloadsClock.nowEpochMs(),
-                    )
-                }
-            },
-            onFailure = onFailure@ { message ->
-                activeHandles.remove(item.id)
-                val current = _uiState.value.items.firstOrNull { it.id == item.id }
-                if (current?.status == DownloadStatus.Downloading && attempt < MaxDownloadAttempts) {
-                    startDownload(current, attempt + 1)
-                    return@onFailure
-                }
-                mutateItem(item.id) { current ->
-                    if (current.status != DownloadStatus.Downloading) {
-                        current
-                    } else {
+                event {
+                    activeHandles.remove(item.id)
+                    mutateItem(item.id) { current ->
+                        if (current.status != DownloadStatus.Downloading) return@mutateItem current
                         current.copy(
-                            status = DownloadStatus.Failed,
-                            errorMessage = message.ifBlank { runBlocking { getString(Res.string.download_failed) } },
+                            status = DownloadStatus.Completed,
+                            localFileUri = localFileUri,
+                            downloadedBytes = if (totalBytes != null && totalBytes > 0L) {
+                                totalBytes
+                            } else {
+                                current.downloadedBytes
+                            },
+                            totalBytes = totalBytes?.takeIf { it > 0L } ?: current.totalBytes,
+                            errorMessage = null,
                             updatedAtEpochMs = DownloadsClock.nowEpochMs(),
                         )
                     }
                 }
             },
+            onFailure = { message ->
+                event {
+                    activeHandles.remove(item.id)
+                    val current = _uiState.value.items.firstOrNull { it.id == item.id }
+                    if (isDesktop && message == InsufficientStorage) {
+                        mutateItem(item.id) { it.copy(status = DownloadStatus.Paused, errorMessage = InsufficientStorage) }
+                        return@event
+                    }
+                    if (current?.status == DownloadStatus.Downloading && attempt < MaxDownloadAttempts) {
+                        startDownload(current, attempt + 1)
+                        return@event
+                    }
+                    mutateItem(item.id) { current ->
+                        if (current.status != DownloadStatus.Downloading) {
+                            current
+                        } else {
+                            current.copy(
+                                status = DownloadStatus.Failed,
+                                errorMessage = message.ifBlank { runBlocking { getString(Res.string.download_failed) } },
+                                updatedAtEpochMs = DownloadsClock.nowEpochMs(),
+                            )
+                        }
+                    }
+                }
+            },
             onPaused = {
-                activeHandles.remove(item.id)
-                mutateItem(item.id) { current ->
-                    if (current.status != DownloadStatus.Downloading) return@mutateItem current
-                    current.copy(status = DownloadStatus.Paused, errorMessage = null)
+                event {
+                    activeHandles.remove(item.id)
+                    mutateItem(item.id) { current ->
+                        if (current.status != DownloadStatus.Downloading) return@mutateItem current
+                        current.copy(status = DownloadStatus.Paused, errorMessage = null)
+                    }
                 }
             },
         )
@@ -457,7 +529,12 @@ object DownloadsRepository {
 
     private fun persist() {
         DownloadsStorage.savePayload(
-            DownloadsCodec.encodeItems(_uiState.value.items),
+            DownloadsCodec.encodeItems(if (interrupted.isEmpty()) _uiState.value.items else _uiState.value.items.map { item ->
+                // Preserve restart intent across repeated launches without connectivity.
+                if (item.id in interrupted && item.status == DownloadStatus.Paused) {
+                    item.copy(status = DownloadStatus.Downloading)
+                } else item
+            }),
         )
     }
 

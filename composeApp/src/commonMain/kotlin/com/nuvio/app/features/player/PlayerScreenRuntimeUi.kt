@@ -24,6 +24,14 @@ import com.nuvio.app.core.ui.AppPresenceState
 import com.nuvio.app.core.ui.PresenceSnapshot
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.themePalette
+import com.nuvio.app.features.debrid.DebridStreamMetadata
+import com.nuvio.app.features.debrid.DebridStreamPreferences
+import com.nuvio.app.features.debrid.DebridStreamResolution
+import com.nuvio.app.features.downloads.BatchProgress
+import com.nuvio.app.features.downloads.SeriesBatch
+import com.nuvio.app.features.downloads.batchEpisodes
+import com.nuvio.app.features.watchprogress.CurrentDateProvider
+import org.jetbrains.compose.resources.getString
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.details.MetaDetailsRepository
@@ -81,6 +89,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         nuvio.composeapp.generated.resources.Res.string.compose_player_audio_unavailable_hint,
     )
     val runtime = this
+    if (isDesktop) DisposableEffect(activeTorrentInfoHash) {
+        val hash = activeTorrentInfoHash?.lowercase()
+        SeriesBatch.playingHash.value = hash
+        onDispose { SeriesBatch.playingHash.compareAndSet(hash, null) }
+    }
     val systemBackRegistration = args.onSystemBackHandlerChanged
     DisposableEffect(runtime, systemBackRegistration) {
         systemBackRegistration { runtime.requestBack() }
@@ -1139,6 +1152,29 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: 
             if (requestP2pConsentForPlayerControls(stream = stream, episode = null)) return true
             switchToSource(stream)
             playerControlsCloseModalsToken += 1
+        }
+        "downloadEpisode" -> {
+            if (!isDesktop || !isSeries || !com.nuvio.app.core.build.AppFeaturePolicy.downloadsEnabled) return true
+            val episode = if (value < 0) {
+                playerMetaVideos.firstOrNull { it.season == activeSeasonNumber && it.episode == activeEpisodeNumber }
+                    ?: MetaVideo(activeVideoId ?: return true, activeEpisodeTitle.orEmpty(), season = activeSeasonNumber,
+                        episode = activeEpisodeNumber, thumbnail = activeEpisodeThumbnail)
+            } else playerMetaVideos.getOrNull(value.toInt()) ?: return true
+            val meta = com.nuvio.app.features.details.MetaDetails(parentMetaId, parentMetaType, title,
+                poster = poster, background = background, logo = logo, videos = listOf(episode))
+            val quality = activeStream?.let { DebridStreamMetadata.facts(it, DebridStreamPreferences()).resolution }
+                ?.takeIf { it.value > 0 } ?: DebridStreamResolution.P1080
+            scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                if (profileId != com.nuvio.app.features.profiles.ProfileRepository.activeProfileId) return@launch
+                P2pSettingsRepository.ensureLoaded()
+                playerNotificationMessage = when {
+                    meta.batchEpisodes(CurrentDateProvider.todayIsoDate()).isEmpty() -> getString(Res.string.batch_empty)
+                    !P2pSettingsRepository.uiState.value.p2pEnabled -> getString(Res.string.batch_consent)
+                    !SeriesBatch.start(BatchProgress(meta, listOf(episode), quality, null)) -> getString(Res.string.batch_duplicate)
+                    else -> getString(Res.string.batch_added, "S${episode.season} E${episode.episode}", quality.label)
+                }
+                playerNotificationToken += 1L
+            }
         }
         "selectEpisode" -> {
             val episode = playerMetaVideos.getOrNull(value.toInt()) ?: return true

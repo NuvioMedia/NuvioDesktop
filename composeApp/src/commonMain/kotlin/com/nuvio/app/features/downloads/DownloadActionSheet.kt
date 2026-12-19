@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SwapHoriz
+import nuvio.composeapp.generated.resources.batch_change
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Info
@@ -49,6 +51,7 @@ internal fun DownloadActionSheet(
     onToggleTransfer: () -> Unit,
     onOpenDetails: () -> Unit,
     onDelete: () -> Unit,
+    onChangeProvider: () -> Unit,
 ) {
     if (item == null) return
     val tokens = MaterialTheme.nuvio
@@ -99,6 +102,13 @@ internal fun DownloadActionSheet(
                     icon = Icons.Rounded.Refresh,
                     title = stringResource(Res.string.action_retry),
                     onClick = { dismissAfter(onToggleTransfer) },
+                )
+            }
+            if (com.nuvio.app.isDesktop && canSwitch(item, item.id)) {
+                NuvioBottomSheetActionRow(
+                    icon = Icons.Rounded.SwapHoriz,
+                    title = stringResource(Res.string.batch_change),
+                    onClick = { dismissAfter(onChangeProvider) },
                 )
             }
             NuvioBottomSheetActionRow(

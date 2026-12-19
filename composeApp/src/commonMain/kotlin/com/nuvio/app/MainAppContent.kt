@@ -582,6 +582,27 @@ internal fun MainAppContent(
         initialHomeReady = true
     }
 
+    LaunchedEffect(ownsAppRuntime, activeProfileIndex, networkCondition, p2pSettingsUiState.p2pEnabled) {
+        if (!ownsAppRuntime || !isDesktop || !AppFeaturePolicy.downloadsEnabled) return@LaunchedEffect
+        val queue = com.nuvio.app.features.downloads.SeriesBatch
+        queue.restore()
+        if (networkCondition == NetworkCondition.Online || networkCondition == NetworkCondition.ServersUnreachable) {
+            queue.resumeInterrupted()
+        }
+        while (networkCondition == NetworkCondition.NoInternet || networkCondition == NetworkCondition.ServersUnreachable) {
+            kotlinx.coroutines.delay(15_000)
+            NetworkStatusRepository.requestRefresh(force = true)
+        }
+    }
+
+    LaunchedEffect(networkCondition, activeProfileIndex, (authState as? AuthState.Authenticated)?.userId) {
+        if (ownsAppRuntime && isDesktop && networkCondition == NetworkCondition.Online &&
+            (authState as? AuthState.Authenticated)?.isAnonymous == false
+        ) {
+            WatchProgressRepository.retryOfflineProgress(activeProfileIndex ?: ProfileRepository.activeProfileId)
+        }
+    }
+
     LaunchedEffect(networkCondition) {
         if (!ownsAppRuntime) return@LaunchedEffect
         val condition = networkCondition
@@ -665,7 +686,9 @@ internal fun MainAppContent(
         completedDownloads,
     ) {
         if (!ownsAppRuntime) return@LaunchedEffect
-        if (!initialHomeReady || offlineLaunchRouteHandled) return@LaunchedEffect
+        if (offlineLaunchRouteHandled) return@LaunchedEffect
+        if (isDesktop && networkCondition == NetworkCondition.NoInternet) initialHomeReady = true
+        if (!initialHomeReady) return@LaunchedEffect
 
         when (networkCondition) {
             NetworkCondition.Unknown,
@@ -684,7 +707,7 @@ internal fun MainAppContent(
                 val hasPlayableDownload = completedDownloads.any {
                     DownloadsRepository.playableLocalFileUri(it) != null
                 }
-                if (hasPlayableDownload) {
+                if (hasPlayableDownload || (isDesktop && networkCondition == NetworkCondition.NoInternet)) {
                     activateTab(AppScreenTab.Library)
                     navController.navigate(DownloadsRoute(downloadsTitle)) {
                         launchSingleTop = true
@@ -1597,6 +1620,8 @@ internal fun MainAppContent(
                                     }
                                 },
                                 onDownloadsClick = { navController.navigate(DownloadsRoute(downloadsTitle)) },
+                                onOpenDownload = ::openDownloadedItem,
+                                onDownloadDetails = navController::openDownloadDetails,
                                 onCalendarClick = { navController.navigate(CalendarRoute(calendarTitle)) },
                                 onContinueWatchingClick = onContinueWatchingClick,
                                 onContinueWatchingLongPress = onContinueWatchingLongPress,

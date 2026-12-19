@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioActionLabel
 import com.nuvio.app.core.ui.NuvioScreen
@@ -74,6 +75,37 @@ fun DownloadsScreen(
     onNavigateToShow: ((showId: String, title: String) -> Unit)? = null,
     onBackFromShow: (() -> Unit)? = null,
 ) {
+    DownloadsContent(onBack, onOpenDownload, onOpenDetails, initialShowId, onNavigateToShow, onBackFromShow)
+}
+
+@Composable
+private fun DownloadsHeader(
+    title: String, onBack: () -> Unit, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit,
+) {
+    if (!com.nuvio.app.isDesktop) {
+        NuvioScreenHeader(title = title, onBack = onBack, actions = actions)
+        return
+    }
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val type = MaterialTheme.typography
+        val compact = maxWidth < 460.dp || title.length * 21 + 166 > maxWidth.value
+        MaterialTheme(typography = if (compact) type.copy(displayLarge = type.titleLarge) else type) {
+            NuvioScreenHeader(title = title, onBack = onBack, actions = actions)
+        }
+    }
+}
+
+@Composable
+internal fun DownloadsContent(
+    onBack: () -> Unit,
+    onOpenDownload: (DownloadItem) -> Unit,
+    onOpenDetails: (DownloadItem) -> Unit,
+    initialShowId: String? = null,
+    onNavigateToShow: ((showId: String, title: String) -> Unit)? = null,
+    onBackFromShow: (() -> Unit)? = null,
+    libraryHeader: (@Composable () -> Unit)? = null,
+    listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+) {
     val uiState by remember {
         DownloadsRepository.ensureLoaded()
         DownloadsRepository.uiState
@@ -92,12 +124,12 @@ fun DownloadsScreen(
 
     var selectedShowId by rememberSaveable(initialShowId) { mutableStateOf(initialShowId) }
     var actionsItemId by rememberSaveable { mutableStateOf<String?>(null) }
+    var switchId by remember { mutableStateOf<String?>(null) }
     var deleteItemId by rememberSaveable { mutableStateOf<String?>(null) }
     val speeds = rememberDownloadSpeeds(uiState.items)
     val watchStatusOf = remember(watchProgressState, watchedState) {
         { item: DownloadItem -> item.watchStatus(watchProgressState) }
     }
-    val openDownloadsDirectoryFailedText = stringResource(Res.string.downloads_open_directory_failed)
     val selectedShowTitle = remember(selectedShowId, uiState.items) {
         selectedShowId?.let { showId ->
             uiState.items.firstOrNull { it.isEpisode && it.parentMetaId == showId }?.title
@@ -109,9 +141,14 @@ fun DownloadsScreen(
         selectedShowId = null
     }
 
-    NuvioScreen {
+    val batch by SeriesBatch.progress.collectAsStateWithLifecycle()
+    NuvioScreen(
+        listState = listState,
+        topPadding = if (libraryHeader != null) 0.dp else null,
+    ) {
         stickyHeader {
-            NuvioScreenHeader(
+            if (libraryHeader != null && selectedShowId == null) libraryHeader()
+            else DownloadsHeader(
                 title = if (selectedShowId == null) {
                     stringResource(Res.string.compose_settings_root_downloads_title)
                 } else {
@@ -125,26 +162,24 @@ fun DownloadsScreen(
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = {
-                            if (!DownloadsPlatformDownloader.openDownloadsDirectory()) {
-                                NuvioToastController.show(openDownloadsDirectoryFailedText)
-                            }
-                        },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Folder,
-                            contentDescription = stringResource(Res.string.downloads_open_directory),
-                        )
-                    }
+                    OpenDownloadsFolderButton()
                 },
             )
         }
 
+        val visibleBatch = batch?.takeIf { selectedShowId == null || it.meta.id == selectedShowId }
+        if (com.nuvio.app.isDesktop) item(key = "offline-manager") {
+            OfflineManager(uiState.items.filter { selectedShowId == null || it.parentMetaId == selectedShowId }, speeds)
+        }
+        if (visibleBatch != null) item(key = "series-batch") {
+            SeriesBatchSummary(selectedShowId != null, speeds, onOpenActions)
+        }
         val showId = selectedShowId
+        if (showId == null && batch != null && uiState.items.isEmpty()) return@NuvioScreen
         if (showId == null) {
             downloadsRootContent(
                 items = uiState.items,
+                batch = visibleBatch,
                 speeds = speeds,
                 watchStatusOf = watchStatusOf,
                 onPlay = onOpenDownload,
@@ -175,8 +210,13 @@ fun DownloadsScreen(
         onToggleTransfer = { actionsItem?.toggleTransfer() },
         onOpenDetails = { actionsItem?.let(onOpenDetails) },
         onDelete = { deleteItemId = actionsItem?.id },
+        onChangeProvider = { switchId = actionsItem?.id },
     )
 
+    val switchItem = uiState.items.firstOrNull { it.id == switchId && canSwitch(it, it.id) }
+    if (switchItem != null && actionsItem == null) {
+        SwitchTorrentDialog(switchItem) { switchId = null }
+    }
     val deleteItem = deleteItemId?.let { id -> uiState.items.firstOrNull { it.id == id } }
     if (deleteItem != null) {
         DeleteDownloadDialog(
@@ -191,6 +231,7 @@ fun DownloadsScreen(
 }
 
 private fun LazyListScope.downloadsRootContent(
+    batch: BatchProgress?,
     items: List<DownloadItem>,
     speeds: Map<String, Long>,
     watchStatusOf: (DownloadItem) -> DownloadWatchStatus,
@@ -208,10 +249,10 @@ private fun LazyListScope.downloadsRootContent(
         return
     }
 
-    val activeItems = items.filter { it.status != DownloadStatus.Completed }
+    val activeItems = items.filter { it.status != DownloadStatus.Completed && batch?.owns(it) != true }
     val entries = items.downloadedEntries()
 
-    item(key = "summary") {
+    if (!com.nuvio.app.isDesktop) item(key = "summary") {
         val titleCount = items.distinctBy { it.parentMetaId }.size
         SummaryText(
             listOf(
@@ -291,7 +332,7 @@ private fun LazyListScope.downloadsShowContent(
         return
     }
 
-    item(key = "summary") {
+    if (!com.nuvio.app.isDesktop) item(key = "summary") {
         val watchedCount = episodes.count { watchStatusOf(it).isWatched }
         SummaryText(
             listOfNotNull(
@@ -483,11 +524,30 @@ private fun List<DownloadItem>.downloadedEntries(): List<DownloadedEntry> {
     return (movies + shows).sortedByDescending { it.addedAtEpochMs }
 }
 
-private fun DownloadItem.toggleTransfer() {
+internal fun DownloadItem.toggleTransfer() {
     when (status) {
         DownloadStatus.Downloading -> DownloadsRepository.pauseDownload(id)
         DownloadStatus.Paused -> DownloadsRepository.resumeDownload(id)
         DownloadStatus.Failed -> DownloadsRepository.retryDownload(id)
         DownloadStatus.Completed -> Unit
+    }
+}
+
+
+@Composable
+internal fun OpenDownloadsFolderButton() {
+    val failureMessage = stringResource(Res.string.downloads_open_directory_failed)
+    IconButton(
+        onClick = {
+            if (!DownloadsPlatformDownloader.openDownloadsDirectory()) {
+                NuvioToastController.show(failureMessage)
+            }
+        },
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Folder,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            contentDescription = stringResource(Res.string.downloads_open_directory),
+        )
     }
 }

@@ -1,0 +1,429 @@
+package com.nuvio.app.features.downloads
+
+import com.nuvio.app.core.network.NetworkCondition
+import com.nuvio.app.core.network.NetworkStatusRepository
+import kotlinx.coroutines.delay
+import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.addons.buildAddonResourceUrl
+import com.nuvio.app.features.addons.enabledAddons
+import com.nuvio.app.features.addons.fetchAddonResponseText
+import com.nuvio.app.features.debrid.DebridStreamMetadata
+import com.nuvio.app.features.debrid.DebridStreamPreferences
+import com.nuvio.app.features.debrid.DebridStreamResolution
+import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.details.MetaVideo
+import com.nuvio.app.features.details.isReleasedBy
+import com.nuvio.app.features.p2p.P2pSettingsRepository
+import com.nuvio.app.features.p2p.canonicalP2pInfoHash
+import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.streams.InstalledStreamAddonTarget
+import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.streams.StreamParser
+import com.nuvio.app.features.streams.streamAddonInstanceId
+import com.nuvio.app.features.streams.supportsStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal fun MetaDetails.batchEpisodes(today: String) = videos.asSequence()
+    .filter { it.id.isNotBlank() && (it.season ?: -1) >= 0 && (it.episode ?: 0) > 0 }
+    .filter { it.available && it.isReleasedBy(today) }
+    .distinctBy { it.season to it.episode }
+    .distinctBy { it.id }
+    .sortedWith(compareBy({ it.season }, { it.episode }))
+    .toList()
+
+internal fun List<MetaVideo>.forBatchSeason(season: Int?) =
+    filter { if (season == null) it.season != 0 else it.season == season }
+
+internal fun batchProviders(type: String, videoId: String) =
+    AddonRepository.uiState.value.addons.enabledAddons().mapNotNull { addon ->
+        val manifest = addon.manifest ?: return@mapNotNull null
+        if (!manifest.supportsStream(type, videoId)) return@mapNotNull null
+        InstalledStreamAddonTarget(
+            addon.displayTitle.ifBlank { manifest.name }, addon.streamAddonInstanceId(manifest.id),
+            manifest, addon.manifestUrl,
+        )
+    }
+
+private val preferences = DebridStreamPreferences()
+internal typealias TorrentFile = Pair<String, Int?>
+
+internal fun DownloadItem.torrentFile(): TorrentFile? =
+    torrentSource?.let { it.infoHash.lowercase() to it.fileIdx }
+
+internal fun StreamItem.torrentFile(): TorrentFile? {
+    if (!isTorrentStream || playableDirectUrl != null || behaviorHints.clearKeys != null) return null
+    val hash = p2pInfoHash ?: return null
+    val index = p2pFileIdx
+    if (index != null && index < 0) return null
+    return runCatching { canonicalP2pInfoHash(hash) }.getOrNull()?.let { it to index }
+}
+
+// An unindexed torrent could refer to any file in the pack.
+internal fun TorrentFile.conflicts(other: TorrentFile) =
+    first == other.first && (second == null || other.second == null || second == other.second)
+
+internal fun List<StreamItem>.batchMatches(
+    providerId: String,
+    quality: DebridStreamResolution,
+    used: Set<TorrentFile>,
+): List<StreamItem> {
+    if (quality == DebridStreamResolution.UNKNOWN) return emptyList()
+    val seen = mutableSetOf<TorrentFile>()
+    return filter { stream ->
+        if (stream.addonId != providerId) return@filter false
+        val file = stream.torrentFile() ?: return@filter false
+        used.none(file::conflicts) && DebridStreamMetadata.facts(stream, preferences).resolution == quality &&
+            seen.add(file)
+    }.ranked()
+}
+
+internal data class ProviderResult(
+    val id: String,
+    val name: String,
+    val streams: List<StreamItem>,
+    val failed: Boolean = false,
+)
+
+// Stable ties follow the user's add-on order, independent of response latency.
+internal fun List<ProviderResult>.bestMatch() =
+    filter { !it.failed && it.streams.isNotEmpty() }.maxByOrNull { it.streams.size }
+
+private val lookups = Semaphore(4)
+
+internal suspend fun searchProviders(
+    type: String,
+    videoId: String,
+    providers: List<InstalledStreamAddonTarget>,
+    quality: DebridStreamResolution,
+    used: Set<TorrentFile>,
+    refresh: Boolean = false,
+    fetch: suspend (String, Boolean) -> String = ::fetchAddonResponseText,
+): List<ProviderResult> = coroutineScope {
+    providers.map { provider ->
+        async(Dispatchers.Default) {
+            val matches = try {
+                lookups.withPermit {
+                    withTimeoutOrNull(20_000L) {
+                        val url = buildAddonResourceUrl(provider.manifest.transportUrl, "stream", type, videoId)
+                        StreamParser.parse(
+                            fetch(url, refresh),
+                            provider.addonName, provider.addonId, provider.manifest.logoUrl,
+                        ).batchMatches(provider.addonId, quality, used)
+                    }
+                }
+            } catch (e: CancellationException) {
+                currentCoroutineContext().ensureActive()
+                null
+            } catch (_: Exception) {
+                null
+            }
+            ProviderResult(provider.addonId, provider.addonName, matches.orEmpty(), failed = matches == null)
+        }
+    }.awaitAll()
+}
+
+internal fun DownloadItem.episodeKey() = seasonNumber to episodeNumber
+internal fun MetaVideo.episodeKey() = season to episode
+
+internal data class BatchProgress(
+    val meta: MetaDetails,
+    val episodes: List<MetaVideo>,
+    val quality: DebridStreamResolution,
+    val providerId: String?,
+    val cursor: Int = 0,
+    val missing: Set<String> = emptySet(),
+    val errors: Set<String> = emptySet(),
+    val matches: Int? = null,
+    val transferId: String? = null,
+) {
+    val current get() = episodes.getOrNull(cursor)
+    val running get() = current != null
+    fun owns(item: DownloadItem) = meta.id == item.parentMetaId && current?.episodeKey() == item.episodeKey()
+}
+
+internal fun List<DownloadItem>.usedFiles(metaId: String): Set<TorrentFile> =
+    filter { it.parentMetaId == metaId }.mapNotNullTo(mutableSetOf()) { it.torrentFile() }
+
+internal fun List<DownloadItem>.itemFor(metaId: String, video: MetaVideo) =
+    firstOrNull { it.parentMetaId == metaId && it.episodeKey() == video.episodeKey() }
+
+internal fun BatchProgress.contains(metaId: String, video: MetaVideo): Boolean =
+    meta.id == metaId && episodes.subList(cursor, episodes.size).any { it.episodeKey() == video.episodeKey() }
+
+internal fun DownloadItem.shouldWait(queued: Set<String>, playing: String?): Boolean =
+    status == DownloadStatus.Paused || id in queued ||
+        (playing != null && torrentFile()?.first == playing && status == DownloadStatus.Downloading)
+
+// Only edit waiting episodes. The active worker keeps its transfer, timeout and retry budget.
+internal fun BatchProgress.editPending(video: MetaVideo, promote: Boolean, active: Boolean): BatchProgress {
+    val start = if (active) cursor + 1 else cursor
+    val index = episodes.indexOfFirst { it.id == video.id }
+    if (index < start || (promote && index == start)) return this
+    val revised = episodes.toMutableList()
+    val moved = revised.removeAt(index)
+    if (promote) revised.add(start, moved)
+    return copy(episodes = revised)
+}
+
+internal object SeriesBatch {
+    val playingHash = MutableStateFlow<String?>(null)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val state = MutableStateFlow<BatchProgress?>(null)
+    val progress = state.asStateFlow()
+    private val waiting = MutableStateFlow<List<BatchProgress>>(emptyList())
+    val backlog = waiting.asStateFlow()
+    private var job: Job? = null
+    private var owner: Int? = null
+    private val items get() = DownloadsRepository.uiState.value.items
+    private val offline get() = when (NetworkStatusRepository.uiState.value.condition) {
+        NetworkCondition.Online, NetworkCondition.ServersUnreachable -> false
+        else -> true
+    }
+
+    fun detach() {
+        job?.cancel()
+        state.value = null
+        waiting.value = emptyList()
+        owner = null
+    }
+
+    fun clear() {
+        if (owner == ProfileRepository.activeProfileId) DownloadsStorage.saveQueue(null)
+        detach()
+    }
+
+    private fun publish(plan: BatchProgress) {
+        if (owner != ProfileRepository.activeProfileId) throw CancellationException("Profile changed")
+        state.value = plan
+        DownloadsStorage.saveQueue(encodeQueue(listOf(plan) + waiting.value))
+    }
+
+    fun restore() {
+        val profile = ProfileRepository.activeProfileId
+        if (owner == profile) return
+        detach()
+        owner = profile
+        DownloadsRepository.ensureLoaded()
+        P2pSettingsRepository.ensureLoaded()
+        val plans = decodeQueue(DownloadsStorage.loadQueue())
+        waiting.value = plans.drop(1)
+        plans.firstOrNull()?.let(::runPlan)
+    }
+
+    fun resumeInterrupted() {
+        val profile = ProfileRepository.activeProfileId
+        if (owner != profile || offline) return
+        for (id in DownloadsRepository.interrupted.toList()) {
+            val item = items.firstOrNull { it.id == id } ?: continue
+            if (item.torrentSource != null && !P2pSettingsRepository.uiState.value.p2pEnabled) continue
+            if (DownloadsRepository.interrupted.remove(id)) DownloadsRepository.resumeDownload(id)
+        }
+    }
+
+    fun start(plan: BatchProgress): Boolean {
+        restore()
+        val active = state.value
+        val existing = listOfNotNull(active) + waiting.value
+        val reserved = items.filter { it.parentMetaId == plan.meta.id }.mapTo(mutableSetOf()) { it.episodeKey() }
+        existing.filter { it.meta.id == plan.meta.id }.forEach { batch ->
+            batch.episodes.drop(batch.cursor).mapTo(reserved) { it.episodeKey() }
+        }
+        val fresh = plan.episodes.filter { reserved.add(it.episodeKey()) }
+        if (fresh.isEmpty()) return false
+        val next = plan.copy(episodes = fresh)
+        if (active?.running == true) {
+            waiting.value += next
+            publish(active)
+        } else runPlan(next)
+        return true
+    }
+
+    fun edit(plan: BatchProgress, video: MetaVideo, promote: Boolean) {
+        val active = state.value ?: return
+        if (owner != ProfileRepository.activeProfileId || !active.running) return
+        if (plan === active) {
+            publish(active.editPending(video, promote, true))
+        } else {
+            waiting.value = waiting.value.map {
+                if (it === plan) it.editPending(video, promote, false) else it
+            }.filter { it.running }
+            publish(active)
+        }
+    }
+
+    fun changeProvider(providerId: String?) {
+        val plan = state.value ?: return
+        if (!plan.running) return
+        job?.cancel()
+        runPlan(plan.copy(providerId = providerId, matches = null))
+    }
+
+    private fun runPlan(plan: BatchProgress) {
+        publish(plan)
+        job = scope.launch {
+            var batch = plan
+            while (batch.running) {
+                ensureActive()
+                val video = batch.current ?: break
+                if (offline || !P2pSettingsRepository.uiState.value.p2pEnabled) {
+                    delay(2_000)
+                    continue
+                }
+                batch = try {
+                    process(batch, video)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    batch.copy(errors = batch.errors + video.id)
+                }
+                ensureActive()
+                batch = batch.copy(episodes = state.value?.episodes ?: batch.episodes,
+                    cursor = batch.cursor + 1, matches = null, transferId = null)
+                if (!batch.running && waiting.value.isNotEmpty()) {
+                    batch = waiting.value.first()
+                    waiting.value = waiting.value.drop(1)
+                }
+                publish(batch)
+            }
+        }
+    }
+
+    private suspend fun process(initial: BatchProgress, video: MetaVideo): BatchProgress {
+        var batch = initial
+        val meta = batch.meta
+        fun current() = items.itemFor(meta.id, video)
+        fun error() = batch.copy(errors = batch.errors + video.id)
+        if (current() != null && batch.transferId == null) return batch
+        val tried = mutableSetOf<TorrentFile>()
+        var previous = -1L
+        var idle = 0
+        var attempts = 0
+        var retryAt = 75
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            if (owner != ProfileRepository.activeProfileId) throw CancellationException("Profile changed")
+            val item = current()
+            if (item?.status == DownloadStatus.Completed) return batch
+            if (item == null && batch.transferId != null) return error() // user removed the file
+            if (offline || !P2pSettingsRepository.uiState.value.p2pEnabled) {
+                idle = 0
+                delay(2_000)
+                continue
+            }
+            if (item != null) {
+                if (item.id != batch.transferId) {
+                    batch = batch.copy(transferId = item.id, matches = null)
+                    batch = batch.copy(episodes = state.value?.episodes ?: batch.episodes)
+                    publish(batch)
+                    idle = 0
+                }
+                item.torrentFile()?.let(tried::add)
+                if (item.shouldWait(DownloadTorrentStatsStore.queued.value, playingHash.value)) {
+                    idle = 0
+                    delay(1_000)
+                    continue
+                }
+                if (item.status == DownloadStatus.Downloading) {
+                    if (previous != item.downloadedBytes) idle = 0
+                    previous = item.downloadedBytes
+                    if (++idle == 45) NetworkStatusRepository.requestRefresh()
+                    if (idle >= retryAt && attempts >= 2) {
+                        DownloadsRepository.pauseDownload(item.id)
+                        return error()
+                    }
+                    if (idle < retryAt || item.torrentSource == null) {
+                        delay(1_000)
+                        continue
+                    }
+                } else if (attempts >= 2 || item.torrentSource == null) return error()
+            }
+            AddonRepository.initialize()
+            withTimeoutOrNull(15_000) { AddonRepository.awaitManifestsLoaded() }
+            if (AddonRepository.uiState.value.addons.any { it.enabled && it.manifest == null && !it.isRefreshing } &&
+                batchProviders(meta.type, video.id).isEmpty()
+            ) {
+                AddonRepository.refreshAll()
+                withTimeoutOrNull(15_000) {
+                    AddonRepository.uiState.first { state -> state.addons.any { it.enabled && it.manifest != null } }
+                }
+            }
+            val providers = batchProviders(meta.type, video.id)
+            val used = items.usedFiles(meta.id) + tried
+            val preferred = providers.filter { batch.providerId == null || it.addonId == batch.providerId }
+            val targets = if (item == null) preferred else providers
+            var results = searchProviders(meta.type, video.id, targets, batch.quality, used, refresh = item != null)
+            if (results.bestMatch() == null && targets.size < providers.size) {
+                results += searchProviders(meta.type, video.id, providers - targets.toSet(), batch.quality, used)
+            }
+            currentCoroutineContext().ensureActive()
+            if (owner != ProfileRepository.activeProfileId) throw CancellationException("Profile changed")
+            if (results.isNotEmpty() && results.all { it.failed }) {
+                NetworkStatusRepository.requestRefresh(force = true)
+                withTimeoutOrNull(4_000) {
+                    NetworkStatusRepository.uiState.first { it.condition == NetworkCondition.NoInternet }
+                }
+            }
+            if (offline || !P2pSettingsRepository.uiState.value.p2pEnabled) continue
+            val latest = current()
+            if (latest?.id != item?.id || latest?.status != item?.status ||
+                latest?.downloadedBytes != item?.downloadedBytes || latest?.shouldWait(DownloadTorrentStatsStore.queued.value, playingHash.value) == true
+            ) {
+                if (item == null) return batch
+                idle = 0
+                continue
+            }
+            val enabled = batchProviders(meta.type, video.id).map { it.addonId }
+            // Another transfer can claim a pack file while providers are responding.
+            val occupied = items.usedFiles(meta.id) + tried
+            val eligible = results.filter { it.id in enabled }.map { provider ->
+                provider.copy(streams = provider.streams.filter { stream ->
+                    val file = stream.torrentFile() ?: return@filter false
+                    occupied.none(file::conflicts)
+                })
+            }
+            // The desktop engine serializes playback and saving from the same torrent.
+            val winner = eligible.map { provider ->
+                provider.copy(streams = provider.streams.filterNot { it.torrentFile()?.first == playingHash.value })
+            }.bestMatch() ?: eligible.bestMatch()
+            if (winner == null) {
+                if (item?.status == DownloadStatus.Downloading) {
+                    idle = 0
+                    if (retryAt == 180) {
+                        DownloadsRepository.pauseDownload(item.id)
+                        return error()
+                    }
+                    retryAt = 180
+                    continue
+                }
+                return if (item != null || results.any { it.failed }) error()
+                else batch.copy(missing = batch.missing + video.id)
+            }
+            val result = DownloadsRepository.enqueueFromStream(
+                meta.type, video.id, meta.id, meta.type, meta.name, meta.logo, meta.poster,
+                meta.background, video.season, video.episode, video.title, video.thumbnail, winner.streams.first(),
+            )
+            if (result != DownloadEnqueueResult.Started && result != DownloadEnqueueResult.Replaced) return error()
+            if (item != null) attempts++
+            retryAt = 75
+            idle = 0
+            batch = batch.copy(episodes = state.value?.episodes ?: batch.episodes, matches = winner.streams.size, transferId = current()?.id ?: return error())
+            publish(batch)
+        }
+    }
+}

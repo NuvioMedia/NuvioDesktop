@@ -1482,6 +1482,25 @@ object WatchProgressRepository {
         return storedEntries.resolveIdentityForUpsert(entry)
     }
 
+    internal suspend fun retryOfflineProgress(profileId: Int) {
+        ensureLoaded()
+        val generation = profileGeneration
+        if (!isActiveOperation(profileId, generation) || activeSource.providerId != null) return
+        val dirty = dirtyProgressKeysSnapshot()
+        val pending = localEntriesSnapshot().filter {
+            it.resolvedProgressKey() in dirty && !ServerItemRef.isServerId(it.parentMetaId)
+        }
+        if (pending.isEmpty()) return
+        try {
+            syncAdapter.push(profileId = profileId, entries = pending)
+            recordSuccessfulPush(profileId, generation, pending)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.e(e) { "Offline watch progress remains pending" }
+        }
+    }
+
     private fun pushScrobbleToServer(entry: WatchProgressEntry, profileId: Int) {
         if (ServerItemRef.isServerId(entry.parentMetaId)) return
         val operationGeneration = profileGeneration.takeIf { profileId == currentProfileId }
