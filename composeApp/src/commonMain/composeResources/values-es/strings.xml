@@ -726,6 +726,8 @@
     <string name="settings_homescreen_show_hero_description">Mostrar un carrusel destacado en la parte superior del inicio. Elige hasta 2 catálogos de origen abajo.</string>
     <string name="layout_hide_unreleased">Ocultar contenido inédito</string>
     <string name="layout_hide_unreleased_sub">Oculta películas y programas que aún no se han estrenado.</string>
+    <string name="layout_only_verified_movie_sources">Solo películas con fuentes WEBRip o superior</string>
+    <string name="layout_only_verified_movie_sources_sub">Oculta las películas que no tengan al menos una fuente WEBRip o superior disponible y reproducible en tus complementos, servidores o servicios conectados. No cuentan las grabaciones CAM ni las calidades desconocidas.</string>
     <string name="layout_catalog_type">Mostrar tipo de catálogo</string>
     <string name="layout_catalog_type_sub">Mostrar el sufijo de tipo junto al nombre del catálogo (Película/Serie).</string>
     <string name="settings_homescreen_summary">%1$d de %2$d catálogos visibles • %3$d fuentes de Destacado seleccionadas</string>

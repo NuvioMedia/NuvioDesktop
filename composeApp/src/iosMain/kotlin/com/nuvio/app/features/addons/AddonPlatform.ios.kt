@@ -6,10 +6,12 @@ import io.ktor.client.call.body
 import io.ktor.client.engine.darwin.Darwin
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.defaultRequest
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.accept
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.request.url
@@ -18,6 +20,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.network_empty_response_body
@@ -204,3 +207,41 @@ actual suspend fun httpRequestRaw(
                 },
             )
         }
+
+actual suspend fun httpProbeStatus(
+    url: String,
+    headers: Map<String, String>,
+    timeoutMs: Long,
+): Int? {
+    if (timeoutMs <= 0L) return null
+    val timeout = timeoutMs.coerceIn(500L, 30_000L)
+    return try {
+        addonHttpClient.prepareGet(url.encodeUnsafeHttpUrlCharacters()) {
+            header(HttpHeaders.Range, "bytes=0-0")
+            header(HttpHeaders.Accept, "*/*")
+            headers.forEach { (key, value) ->
+                if (
+                    key.isNotBlank() &&
+                    value.isNotBlank() &&
+                    !key.equals("Range", ignoreCase = true) &&
+                    !key.equals("Accept", ignoreCase = true) &&
+                    !key.equals("Accept-Encoding", ignoreCase = true) &&
+                    !HttpHeaders.isUnsafe(key)
+                ) {
+                    header(key, value)
+                }
+            }
+            timeout {
+                requestTimeoutMillis = timeout
+                connectTimeoutMillis = timeout
+                socketTimeoutMillis = timeout
+            }
+        }.execute { response ->
+            response.status.value
+        }
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Throwable) {
+        null
+    }
+}

@@ -8,10 +8,10 @@ import com.nuvio.app.features.collection.catalogRouteKey
 import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.servers.ServerCatalog
 import com.nuvio.app.features.servers.serverMessage
+import com.nuvio.app.features.streams.MAX_FILTERED_EMPTY_PAGE_ADVANCES
+import com.nuvio.app.features.streams.withIncrementalMovieQualityFilter
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
-import com.nuvio.app.features.home.filterReleasedItems
 import com.nuvio.app.features.trakt.TraktPublicListSourceResolver
-import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -141,25 +141,11 @@ object CatalogRepository {
 
         activeJob = scope.launch {
             runCatching {
-                when (val target = request.target) {
-                    is CatalogTarget.Addon -> fetchCatalogPage(
-                        manifestUrl = target.manifestUrl,
-                        type = target.contentType,
-                        catalogId = target.catalogId,
-                        genre = target.genre,
-                        skip = requestedSkip.takeIf { it > 0 },
-                        forceRefresh = forceRefresh,
-                    )
-
-                    is CatalogTarget.CollectionSource -> fetchCollectionSourcePage(
-                        target = target,
-                        page = requestedSkip.takeIf { it > 0 } ?: 1,
-                    )
-
-                    is CatalogTarget.Server -> ServerCatalog.page(target, skip = requestedSkip)
-
-                    is CatalogTarget.Library -> error(getString(Res.string.catalog_load_failed))
-                }.withUnreleasedFilter(request.hideUnreleasedContent)
+                fetchFilteredCatalogPage(
+                    request = request,
+                    requestedSkip = requestedSkip,
+                    forceRefresh = forceRefresh,
+                )
             }.fold(
                 onSuccess = { page ->
                     if (activeRequest != request) return@fold
@@ -207,17 +193,84 @@ object CatalogRepository {
         }
     }
 
-    private fun catalogRequest(target: CatalogTarget): CatalogRequest =
-        CatalogRequest(
+    private fun catalogRequest(target: CatalogTarget): CatalogRequest {
+        val snapshot = HomeCatalogSettingsRepository.snapshot()
+        return CatalogRequest(
             target = target,
-            hideUnreleasedContent = HomeCatalogSettingsRepository.snapshot().hideUnreleasedContent,
+            hideUnreleasedContent = snapshot.hideUnreleasedContent,
+            onlyMoviesWithMinimumQualitySources = snapshot.onlyMoviesWithMinimumQualitySources,
         )
+    }
 }
 
-private fun CatalogPage.withUnreleasedFilter(hideUnreleasedContent: Boolean): CatalogPage {
-    if (!hideUnreleasedContent) return this
-    val filteredItems = items.filterReleasedItems(CurrentDateProvider.todayIsoDate())
-    return if (filteredItems.size == items.size) this else copy(items = filteredItems)
+private suspend fun fetchFilteredCatalogPage(
+    request: CatalogRequest,
+    requestedSkip: Int,
+    forceRefresh: Boolean,
+): CatalogPage {
+    suspend fun fetchAt(skip: Int): CatalogPage {
+        val rawPage = fetchCatalogPageAt(request, skip, forceRefresh)
+        // Offset pagination is only resumable when the target supports it or the page is large
+        // enough for the catalog screen to treat it as paginated. Page-numbered collection
+        // sources cannot resume at an item offset, and short fixed pages have no load-more.
+        val resumable = request.target !is CatalogTarget.CollectionSource &&
+            (request.target.supportsPagination || rawPage.rawItemCount >= CATALOG_PAGE_SIZE)
+        return rawPage.withIncrementalMovieQualityFilter(
+            skip = skip,
+            hideUnreleasedContent = request.hideUnreleasedContent,
+            filterMovies = request.onlyMoviesWithMinimumQualitySources,
+            resumable = resumable,
+        )
+    }
+
+    var skip = requestedSkip
+    var page = fetchAt(skip)
+    if (!request.onlyMoviesWithMinimumQualitySources) return page
+    var aggregate = page
+    var extraPages = 0
+    while (
+        aggregate.items.isEmpty() &&
+        aggregate.nextSkip != null &&
+        extraPages < MAX_FILTERED_EMPTY_PAGE_ADVANCES
+    ) {
+        val supportsPagination = request.target.supportsPagination || page.rawItemCount >= CATALOG_PAGE_SIZE
+        if (!supportsPagination) break
+        val nextSkip = aggregate.nextSkip ?: break
+        if (nextSkip <= skip) break
+        skip = nextSkip
+        page = fetchAt(skip)
+        aggregate = CatalogPage(
+            items = mergeCatalogItems(aggregate.items, page.items),
+            rawItemCount = aggregate.rawItemCount + page.rawItemCount,
+            nextSkip = page.nextSkip,
+        )
+        extraPages++
+    }
+    return aggregate
+}
+
+private suspend fun fetchCatalogPageAt(
+    request: CatalogRequest,
+    skip: Int,
+    forceRefresh: Boolean,
+): CatalogPage = when (val target = request.target) {
+    is CatalogTarget.Addon -> fetchCatalogPage(
+        manifestUrl = target.manifestUrl,
+        type = target.contentType,
+        catalogId = target.catalogId,
+        genre = target.genre,
+        skip = skip.takeIf { it > 0 },
+        forceRefresh = forceRefresh,
+    )
+
+    is CatalogTarget.CollectionSource -> fetchCollectionSourcePage(
+        target = target,
+        page = skip.takeIf { it > 0 } ?: 1,
+    )
+
+    is CatalogTarget.Server -> ServerCatalog.page(target, skip = skip)
+
+    is CatalogTarget.Library -> error(getString(Res.string.catalog_load_failed))
 }
 
 private suspend fun fetchCollectionSourcePage(
@@ -242,4 +295,5 @@ private suspend fun fetchCollectionSourcePage(
 private data class CatalogRequest(
     val target: CatalogTarget,
     val hideUnreleasedContent: Boolean,
+    val onlyMoviesWithMinimumQualitySources: Boolean,
 )

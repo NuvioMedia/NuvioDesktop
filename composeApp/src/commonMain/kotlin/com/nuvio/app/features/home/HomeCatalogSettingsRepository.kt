@@ -46,6 +46,7 @@ data class HomeCatalogSettingsUiState(
     val heroEnabled: Boolean = true,
     val showCatalogType: Boolean = true,
     val hideUnreleasedContent: Boolean = false,
+    val onlyMoviesWithMinimumQualitySources: Boolean = false,
     val followAddonsOrder: Boolean = false,
     val items: List<HomeCatalogSettingsItem> = emptyList(),
 ) {
@@ -56,6 +57,8 @@ data class HomeCatalogSettingsUiState(
             append(showCatalogType)
             append('|')
             append(hideUnreleasedContent)
+            append('|')
+            append(onlyMoviesWithMinimumQualitySources)
             append('|')
             append(followAddonsOrder)
             append('|')
@@ -78,6 +81,7 @@ internal data class HomeCatalogSettingsSnapshot(
     val heroEnabled: Boolean,
     val showCatalogType: Boolean,
     val hideUnreleasedContent: Boolean,
+    val onlyMoviesWithMinimumQualitySources: Boolean,
     val preferences: Map<String, HomeCatalogPreference>,
 )
 
@@ -95,6 +99,7 @@ private data class StoredHomeCatalogSettingsPayload(
     val heroEnabled: Boolean = true,
     val showCatalogType: Boolean = true,
     val hideUnreleasedContent: Boolean = false,
+    val onlyMoviesWithMinimumQualitySources: Boolean = false,
     val followAddonsOrder: Boolean = false,
     val items: List<StoredHomeCatalogPreference> = emptyList(),
 )
@@ -114,6 +119,7 @@ object HomeCatalogSettingsRepository {
         heroEnabled = true,
         showCatalogType = true,
         hideUnreleasedContent = false,
+        onlyMoviesWithMinimumQualitySources = false,
         preferences = emptyMap(),
     )
     private val snapshotRef = atomic(emptySnapshot)
@@ -133,6 +139,7 @@ object HomeCatalogSettingsRepository {
     private var heroEnabled = true
     private var showCatalogType = true
     private var hideUnreleasedContent = false
+    private var onlyMoviesWithMinimumQualitySources = false
     private var followAddonsOrder = false
 
     fun onProfileChanged() {
@@ -141,6 +148,7 @@ object HomeCatalogSettingsRepository {
         heroEnabled = true
         showCatalogType = true
         hideUnreleasedContent = false
+        onlyMoviesWithMinimumQualitySources = false
         followAddonsOrder = false
         definitions = emptyList()
         collectionDefinitions = emptyList()
@@ -161,6 +169,7 @@ object HomeCatalogSettingsRepository {
         heroEnabled = true
         showCatalogType = true
         hideUnreleasedContent = false
+        onlyMoviesWithMinimumQualitySources = false
         followAddonsOrder = false
         snapshotRef.value = emptySnapshot
         lastPersistedPayload = null
@@ -263,6 +272,16 @@ object HomeCatalogSettingsRepository {
         HomeCatalogSettingsSyncService.triggerPush()
     }
 
+    fun setOnlyMoviesWithMinimumQualitySources(enabled: Boolean) {
+        ensureLoaded()
+        if (onlyMoviesWithMinimumQualitySources == enabled) return
+        onlyMoviesWithMinimumQualitySources = enabled
+        publish()
+        persist()
+        // Rows are stored already filtered, so reload them with the new setting applied.
+        HomeRepository.reloadForMinimumQualityChange()
+    }
+
     fun setFollowAddonsOrder(enabled: Boolean) {
         ensureLoaded()
         if (followAddonsOrder == enabled) return
@@ -298,15 +317,20 @@ object HomeCatalogSettingsRepository {
 
     fun resetToDefaults() {
         ensureLoaded()
+        val hadMovieQualityFilter = onlyMoviesWithMinimumQualitySources
         heroEnabled = true
         showCatalogType = true
         hideUnreleasedContent = false
+        onlyMoviesWithMinimumQualitySources = false
         followAddonsOrder = false
         preferences = emptyMap()
         normalizePreferences()
         publish()
         persist()
         HomeRepository.applyCurrentSettings()
+        if (hadMovieQualityFilter) {
+            HomeRepository.reloadForMinimumQualityChange()
+        }
         HomeCatalogSettingsSyncService.triggerPush()
     }
 
@@ -376,6 +400,7 @@ object HomeCatalogSettingsRepository {
             heroEnabled = parsedPayload.heroEnabled
             showCatalogType = parsedPayload.showCatalogType
             hideUnreleasedContent = parsedPayload.hideUnreleasedContent
+            onlyMoviesWithMinimumQualitySources = parsedPayload.onlyMoviesWithMinimumQualitySources
             followAddonsOrder = parsedPayload.followAddonsOrder
             preferences = parsedPayload.items.associateBy { it.key }
             publish()
@@ -444,6 +469,7 @@ object HomeCatalogSettingsRepository {
             heroEnabled = heroEnabled,
             showCatalogType = showCatalogType,
             hideUnreleasedContent = hideUnreleasedContent,
+            onlyMoviesWithMinimumQualitySources = onlyMoviesWithMinimumQualitySources,
             preferences = preferences.mapValues { (key, value) ->
                 HomeCatalogPreference(
                     customTitle = value.customTitle,
@@ -492,6 +518,7 @@ object HomeCatalogSettingsRepository {
             heroEnabled = heroEnabled,
             showCatalogType = showCatalogType,
             hideUnreleasedContent = hideUnreleasedContent,
+            onlyMoviesWithMinimumQualitySources = onlyMoviesWithMinimumQualitySources,
             followAddonsOrder = followAddonsOrder,
             items = items,
         )
@@ -504,6 +531,7 @@ object HomeCatalogSettingsRepository {
                 heroEnabled = heroEnabled,
                 showCatalogType = showCatalogType,
                 hideUnreleasedContent = hideUnreleasedContent,
+                onlyMoviesWithMinimumQualitySources = onlyMoviesWithMinimumQualitySources,
                 followAddonsOrder = followAddonsOrder,
                 items = preferences.values.sortedBy { it.order },
             ),

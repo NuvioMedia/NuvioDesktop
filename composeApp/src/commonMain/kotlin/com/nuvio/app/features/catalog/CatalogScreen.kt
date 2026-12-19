@@ -117,6 +117,7 @@ fun CatalogScreen(
     val initialScrollPosition = remember(
         target,
         homeCatalogSettingsUiState.hideUnreleasedContent,
+        homeCatalogSettingsUiState.onlyMoviesWithMinimumQualitySources,
     ) {
         CatalogRepository.scrollPosition(
             target = target,
@@ -132,13 +133,22 @@ fun CatalogScreen(
     var headerHeightPx by remember { mutableIntStateOf(0) }
     var observedOfflineState by remember { mutableStateOf(false) }
 
-    LaunchedEffect(target, homeCatalogSettingsUiState.hideUnreleasedContent) {
+    LaunchedEffect(
+        target,
+        homeCatalogSettingsUiState.hideUnreleasedContent,
+        homeCatalogSettingsUiState.onlyMoviesWithMinimumQualitySources,
+    ) {
         CatalogRepository.load(
             target = target,
         )
     }
 
-    LaunchedEffect(gridState, target, homeCatalogSettingsUiState.hideUnreleasedContent) {
+    LaunchedEffect(
+        gridState,
+        target,
+        homeCatalogSettingsUiState.hideUnreleasedContent,
+        homeCatalogSettingsUiState.onlyMoviesWithMinimumQualitySources,
+    ) {
         snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
             .distinctUntilChanged()
             .collect { (index, offset) ->

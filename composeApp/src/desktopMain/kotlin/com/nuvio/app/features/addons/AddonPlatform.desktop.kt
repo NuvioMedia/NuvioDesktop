@@ -2,7 +2,12 @@ package com.nuvio.app.features.addons
 
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.network.DesktopIPv4FirstDns
+import io.ktor.http.HttpHeaders
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -128,6 +133,54 @@ actual suspend fun httpRequestRaw(
                 name.lowercase()
             },
         )
+    }
+}
+
+actual suspend fun httpProbeStatus(
+    url: String,
+    headers: Map<String, String>,
+    timeoutMs: Long,
+): Int? {
+    if (timeoutMs <= 0L) return null
+    return withContext(Dispatchers.IO) {
+        val timeout = timeoutMs.coerceIn(500L, 30_000L)
+        val client = desktopHttpClient.newBuilder()
+            .connectTimeout(timeout, TimeUnit.MILLISECONDS)
+            .readTimeout(timeout, TimeUnit.MILLISECONDS)
+            .writeTimeout(timeout, TimeUnit.MILLISECONDS)
+            .callTimeout(timeout, TimeUnit.MILLISECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+        val requestBuilder = Request.Builder()
+            .url(url.encodeUnsafeHttpUrlCharacters())
+            .get()
+            .header("Range", "bytes=0-0")
+            .header("Accept", "*/*")
+        headers.withoutAcceptEncoding().forEach { (key, value) ->
+            if (
+                key.isNotBlank() &&
+                value.isNotBlank() &&
+                !key.equals("Range", ignoreCase = true) &&
+                !key.equals("Accept", ignoreCase = true) &&
+                !HttpHeaders.isUnsafe(key)
+            ) {
+                requestBuilder.header(key, value)
+            }
+        }
+        val call = client.newCall(requestBuilder.build())
+        val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause is CancellationException) call.cancel()
+        }
+        try {
+            call.execute().use { response -> response.code }
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            if (call.isCanceled()) currentCoroutineContext().ensureActive()
+            null
+        } finally {
+            cancelHandle?.dispose()
+        }
     }
 }
 

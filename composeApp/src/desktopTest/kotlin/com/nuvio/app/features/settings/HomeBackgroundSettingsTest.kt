@@ -51,6 +51,7 @@ class HomeBackgroundSettingsTest {
                             heroEnabled = heroEnabled,
                             showCatalogType = false,
                             hideUnreleasedContent = false,
+                            onlyMoviesWithMinimumQualitySources = false,
                             items = emptyList(),
                         )
                     }

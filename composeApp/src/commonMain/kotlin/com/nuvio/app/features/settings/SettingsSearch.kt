@@ -859,6 +859,7 @@ internal fun settingsSearchEntries(
         ) else null,
         PlaybackSearchRow("home-catalog-type", stringResource(Res.string.layout_catalog_type), stringResource(Res.string.layout_catalog_type_sub)),
         PlaybackSearchRow("home-hide-unreleased", stringResource(Res.string.layout_hide_unreleased), stringResource(Res.string.layout_hide_unreleased_sub)),
+        PlaybackSearchRow("home-verified-movie-sources", stringResource(Res.string.layout_only_verified_movie_sources), stringResource(Res.string.layout_only_verified_movie_sources_sub)),
         PlaybackSearchRow("home-hero-sources", stringResource(Res.string.settings_homescreen_section_hero_sources)),
     ).forEach { row ->
         addRow(

@@ -7,9 +7,12 @@ import com.nuvio.app.core.diagnostics.SentryNetworkBreadcrumbInterceptor
 import com.nuvio.app.core.network.API_RESPONSE_MAX_BYTES
 import com.nuvio.app.core.network.IPv4FirstDns
 import com.nuvio.app.core.network.NetworkErrorInterceptor
+import io.ktor.http.HttpHeaders
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -345,3 +348,51 @@ actual suspend fun httpRequestRaw(
             cancelHandle?.dispose()
         }
     }
+
+actual suspend fun httpProbeStatus(
+    url: String,
+    headers: Map<String, String>,
+    timeoutMs: Long,
+): Int? {
+    if (timeoutMs <= 0L) return null
+    return withContext(Dispatchers.IO) {
+        val timeout = timeoutMs.coerceIn(500L, 30_000L)
+        val builder = Request.Builder()
+            .url(url.encodeUnsafeHttpUrlCharacters())
+            .get()
+            .header("Range", "bytes=0-0")
+            .header("Accept", "*/*")
+        headers.withoutAcceptEncoding().forEach { (key, value) ->
+            if (
+                key.isNotBlank() &&
+                value.isNotBlank() &&
+                !key.equals("Range", ignoreCase = true) &&
+                !key.equals("Accept", ignoreCase = true) &&
+                !HttpHeaders.isUnsafe(key)
+            ) {
+                builder.header(key, value)
+            }
+        }
+        val client = AddonHttpClientProvider.get().newBuilder()
+            .connectTimeout(timeout, TimeUnit.MILLISECONDS)
+            .readTimeout(timeout, TimeUnit.MILLISECONDS)
+            .writeTimeout(timeout, TimeUnit.MILLISECONDS)
+            .callTimeout(timeout, TimeUnit.MILLISECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+        val call = client.newCall(builder.build())
+        val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+            if (cause is CancellationException) call.cancel()
+        }
+        try {
+            call.execute().use { response -> response.code }
+        } catch (error: Throwable) {
+            if (error is CancellationException) throw error
+            if (call.isCanceled()) currentCoroutineContext().ensureActive()
+            null
+        } finally {
+            cancelHandle?.dispose()
+        }
+    }
+}
