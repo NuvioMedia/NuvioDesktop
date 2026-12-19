@@ -104,6 +104,10 @@ import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.verticalBarWidth
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioPosterZoomActionOverlay
+import androidx.compose.material.icons.rounded.Download
+import com.nuvio.app.features.downloads.BatchDialog
+import com.nuvio.app.features.downloads.titleDownloadsEnabled
+import nuvio.composeapp.generated.resources.batch_one
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.PosterZoomAnchor
 import com.nuvio.app.core.ui.PosterZoomAnchorHolder
@@ -2064,6 +2068,10 @@ fun MetaDetailsScreen(
         }
 
         val meta = displayedMeta
+        var downloadEpisode by remember(type, id) { mutableStateOf<MetaVideo?>(null) }
+        if (meta != null) downloadEpisode?.let { video ->
+            BatchDialog(meta, { downloadEpisode = null }, only = video)
+        }
         val selectedEpisode = selectedEpisodeForActions
         val zoomAnchor = selectedEpisodeZoomAnchor
         if (meta != null && selectedEpisode != null && zoomAnchor != null) {
@@ -2206,6 +2214,15 @@ fun MetaDetailsScreen(
                                 },
                             ),
                         )
+                    }
+                    if (titleDownloadsEnabled && selectedEpisode.available && selectedEpisode.isReleasedBy(todayIsoDate) &&
+                        selectedEpisode.season != null && selectedEpisode.episode != null
+                    ) {
+                        add(PosterZoomOverlayAction(
+                            icon = Icons.Rounded.Download,
+                            label = stringResource(Res.string.batch_one),
+                            onSelected = { downloadEpisode = selectedEpisode },
+                        ))
                     }
                 },
                 hazeState = episodeOverlayHazeState,

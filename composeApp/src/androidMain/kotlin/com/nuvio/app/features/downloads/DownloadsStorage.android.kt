@@ -23,4 +23,10 @@ internal actual object DownloadsStorage {
             ?.putString(ProfileScopedKey.of(payloadKey), payload)
             ?.apply()
     }
+
+    actual fun loadQueue(): String? = null
+    actual fun saveQueue(payload: String?) = Unit
+    actual fun freeBytes(): Long = 0L
+    actual fun loadLimit(): Int = 0
+    actual fun saveLimit(value: Int) = Unit
 }

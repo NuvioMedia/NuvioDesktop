@@ -3932,3 +3932,23 @@ svg {
   align-items: center;
   gap: 6px;
 }
+
+.episode-download-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.episode-download-row .episode-row { flex: 1; min-width: 0; }
+.episode-download {
+  display: grid;
+  place-items: center;
+  color: inherit;
+  border: 0;
+  background: transparent;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.episode-download svg { width: 24px; height: 24px; }
+.episode-download:hover, .episode-download:focus-visible { background: rgba(255,255,255,.16); }

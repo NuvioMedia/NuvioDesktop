@@ -2131,7 +2131,24 @@ const appendEpisodeRow = (container, item) => {
     copy.appendChild(overview);
   }
   row.appendChild(copy);
-  container.appendChild(row);
+  const group = document.createElement("div");
+  group.className = "episode-download-row";
+  const save = document.createElement("button");
+  save.className = "episode-download";
+  save.type = "button";
+  save.title = "Download episode";
+  save.setAttribute("aria-label", "Download " + (item.code || item.title || "episode"));
+  const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const use = document.createElementNS(icon.namespaceURI, "use");
+  use.setAttribute("href", "#icon-download");
+  icon.appendChild(use);
+  save.appendChild(icon);
+  save.addEventListener("click", event => {
+    event.stopPropagation();
+    send("downloadEpisode", Number(item.index));
+  });
+  group.append(row, save);
+  container.appendChild(group);
 };
 
 const ensureEpisodeSeason = (modalOpened) => {

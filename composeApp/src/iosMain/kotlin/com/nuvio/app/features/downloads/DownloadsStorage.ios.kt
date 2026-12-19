@@ -12,4 +12,10 @@ internal actual object DownloadsStorage {
     actual fun savePayload(payload: String) {
         NSUserDefaults.standardUserDefaults.setObject(payload, forKey = ProfileScopedKey.of(payloadKey))
     }
+
+    actual fun loadQueue(): String? = null
+    actual fun saveQueue(payload: String?) = Unit
+    actual fun freeBytes(): Long = 0L
+    actual fun loadLimit(): Int = 0
+    actual fun saveLimit(value: Int) = Unit
 }

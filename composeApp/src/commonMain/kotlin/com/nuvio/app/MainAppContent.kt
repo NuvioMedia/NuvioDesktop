@@ -78,6 +78,10 @@ import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioContinueWatchingActionSheet
 import com.nuvio.app.core.ui.NuvioFloatingPrompt
 import com.nuvio.app.core.ui.NuvioPosterZoomActionOverlay
+import androidx.compose.material.icons.rounded.Download
+import com.nuvio.app.features.downloads.PosterDownloadDialog
+import com.nuvio.app.features.downloads.downloadActionLabel
+import com.nuvio.app.features.downloads.titleDownloadsEnabled
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.NuvioToastHost
@@ -582,6 +586,27 @@ internal fun MainAppContent(
         initialHomeReady = true
     }
 
+    LaunchedEffect(ownsAppRuntime, activeProfileIndex, networkCondition, p2pSettingsUiState.p2pEnabled) {
+        if (!ownsAppRuntime || !isDesktop || !AppFeaturePolicy.downloadsEnabled) return@LaunchedEffect
+        val queue = com.nuvio.app.features.downloads.SeriesBatch
+        queue.restore()
+        if (networkCondition == NetworkCondition.Online || networkCondition == NetworkCondition.ServersUnreachable) {
+            queue.resumeInterrupted()
+        }
+        while (networkCondition == NetworkCondition.NoInternet || networkCondition == NetworkCondition.ServersUnreachable) {
+            kotlinx.coroutines.delay(15_000)
+            NetworkStatusRepository.requestRefresh(force = true)
+        }
+    }
+
+    LaunchedEffect(networkCondition, activeProfileIndex, (authState as? AuthState.Authenticated)?.userId) {
+        if (ownsAppRuntime && isDesktop && networkCondition == NetworkCondition.Online &&
+            (authState as? AuthState.Authenticated)?.isAnonymous == false
+        ) {
+            WatchProgressRepository.retryOfflineProgress(activeProfileIndex ?: ProfileRepository.activeProfileId)
+        }
+    }
+
     LaunchedEffect(networkCondition) {
         if (!ownsAppRuntime) return@LaunchedEffect
         val condition = networkCondition
@@ -665,7 +690,9 @@ internal fun MainAppContent(
         completedDownloads,
     ) {
         if (!ownsAppRuntime) return@LaunchedEffect
-        if (!initialHomeReady || offlineLaunchRouteHandled) return@LaunchedEffect
+        if (offlineLaunchRouteHandled) return@LaunchedEffect
+        if (isDesktop && networkCondition == NetworkCondition.NoInternet) initialHomeReady = true
+        if (!initialHomeReady) return@LaunchedEffect
 
         when (networkCondition) {
             NetworkCondition.Unknown,
@@ -684,7 +711,7 @@ internal fun MainAppContent(
                 val hasPlayableDownload = completedDownloads.any {
                     DownloadsRepository.playableLocalFileUri(it) != null
                 }
-                if (hasPlayableDownload) {
+                if (hasPlayableDownload || (isDesktop && networkCondition == NetworkCondition.NoInternet)) {
                     activateTab(AppScreenTab.Library)
                     navController.navigate(DownloadsRoute(downloadsTitle)) {
                         launchSingleTop = true
@@ -1597,6 +1624,8 @@ internal fun MainAppContent(
                                     }
                                 },
                                 onDownloadsClick = { navController.navigate(DownloadsRoute(downloadsTitle)) },
+                                onOpenDownload = ::openDownloadedItem,
+                                onDownloadDetails = navController::openDownloadDetails,
                                 onCalendarClick = { navController.navigate(CalendarRoute(calendarTitle)) },
                                 onContinueWatchingClick = onContinueWatchingClick,
                                 onContinueWatchingLongPress = onContinueWatchingLongPress,
@@ -1924,6 +1953,12 @@ internal fun MainAppContent(
             }
             }
 
+            var downloadPreview by remember { mutableStateOf<com.nuvio.app.features.home.MetaPreview?>(null) }
+            downloadPreview?.let { preview ->
+                key(preview.id, preview.type) {
+                    PosterDownloadDialog(preview) { downloadPreview = null }
+                }
+            }
             selectedPosterActionTarget?.let { posterActionTarget ->
                 key(posterActionTarget) {
                     val preview = posterActionTarget.preview
@@ -1948,7 +1983,7 @@ internal fun MainAppContent(
                         isInLibrary = posterActionTarget.libraryItem == null &&
                             libraryMembershipLookup.contains(preview.id, preview.type),
                         anchor = selectedPosterAnchor,
-                        actions = listOf(
+                        actions = listOfNotNull(
                             PosterZoomOverlayAction(
                                 icon = if (isSaved) Icons.Default.DeleteOutline else Icons.Default.Add,
                                 label = if (isSaved) {
@@ -2079,6 +2114,11 @@ internal fun MainAppContent(
                                     }
                                 },
                             ),
+                            if (titleDownloadsEnabled) PosterZoomOverlayAction(
+                                icon = Icons.Rounded.Download,
+                                label = downloadActionLabel(preview.type),
+                                onSelected = { downloadPreview = preview },
+                            ) else null,
                         ),
                         hazeState = posterOverlayHazeState,
                         onDismissed = {
