@@ -203,6 +203,8 @@
   <string name="compose_player_brightness_level">Luminosità %1$s</string>
   <string name="compose_player_volume_level">Volume %1$s</string>
   <string name="compose_player_muted">Muto</string>
+    <string name="compose_player_mute">Disattiva audio</string>
+    <string name="compose_player_unmute">Riattiva audio</string>
   <string name="compose_player_downloaded">Scaricato</string>
   <string name="compose_player_airs_prefix">In onda</string>
   <string name="compose_player_tba">Da annunciare</string>
@@ -233,6 +235,7 @@
   <string name="compose_settings_page_content_discovery">Contenuti e Scoperta</string>
   <string name="compose_settings_page_continue_watching">Continua a guardare</string>
   <string name="compose_settings_page_homescreen">Home</string>
+    <string name="compose_settings_page_catalogs">Cataloghi</string>
   <string name="compose_settings_page_integrations">Integrazioni</string>
   <string name="compose_settings_page_mdblist_ratings">Valutazioni MDBList</string>
   <string name="compose_settings_page_meta_screen">Schermata Meta</string>
@@ -293,7 +296,9 @@
   <string name="downloads_status_downloading">Download in corso • %1$s</string>
   <string name="downloads_status_failed">Fallito</string>
   <string name="downloads_status_paused">In pausa • %1$s</string>
+    <string name="downloads_torrent_waiting">In attesa di un altro download da questo torrent</string>
   <string name="episodes_cd_watched">Visto</string>
+    <string name="cd_in_library">Nella libreria</string>
   <string name="episodes_season">Stagione %1$d</string>
   <string name="episodes_specials">Speciali</string>
   <string name="floating_prompt_continue_where_left_off">Riprendi da dove avevi interrotto</string>
@@ -355,6 +360,7 @@
   <string name="settings_homescreen_selected_count">%1$d di %2$d selezionati</string>
   <string name="settings_homescreen_show_hero">Mostra Hero</string>
   <string name="settings_homescreen_show_hero_description">Mostra un carosello in primo piano nella parte superiore della Home. Scegli fino a 2 cataloghi sorgente qui sotto.</string>
+    <string name="settings_homescreen_background_mode_description">Scegli come l'immagine Hero si fonde con lo sfondo della Home.</string>
   <string name="settings_homescreen_summary">%1$d su %2$d cataloghi visibili • %3$d sorgenti hero selezionate</string>
   <string name="settings_homescreen_summary_hint">Apri un catalogo solo quando hai bisogno di rinominarlo o riordinarlo.</string>
   <string name="settings_homescreen_visible">Visibile</string>
@@ -404,6 +410,7 @@
   <string name="settings_content_discovery_homescreen_description">Controlla quali cataloghi appaiono in Home e in quale ordine.</string>
   <string name="settings_content_discovery_meta_screen_description">Disabilita le sezioni dei dettagli e riordina tutto ciò che sta sotto l'elemento Hero.</string>
   <string name="settings_content_discovery_collections_description">Crea raggruppamenti di cataloghi personalizzati con cartelle mostrate in Home.</string>
+    <string name="settings_content_discovery_catalogs_description">Scegli, rinomina e riordina i cataloghi e le raccolte mostrati nella Home.</string>
   <string name="settings_integrations_section_title">INTEGRAZIONI</string>
   <string name="settings_integrations_tmdb_description">Migliora le pagine dei dettagli con immagini, crediti, metadati degli episodi di TMDB e altro ancora.</string>
   <string name="settings_integrations_mdblist_description">Aggiungi IMDb, Rotten Tomatoes, Metacritic e altre valutazioni esterne alle pagine dei dettagli.</string>
@@ -910,6 +917,9 @@
   <string name="profile_remove_pin_for">Rimuovi PIN per %1$s</string>
   <string name="profile_remove_pin_lock">Rimuovi blocco PIN</string>
   <string name="profile_saving">Salvataggio...</string>
+    <string name="profile_create_failed">Impossibile creare il profilo. Riprova.</string>
+    <string name="profile_create_limit_reached">Tutti i posti per i profili sono occupati. Rimuovi un profilo prima di crearne un altro.</string>
+    <string name="profile_create_sign_in_required">Accedi per creare un profilo.</string>
   <string name="profile_security">Sicurezza</string>
   <string name="profile_security_pin_disabled">Aggiungi un PIN se vuoi che questo profilo sia bloccato prima di accedervi.</string>
   <string name="profile_security_pin_enabled">Questo profilo è protetto da un PIN.</string>
@@ -1085,6 +1095,7 @@
   <string name="details_videos">Video</string>
   <string name="details_episode_badge_file">FILE</string>
   <string name="downloads_enqueue_missing_url">Nessun link diretto disponibile</string>
+    <string name="downloads_enqueue_p2p_disabled">Attiva lo streaming P2P nelle impostazioni per scaricare i torrent</string>
   <string name="downloads_enqueue_replaced">Download precedente sostituito</string>
   <string name="downloads_enqueue_started">Download avviato</string>
   <string name="downloads_enqueue_unsupported_format">Formato flusso non supportato per i download</string>
@@ -1337,6 +1348,8 @@
   <string name="settings_continue_watching_blur_calendar_title">Sfoca non visti nel Calendario</string>
   <string name="settings_continue_watching_calendar_only_description">Le schede poster non mostrano le miniature degli episodi, quindi vale solo per il calendario degli episodi.</string>
   <string name="settings_continue_watching_show_unaired_next_up_description">Includi i prossimi episodi in Inizia a guardare prima che vadano in onda.</string>
+    <string name="settings_continue_watching_show_premieres_title">Mostra le première in Continua a guardare</string>
+    <string name="settings_continue_watching_show_premieres_description">Mostra in Continua a guardare il primo episodio delle nuove serie della tua libreria.</string>
   <string name="settings_continue_watching_show_unaired_next_up_title">Mostra prossimi episodi non trasmessi</string>
   <string name="settings_continue_watching_section_sort_order">ORDINE DI ORDINAMENTO</string>
   <string name="settings_continue_watching_sort_mode_title">Ordine di ordinamento</string>
@@ -1434,6 +1447,11 @@
   <string name="settings_playback_external_player">Lettore esterno</string>
   <string name="settings_playback_external_player_app">App lettore esterno</string>
   <string name="settings_playback_external_player_description_android">Apri la nuova riproduzione con l'app video predefinita di Android o con il selettore di sistema.</string>
+    <string name="settings_playback_external_player_install">Scegli un lettore personalizzato in App lettore esterno per attivare la riproduzione esterna.</string>
+    <string name="settings_playback_external_player_custom">Scegli un lettore personalizzato…</string>
+    <string name="settings_playback_external_player_invalid">Scegli un'applicazione di riproduzione video o un file eseguibile.</string>
+    <string name="settings_playback_external_player_description_desktop">Tieni aperto Nuvio per registrare i progressi di visione in mpv, IINA e VLC.</string>
+    <string name="settings_playback_external_player_basic">Solo video · Nessun progresso di visione</string>
   <string name="settings_playback_external_player_description_ios">Apri la nuova riproduzione con il lettore installato selezionato.</string>
   <string name="settings_playback_external_player_none_available">Nessun lettore esterno supportato installato</string>
   <string name="settings_playback_reuse_binge_group">Riusa gruppo binge-watching</string>
@@ -1548,6 +1566,7 @@
   </plurals>
   <string name="settings_meta_hero_trailer_playback">Riproduci Trailer in Hero</string>
   <string name="settings_meta_hero_trailer_playback_description">Riproduci l'anteprima dei trailer nella sezione hero quando un trailer è disponibile.</string>
+    <string name="settings_meta_hero_trailer_playback_description_direct_only">Riproduce le anteprime dei trailer nella sezione Hero dei dettagli, quando è disponibile un trailer. Richiede un addon di metadati che fornisca flussi diretti dei trailer; i trailer di YouTube non sono supportati in questa versione.</string>
   <string name="settings_fusion_badges_empty">Nessun URL di badge Fusion importato.</string>
   <string name="plugins_enable_globally_title">Abilita i Plugin</string>
   <string name="plugins_enable_globally_desc">Usa i plugin durante la ricerca di stream.</string>
@@ -1586,9 +1605,14 @@
   <string name="compose_settings_page_streams">Flussi</string>
   <string name="settings_appearance_section_streams">FLUSSI</string>
   <string name="settings_advanced_section_diagnostics">DIAGNOSTICA</string>
+    <string name="settings_advanced_section_controller">CONTROLLER</string>
   <string name="settings_advanced_section_cache">CACHE</string>
   <string name="settings_advanced_sentry_reports">Report arresti anomali Sentry</string>
   <string name="settings_advanced_sentry_reports_subtitle">Invia report su arresti anomali e ANR con un contesto sicuro. Attivi per impostazione predefinita.</string>
+    <string name="settings_advanced_controller_input">Input del controller</string>
+    <string name="settings_advanced_controller_input_description">Usa un gamepad per navigare e controllare la riproduzione. Disattiva questa opzione se un'altra app associa il tuo controller a scorciatoie da tastiera.</string>
+    <string name="settings_advanced_controller_sounds">Suoni di controller e tastiera</string>
+    <string name="settings_advanced_controller_sounds_description">Riproduce un suono durante la navigazione con tastiera e controller.</string>
   <string name="sentry_enable_dialog_title">Attivare i report sugli arresti anomali?</string>
   <string name="sentry_enable_dialog_subtitle">I report sugli arresti anomali aiutano a identificare i problemi specifici dei dispositivi senza dover riprodurre l’errore tramite i log ADB.</string>
   <string name="sentry_disable_dialog_title">Disattivare i report sugli arresti anomali?</string>
@@ -2122,6 +2146,7 @@
     <string name="settings_card_depth_surface_cast">Interpreti</string>
     <string name="settings_card_depth_surface_trailers">Trailer</string>
     <string name="settings_poster_always_show_landscape_clearlogo">Mostra sempre lo sfondo con il logo per le locandine orizzontali</string>
+    <string name="settings_poster_show_library_badge">Mostra il badge \"Nella libreria\"</string>
     <string name="settings_custom_poster_title">Sorgente locandine personalizzata</string>
     <string name="settings_custom_poster_description">Fornisci uno schema URL per le locandine di un servizio esterno. Se un segnaposto non ha un valore per un titolo, viene usata la locandina originale.</string>
     <string name="settings_custom_poster_save">Salva</string>
