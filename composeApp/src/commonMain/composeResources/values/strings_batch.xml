@@ -65,6 +65,7 @@
     <string name="batch_source">Source</string>
     <string name="batch_manage">Manage queue</string>
     <string name="batch_remove">Remove from queue</string>
+    <string name="batch_move_first">Move to first in this group</string>
     <string name="batch_promote">Download next</string>
     <string name="batch_offline">Waiting for internet</string>
     <string name="batch_attention">%1$d need attention</string>

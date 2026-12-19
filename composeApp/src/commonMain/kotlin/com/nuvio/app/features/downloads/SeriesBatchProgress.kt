@@ -1,6 +1,8 @@
 package com.nuvio.app.features.downloads
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -13,7 +15,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.zIndex
 import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
@@ -29,7 +32,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.*
 import com.nuvio.app.features.details.MetaVideo
 import nuvio.composeapp.generated.resources.*
+import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import kotlinx.coroutines.launch
+
+private const val QueueMoveMillis = 280
 
 internal fun BatchProgress.fraction(items: List<DownloadItem>): Float {
     if (episodes.isEmpty()) return 0f
@@ -203,12 +210,15 @@ internal fun SeriesBatchSummary(
                         else -> stringResource(Res.string.batch_waiting)
                     }
                     EpisodeQueueRow(video, label, position == batch.cursor, position > batch.cursor && item == null,
-                        position > batch.cursor + 1, batch, Modifier.animateItem())
+                        if (position > batch.cursor + 1 && item == null) Res.string.batch_promote else null,
+                        batch, Modifier.animateItem(placementSpec = tween(QueueMoveMillis)))
                 }
                 waiting.forEach { pending ->
                     item { Text(pending.meta.name, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleMedium) }
-                    itemsIndexed(pending.episodes, key = { _, video -> "waiting:${pending.meta.id}:${video.id}" }) { _, video ->
-                        EpisodeQueueRow(video, stringResource(Res.string.batch_waiting), false, true, false, pending, Modifier.animateItem())
+                    itemsIndexed(pending.episodes, key = { _, video -> "waiting:${pending.meta.id}:${video.id}" }) { position, video ->
+                        EpisodeQueueRow(video, stringResource(Res.string.batch_waiting), false, true,
+                            if (position > 0) Res.string.batch_move_first else null,
+                            pending, Modifier.animateItem(placementSpec = tween(QueueMoveMillis)))
                     }
                 }
             }
@@ -271,19 +281,31 @@ internal fun TransferOverview(active: List<DownloadItem>, speeds: Map<String, Lo
 
 @Composable
 private fun EpisodeQueueRow(
-    video: MetaVideo, label: String, current: Boolean, editable: Boolean, movable: Boolean, batch: BatchProgress,
+    video: MetaVideo, label: String, current: Boolean, editable: Boolean,
+    promoteLabel: StringResource?, batch: BatchProgress,
     modifier: Modifier,
 ) {
     val tokens = MaterialTheme.nuvio
-    Surface(modifier = modifier, color = if (current) tokens.colors.textPrimary.copy(alpha = 0.08f) else Color.Transparent,
-        shape = tokens.shapes.compactCard) {
+    // The promoted row crosses its neighbours. Give it an opaque surface above them.
+    val lift = remember(video.id) { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val upNext = editable && promoteLabel == null
+    val tint = if (current) 0.08f else lift.value
+    val color = tokens.colors.textPrimary.copy(alpha = tint).compositeOver(tokens.colors.surfaceDialog)
+    Surface(modifier = modifier.zIndex(if (upNext) 1f else 0f), color = color, shape = tokens.shapes.compactCard) {
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (video.episode != null) Text(video.code(), style = MaterialTheme.typography.labelMedium, color = tokens.colors.textSecondary)
             Text(video.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                 color = tokens.colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (movable) IconButton({ SeriesBatch.edit(batch, video, true) }, Modifier.size(32.dp)) {
-                Icon(Icons.Rounded.VerticalAlignTop, stringResource(Res.string.batch_promote), Modifier.size(17.dp))
+            if (promoteLabel != null) IconButton(onClick = {
+                scope.launch {
+                    lift.snapTo(0.12f)
+                    lift.animateTo(0f, tween(durationMillis = 180, delayMillis = QueueMoveMillis))
+                }
+                SeriesBatch.edit(batch, video, true)
+            }, modifier = Modifier.size(32.dp)) {
+                Icon(Icons.Rounded.VerticalAlignTop, stringResource(promoteLabel), Modifier.size(17.dp))
             }
             if (editable) IconButton({ SeriesBatch.edit(batch, video, false) }, Modifier.size(32.dp)) {
                 Icon(Icons.Rounded.Close, stringResource(Res.string.batch_remove), Modifier.size(17.dp))

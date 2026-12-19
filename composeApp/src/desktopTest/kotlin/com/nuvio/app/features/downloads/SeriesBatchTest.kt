@@ -215,6 +215,17 @@ class SeriesBatchTest {
         assertSame(plan, plan.editPending(selection[0], promote = true, active = true))
     }
 
+    @Test fun promotingWithinAWaitingSeriesPreservesTheActiveMovieAndQueueOrder() {
+        val film = MetaDetails("film", "movie", "Movie")
+        val active = BatchProgress(film, film.downloadTargets("2026-12-19"), null, null, transferId = "playing")
+        val waiting = BatchProgress(MetaDetails("show", "series", "Show"), selection, P720, null)
+        val moved = waiting.editPending(selection.last(), promote = true, active = false)
+        val restored = decodeQueue(encodeQueue(listOf(active, moved)))
+        assertEquals("playing", restored.first().transferId)
+        assertEquals(listOf(5, 1, 2, 3, 4), restored.last().episodes.map { it.episode })
+        assertSame(moved, moved.editPending(selection.last(), promote = true, active = false))
+    }
+
     @Test fun deletingLastWaitingEpisodeDropsTheBatch() {
         val plan = BatchProgress(MetaDetails("show", "series", "Show"), selection.take(1), P720, null)
         val empty = plan.editPending(selection.first(), promote = false, active = false)
