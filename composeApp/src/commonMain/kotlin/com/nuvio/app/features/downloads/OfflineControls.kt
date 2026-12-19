@@ -5,7 +5,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -69,20 +73,24 @@ internal fun approximateBytes(minutes: Int?, height: Int): Long {
 internal data class SelectionGroup(val label: String, val rows: List<Pair<String, String>>)
 
 @Composable
-private fun SelectionRow(label: String, checked: Boolean, group: Boolean, toggle: (Boolean) -> Unit) {
+internal fun SelectionRow(label: String, checked: Boolean, group: Boolean, file: DownloadItem? = null, toggle: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = toggle)
         .padding(start = if (group) 0.dp else 16.dp).heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked, onCheckedChange = null, colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.nuvio.colors.accent))
-        Text(label, Modifier.padding(start = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
+        if (file != null) DownloadThumbnail(file.landscapeArtwork(),
+            Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp).width(72.dp))
+        Text(label, Modifier.weight(1f).padding(horizontal = 12.dp), maxLines = 2, overflow = TextOverflow.Ellipsis,
+            color = MaterialTheme.nuvio.colors.textPrimary,
             style = if (group) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodyMedium)
+        if (file != null) BatchNote(formatBytes(file.sizeOnDiskBytes))
     }
 }
 
 @Composable
 internal fun SelectionDialog(
     title: String, ids: List<String>, initial: Set<String>, groups: List<SelectionGroup>,
-    destructive: Boolean = false, onClose: () -> Unit, apply: (Set<String>) -> Unit,
+    onClose: () -> Unit, apply: (Set<String>) -> Unit,
 ) {
     var selection by remember { mutableStateOf(initial) }
     val valid = selection.intersect(ids.toSet())
@@ -109,19 +117,15 @@ internal fun SelectionDialog(
         }
         DialogButtons {
             DialogButton(stringResource(Res.string.action_cancel), onClose)
-            DialogButton(stringResource(if (destructive) Res.string.action_delete else Res.string.action_done),
+            DialogButton(stringResource(Res.string.action_done),
                 { apply(valid) }, enabled = valid.isNotEmpty(),
-                style = if (destructive) DialogButtonStyle.Destructive else DialogButtonStyle.Primary)
+                style = DialogButtonStyle.Primary)
         }
     }
 }
 
 @Composable
 internal fun OfflineManager(items: List<DownloadItem>, speeds: Map<String, Long> = emptyMap()) {
-    var failures by remember { mutableIntStateOf(0) }
-    var selecting by remember { mutableStateOf(false) }
-    var confirm by remember { mutableStateOf(emptySet<String>()) }
-    var previous by remember { mutableStateOf(emptySet<String>()) }
     val active = items.filter { it.status == DownloadStatus.Downloading }
     val summary: @Composable () -> Unit = {
         if (active.size > 1) TransferOverview(active, speeds)
@@ -133,55 +137,94 @@ internal fun OfflineManager(items: List<DownloadItem>, speeds: Map<String, Long>
             BatchNote(count + DownloadTextSeparator + formatBytes(items.sumOf { it.sizeOnDiskBytes }))
         }
     }
-    val actions: @Composable (Boolean) -> Unit = { narrow ->
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SpeedChoice(compact = true, narrow = narrow)
-            if (items.isNotEmpty()) QueueAction(Icons.Rounded.Checklist, stringResource(if (narrow) Res.string.batch_select_short else Res.string.batch_select)) {
-                previous = emptySet()
-                selecting = true
-            }
-        }
-    }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        if (maxWidth >= 640.dp) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { summary() }
-                actions(false)
-            }
-        } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            actions(this@BoxWithConstraints.maxWidth < 440.dp)
-            if (active.size > 1) summary()
+        val narrow = maxWidth < 480.dp
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.weight(1f)) { summary() }
+            SpeedChoice(compact = true, narrow = narrow)
         }
     }
-    if (failures > 0) BatchNote(stringResource(Res.string.batch_delete_failed, failures))
-    if (!selecting) return
-    val chosen = items.filter { it.id in confirm }
-    if (chosen.isNotEmpty()) {
-        val bytes = chosen.sumOf { if (it.status == DownloadStatus.Completed) it.sizeOnDiskBytes else it.downloadedBytes }
-        DialogSurface(onDismissRequest = { confirm = emptySet() }, title = if (chosen.size == 1) stringResource(Res.string.batch_delete_one) else stringResource(Res.string.batch_delete, chosen.size)) {
-            BatchNote(stringResource(Res.string.batch_delete_hint, formatBytes(bytes)))
-            DialogButtons {
-                DialogButton(stringResource(Res.string.action_cancel), { confirm = emptySet() })
-                DialogButton(stringResource(Res.string.action_delete), {
-                    failures = DownloadsRepository.deleteSelected(confirm)
-                    confirm = emptySet()
-                    selecting = false
-                }, style = DialogButtonStyle.Destructive)
+}
+
+internal fun List<DownloadItem>.playbackTarget(status: (DownloadItem) -> DownloadWatchStatus): DownloadItem? {
+    val playable = filter { it.isPlayable }
+    return playable.firstOrNull { status(it).progress > 0f }
+        ?: playable.firstOrNull { !status(it).isWatched }
+        ?: playable.firstOrNull()
+}
+
+@Composable
+internal fun DownloadSeasonBar(
+    seasons: List<Int>, selected: Int?, onSelect: (Int?) -> Unit,
+    next: DownloadItem?, resume: Boolean, onPlay: (DownloadItem) -> Unit,
+) {
+    val colors = MaterialTheme.nuvio.colors
+    FlowRow(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        if (next != null) {
+            Surface(onClick = { onPlay(next) }, shape = CircleShape, color = colors.textPrimary,
+                contentColor = colors.background) {
+                Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
+                    Text(stringResource(if (resume) Res.string.batch_resume else Res.string.batch_play) +
+                        " " + next.episodeCode().orEmpty(), style = MaterialTheme.typography.labelLarge)
+                }
             }
         }
-    } else {
-        val groups = items.groupBy { it.parentMetaId to it.seasonNumber }.map { (_, group) ->
-            val first = group.first()
-            val name = first.title + (first.seasonNumber?.let { " · " + stringResource(Res.string.episodes_season, it) } ?: "")
-            SelectionGroup(name, group.sortedBy { it.episodeNumber }.map {
-                val label = if (it.episodeNumber == null) it.title else "S${it.seasonNumber} E${it.episodeNumber} · ${it.episodeTitle.orEmpty()}"
-                it.id to (if (group.size == 1 && it.episodeNumber != null) "${it.title} · $label" else label)
-            })
+        if (seasons.size > 1) {
+            Row(Modifier.weight(1f).widthIn(min = 160.dp).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                (listOf<Int?>(null) + seasons).forEach { number ->
+                    val label = when (number) {
+                        null -> stringResource(Res.string.batch_all_seasons)
+                        0 -> stringResource(Res.string.episodes_specials)
+                        else -> stringResource(Res.string.episodes_season, number)
+                    }
+                    Surface(onClick = { onSelect(number) }, shape = CircleShape,
+                        color = if (selected == number) colors.surfaceCard else androidx.compose.ui.graphics.Color.Transparent) {
+                        Text(label, Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected == number) colors.textPrimary else colors.textSecondary)
+                    }
+                }
+            }
         }
-        SelectionDialog(stringResource(Res.string.batch_select), items.map { it.id }, previous, groups,
-            destructive = true, onClose = { selecting = false }) {
-            previous = it
-            confirm = it
+    }
+}
+
+@Composable
+internal fun DeleteSelectionHeader(
+    ids: Set<String>, selected: Set<String>, change: (Set<String>?) -> Unit, confirm: () -> Unit,
+) {
+    val all = selected.containsAll(ids)
+    FlowRow(Modifier.fillMaxWidth().background(MaterialTheme.nuvio.colors.background).padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically) {
+        NuvioActionLabel(stringResource(Res.string.action_cancel)) { change(null) }
+        NuvioActionLabel(stringResource(if (all) Res.string.batch_deselect else Res.string.batch_select_all)) {
+            change(if (all) emptySet() else ids)
+        }
+        BatchNote(stringResource(Res.string.batch_selected, selected.size))
+        if (selected.isNotEmpty()) {
+            Surface(onClick = confirm, shape = CircleShape, color = MaterialTheme.nuvio.colors.danger.copy(alpha = 0.14f)) {
+                Text(stringResource(Res.string.action_delete), Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                    color = MaterialTheme.nuvio.colors.danger, style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ConfirmDelete(items: List<DownloadItem>, close: () -> Unit, delete: () -> Unit) {
+    val bytes = items.sumOf { if (it.status == DownloadStatus.Completed) it.sizeOnDiskBytes else it.downloadedBytes }
+    DialogSurface(onDismissRequest = close, title = if (items.size == 1) stringResource(Res.string.batch_delete_one)
+        else stringResource(Res.string.batch_delete, items.size)) {
+        BatchNote(stringResource(Res.string.batch_delete_hint, formatBytes(bytes)))
+        DialogButtons {
+            DialogButton(stringResource(Res.string.action_cancel), close)
+            DialogButton(stringResource(Res.string.action_delete), delete, style = DialogButtonStyle.Destructive)
         }
     }
 }

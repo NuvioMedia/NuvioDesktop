@@ -42,6 +42,7 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioTypeScale
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
+import nuvio.composeapp.generated.resources.batch_delete_failed
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_cancel
 import nuvio.composeapp.generated.resources.action_delete
@@ -127,6 +128,20 @@ internal fun DownloadsContent(
     var switchId by remember { mutableStateOf<String?>(null) }
     var deleteItemId by rememberSaveable { mutableStateOf<String?>(null) }
     val speeds = rememberDownloadSpeeds(uiState.items)
+    val visibleItems = uiState.items.filter { selectedShowId == null || it.parentMetaId == selectedShowId }
+    val visibleIds = visibleItems.mapTo(mutableSetOf()) { it.id }
+    var selection by remember(selectedShowId) { mutableStateOf<Set<String>?>(null) }
+    var confirming by remember(selectedShowId) { mutableStateOf(false) }
+    var failures by remember(selectedShowId) { mutableStateOf(0) }
+    val selected = selection?.intersect(visibleIds)
+    var season by rememberSaveable(selectedShowId) { mutableStateOf<Int?>(null) }
+    val seasons = visibleItems.mapNotNull { it.seasonNumber }.distinct().sorted()
+    val filter = season?.takeIf { seasons.size > 1 && it in seasons }
+    val episodes = visibleItems.filter { it.isEpisode && (filter == null || filter == it.seasonNumber) }
+        .sortedForSeriesDownloads()
+    LaunchedEffect(selected != null) {
+        if (selected != null) listState.scrollToItem(0)
+    }
     val watchStatusOf = remember(watchProgressState, watchedState) {
         { item: DownloadItem -> item.watchStatus(watchProgressState) }
     }
@@ -137,17 +152,20 @@ internal fun DownloadsContent(
     }
     val onOpenActions: (DownloadItem) -> Unit = { actionsItemId = it.id }
 
-    PlatformBackHandler(enabled = selectedShowId != null && onBackFromShow == null) {
+    PlatformBackHandler(enabled = selected == null && selectedShowId != null && onBackFromShow == null) {
         selectedShowId = null
     }
 
+    PlatformBackHandler(enabled = selected != null && !confirming) { selection = null }
     val batch by SeriesBatch.progress.collectAsStateWithLifecycle()
     NuvioScreen(
         listState = listState,
         topPadding = if (libraryHeader != null) 0.dp else null,
     ) {
         stickyHeader {
-            if (libraryHeader != null && selectedShowId == null) libraryHeader()
+            if (selected != null) {
+                DeleteSelectionHeader(visibleIds, selected, { selection = it }, { confirming = true })
+            } else if (libraryHeader != null && selectedShowId == null) libraryHeader()
             else DownloadsHeader(
                 title = if (selectedShowId == null) {
                     stringResource(Res.string.compose_settings_root_downloads_title)
@@ -167,9 +185,30 @@ internal fun DownloadsContent(
             )
         }
 
+        if (failures > 0) item { BatchNote(stringResource(Res.string.batch_delete_failed, failures)) }
+        if (selected != null) {
+            visibleItems.groupBy { it.parentMetaId to it.seasonNumber }.forEach { (_, group) ->
+                val first = group.first()
+                val groupIds = group.map { it.id }
+                if (first.isEpisode) item {
+                    val label = stringResource(Res.string.episodes_season, first.seasonNumber ?: 0)
+                    SelectionRow(if (selectedShowId == null) first.title + DownloadTextSeparator + label else label,
+                        selected.containsAll(groupIds), true) { checked ->
+                        selection = if (checked) selected + groupIds else selected - groupIds.toSet()
+                    }
+                }
+                items(group.sortedBy { it.episodeNumber }, key = { it.id }) { file ->
+                    SelectionRow(if (file.isEpisode) file.episodeDisplayTitle() else file.title,
+                        file.id in selected, !file.isEpisode, file) { checked ->
+                        selection = if (checked) selected + file.id else selected - file.id
+                    }
+                }
+            }
+            return@NuvioScreen
+        }
         val visibleBatch = batch?.takeIf { selectedShowId == null || it.meta.id == selectedShowId }
         if (com.nuvio.app.isDesktop) item(key = "offline-manager") {
-            OfflineManager(uiState.items.filter { selectedShowId == null || it.parentMetaId == selectedShowId }, speeds)
+            OfflineManager(visibleItems, speeds)
         }
         if (visibleBatch != null) item(key = "series-batch") {
             SeriesBatchSummary(selectedShowId != null, speeds, onOpenActions)
@@ -189,10 +228,13 @@ internal fun DownloadsContent(
                 onOpenActions = onOpenActions,
             )
         } else {
+            if (com.nuvio.app.isDesktop && episodes.isNotEmpty()) item(key = "season-controls") {
+                val next = episodes.playbackTarget(watchStatusOf)
+                DownloadSeasonBar(seasons, filter, { season = it }, next,
+                    next != null && watchStatusOf(next).progress > 0f, onOpenDownload)
+            }
             downloadsShowContent(
-                episodes = uiState.items
-                    .filter { it.isEpisode && it.parentMetaId == showId }
-                    .sortedForSeriesDownloads(),
+                episodes = episodes,
                 speeds = speeds,
                 watchStatusOf = watchStatusOf,
                 onPlay = onOpenDownload,
@@ -218,7 +260,26 @@ internal fun DownloadsContent(
         SwitchTorrentDialog(switchItem) { switchId = null }
     }
     val deleteItem = deleteItemId?.let { id -> uiState.items.firstOrNull { it.id == id } }
-    if (deleteItem != null) {
+    if (com.nuvio.app.isDesktop) {
+        LaunchedEffect(deleteItemId, actionsItemId) {
+            if (deleteItemId != null && actionsItemId == null) {
+                selection = deleteItem?.let { setOf(it.id) }
+                deleteItemId = null
+                failures = 0
+            }
+        }
+        if (confirming && !selected.isNullOrEmpty()) {
+            ConfirmDelete(visibleItems.filter { it.id in selected }, { confirming = false }) {
+                failures = DownloadsRepository.deleteSelected(selected)
+                confirming = false
+                selection = null
+            }
+        }
+        LaunchedEffect(visibleItems.isEmpty(), selected?.isEmpty()) {
+            if (selected.isNullOrEmpty()) confirming = false
+            if (visibleItems.isEmpty()) selection = null
+        }
+    } else if (deleteItem != null) {
         DeleteDownloadDialog(
             item = deleteItem,
             onConfirm = {

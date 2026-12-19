@@ -11,6 +11,7 @@ import com.nuvio.app.features.debrid.DebridStreamMetadata
 import com.nuvio.app.features.debrid.DebridStreamPreferences
 import com.nuvio.app.features.debrid.DebridStreamResolution
 import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.details.isReleasedBy
 import com.nuvio.app.features.p2p.P2pSettingsRepository
@@ -46,6 +47,29 @@ internal fun MetaDetails.batchEpisodes(today: String) = videos.asSequence()
     .distinctBy { it.id }
     .sortedWith(compareBy({ it.season }, { it.episode }))
     .toList()
+
+internal val MetaDetails.hasEpisodes: Boolean
+    get() = type.equals("series", ignoreCase = true) || videos.any { it.season != null && it.episode != null }
+
+// Use the real video ID for stream lookup. A standalone title keeps null season and
+// episode numbers so it uses the same storage and playback key as a direct download.
+internal fun MetaDetails.downloadTargets(today: String): List<MetaVideo> {
+    if (hasEpisodes) return batchEpisodes(today)
+    val target = defaultVideoId?.takeIf { it.isNotBlank() }
+    val video = videos.firstOrNull { it.id == (target ?: id) }
+        ?: videos.singleOrNull()?.takeIf { target == null }
+    val sourceId = target ?: video?.id?.takeIf { it.isNotBlank() } ?: id
+    if (sourceId.isBlank() || video?.available == false || video?.isReleasedBy(today) == false) return emptyList()
+    return listOf(MetaVideo(sourceId, name, thumbnail = background ?: poster,
+        runtime = video?.runtime ?: runtime?.substringBefore(" ")?.toIntOrNull(),
+        streams = video?.streams.orEmpty()))
+}
+
+internal fun MetaVideo.inlineTorrents(used: Set<TorrentFile>): List<ProviderResult> =
+    streams.groupBy { it.addonId }.mapNotNull { (id, entries) ->
+        val valid = entries.batchMatches(id, null, used)
+        if (valid.isEmpty()) null else ProviderResult(id, valid.first().addonName, valid)
+    }
 
 internal fun List<MetaVideo>.forBatchSeason(season: Int?) =
     filter { if (season == null) it.season != 0 else it.season == season }
@@ -207,6 +231,7 @@ internal data class BatchProgress(
     val matches: Int? = null,
     val transferId: String? = null,
     val activeResolution: DebridStreamResolution? = null,
+    val embeddedIds: Set<String> = episodes.filter { it.streams.isNotEmpty() }.mapTo(mutableSetOf()) { it.id },
 ) {
     val current get() = episodes.getOrNull(cursor)
     val running get() = current != null
@@ -372,6 +397,7 @@ internal object SeriesBatch {
         var previous = -1L
         var idle = 0
         var retryAt = 75
+        var sourceVideo = video
         while (true) {
             currentCoroutineContext().ensureActive()
             if (owner != ProfileRepository.activeProfileId) throw CancellationException("Profile changed")
@@ -424,8 +450,20 @@ internal object SeriesBatch {
             }
             val providers = batchProviders(meta.type, video.id)
             val used = items.usedFiles(meta.id) + tried.keys
+            // Restore inline sources by ID instead of persisting add-on URLs or credentials.
+            if (sourceVideo.streams.isEmpty() && video.id in batch.embeddedIds) {
+                val refreshed = try {
+                    withTimeoutOrNull(15_000) { MetaDetailsRepository.fetch(meta.type, meta.id) }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    null
+                }
+                sourceVideo = refreshed?.videos?.firstOrNull { it.id == video.id } ?: video
+            }
+            val embedded = sourceVideo.inlineTorrents(used)
             val results = searchProviders(meta.type, video.id, providers, null, used,
-                refresh = item != null || refreshes > 0)
+                refresh = item != null || refreshes > 0) + embedded
             currentCoroutineContext().ensureActive()
             if (owner != ProfileRepository.activeProfileId) throw CancellationException("Profile changed")
             if (results.isNotEmpty() && results.all { it.failed }) {
@@ -446,7 +484,7 @@ internal object SeriesBatch {
             val enabled = batchProviders(meta.type, video.id).map { it.addonId }
             // Another transfer can claim a pack file while providers are responding.
             val occupied = items.usedFiles(meta.id) + tried.keys
-            val eligible = results.filter { it.id in enabled }.map { provider ->
+            val eligible = results.filter { it.id in enabled || it in embedded }.map { provider ->
                 provider.copy(streams = provider.streams.filter { stream ->
                     val file = stream.torrentFile() ?: return@filter false
                     occupied.none(file::conflicts)
@@ -481,7 +519,8 @@ internal object SeriesBatch {
             }
             val result = DownloadsRepository.enqueueFromStream(
                 meta.type, video.id, meta.id, meta.type, meta.name, meta.logo, meta.poster,
-                meta.background, video.season, video.episode, video.title, video.thumbnail, winner.stream,
+                meta.background, video.season, video.episode, video.title.takeIf { video.episode != null },
+                video.thumbnail, winner.stream,
             )
             if (result == DownloadEnqueueResult.P2pDisabled) continue
             if (result != DownloadEnqueueResult.Started && result != DownloadEnqueueResult.Replaced) {

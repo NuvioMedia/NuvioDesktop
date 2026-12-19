@@ -71,6 +71,7 @@ internal fun SeriesBatchSummary(
         items.filter { it.parentMetaId == batch.meta.id }.associateBy { it.episodeKey() }
     }
     val saved = batch.episodes.count { indexed[it.episodeKey()]?.status == DownloadStatus.Completed }
+    val standalone = !batch.meta.hasEpisodes
     val current = batch.current
     val active = current?.let { indexed[it.episodeKey()] }
     val progress by animateFloatAsState(batch.fraction(items), label = "seriesDownloadProgress")
@@ -84,7 +85,7 @@ internal fun SeriesBatchSummary(
     var switching by remember { mutableStateOf<String?>(null) }
     val next = batch.episodes.getOrNull(batch.cursor + if (active == null) 0 else 1)
     val remaining = waiting.sumOf { it.episodes.size } + (batch.episodes.size - batch.cursor - 1).coerceAtLeast(0)
-    val counts = stringResource(Res.string.batch_finished, saved, batch.episodes.size)
+    val counts = if (standalone) null else stringResource(Res.string.batch_finished, saved, batch.episodes.size)
     val stale by produceState(false, active?.id, active?.downloadedBytes, active?.status) {
         value = false
         if (active?.status == DownloadStatus.Downloading) {
@@ -141,7 +142,7 @@ internal fun SeriesBatchSummary(
                 }
                 if (current != null) {
                     val transfer = active?.takeIf { it.status != DownloadStatus.Completed }
-                    val info = listOfNotNull(if (inShow) null else current.code(), status,
+                    val info = listOfNotNull(if (inShow || standalone) null else current.code(), status,
                         if (batch.matches != null && active?.id == batch.transferId && status == active?.providerName)
                             stringResource(Res.string.batch_matches, batch.matches) else null)
                     Column(Modifier.fillMaxWidth().then(if (transfer == null) Modifier else Modifier.clickable {
@@ -202,12 +203,12 @@ internal fun SeriesBatchSummary(
                         else -> stringResource(Res.string.batch_waiting)
                     }
                     EpisodeQueueRow(video, label, position == batch.cursor, position > batch.cursor && item == null,
-                        position > batch.cursor + 1, batch)
+                        position > batch.cursor + 1, batch, Modifier.animateItem())
                 }
                 waiting.forEach { pending ->
                     item { Text(pending.meta.name, Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleMedium) }
-                    itemsIndexed(pending.episodes) { _, video ->
-                        EpisodeQueueRow(video, stringResource(Res.string.batch_waiting), false, true, false, pending)
+                    itemsIndexed(pending.episodes, key = { _, video -> "waiting:${pending.meta.id}:${video.id}" }) { _, video ->
+                        EpisodeQueueRow(video, stringResource(Res.string.batch_waiting), false, true, false, pending, Modifier.animateItem())
                     }
                 }
             }
@@ -271,13 +272,14 @@ internal fun TransferOverview(active: List<DownloadItem>, speeds: Map<String, Lo
 @Composable
 private fun EpisodeQueueRow(
     video: MetaVideo, label: String, current: Boolean, editable: Boolean, movable: Boolean, batch: BatchProgress,
+    modifier: Modifier,
 ) {
     val tokens = MaterialTheme.nuvio
-    Surface(color = if (current) tokens.colors.textPrimary.copy(alpha = 0.08f) else Color.Transparent,
+    Surface(modifier = modifier, color = if (current) tokens.colors.textPrimary.copy(alpha = 0.08f) else Color.Transparent,
         shape = tokens.shapes.compactCard) {
         Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(video.code(), style = MaterialTheme.typography.labelMedium, color = tokens.colors.textSecondary)
+            if (video.episode != null) Text(video.code(), style = MaterialTheme.typography.labelMedium, color = tokens.colors.textSecondary)
             Text(video.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium,
                 color = tokens.colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (movable) IconButton({ SeriesBatch.edit(batch, video, true) }, Modifier.size(32.dp)) {

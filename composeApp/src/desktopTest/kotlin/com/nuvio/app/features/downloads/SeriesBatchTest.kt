@@ -302,4 +302,68 @@ class SeriesBatchTest {
         assertEquals(P720, restored.activeResolution)
         assertEquals("transfer", restored.transferId)
     }
+
+    @Test fun moviesUseOneUnnumberedTargetAndKeepTheirPlaybackKeyAfterRestart() {
+        val movie = MetaDetails("film", "movie", "A Film", runtime = "108 min")
+        val targets = movie.downloadTargets("2026-12-19")
+        val target = targets.single()
+        assertEquals("film", target.id)
+        assertEquals(108, target.runtime)
+        assertNull(target.season)
+        assertNull(target.episode)
+        val plan = BatchProgress(movie, targets, null, null, transferId = "transfer")
+        val restored = decodeQueue(encodeQueue(listOf(plan))).single()
+        val file = item(1, DownloadStatus.Downloading).copy(parentMetaId = movie.id,
+            parentMetaType = "movie", seasonNumber = null, episodeNumber = null)
+        assertEquals("film|movie", file.logicalContentKey)
+        assertTrue(restored.owns(file))
+        assertEquals(file, listOf(file).itemFor(movie.id, target))
+        assertTrue(restored.contains(movie.id, target))
+        assertEquals("transfer", restored.transferId)
+        assertFalse(restored.meta.hasEpisodes)
+    }
+
+    @Test fun singleVideoCatalogUsesItsDefaultStreamIdAndInlineTorrents() {
+        val video = MetaVideo("playable", "Clip", streams = listOf(stream, stream, stream.copy(infoHash = "invalid")))
+        val clip = MetaDetails("catalog", "clip", "Clip", defaultVideoId = video.id, videos = listOf(video))
+        val target = clip.downloadTargets("2026-12-19").single()
+        assertEquals(video.id, target.id)
+        val encoded = requireNotNull(encodeQueue(listOf(BatchProgress(clip, listOf(target), null, null))))
+        assertFalse(encoded.contains(hash))
+        assertEquals(setOf(video.id), decodeQueue(encoded).single().embeddedIds)
+        assertEquals(1, target.inlineTorrents(emptySet()).single().streams.size)
+        assertTrue(target.inlineTorrents(setOf(hash to null)).isEmpty())
+        assertEquals("override", clip.copy(defaultVideoId = "override").downloadTargets("2026-12-19").single().id)
+        assertTrue(clip.copy(videos = listOf(video.copy(available = false))).downloadTargets("2026-12-19").isEmpty())
+    }
+
+    @Test fun seriesWithoutReleasedEpisodesNeverBecomesAMovie() {
+        val show = MetaDetails("show", "series", "Show")
+        assertTrue(show.downloadTargets("2026-12-19").isEmpty())
+        val later = MetaVideo("later", "Later", released = "2999-01-01", season = 1, episode = 1)
+        assertTrue(show.copy(type = "anime", videos = listOf(later)).downloadTargets("2026-12-19").isEmpty())
+        assertTrue(show.copy(videos = listOf(later.copy(available = false))).downloadTargets("2026-12-19").isEmpty())
+    }
+
+    @Test fun mixedQueueRestoresStandaloneAndSeriesInOrder() {
+        val movie = MetaDetails("film", "movie", "Film")
+        val video = MetaVideo("two", "Two", season = 2, episode = 2)
+        val series = MetaDetails("show", "series", "Show", videos = listOf(video))
+        val plans = listOf(movie, series).map { BatchProgress(it, it.downloadTargets("2026-12-19"), null, null) }
+        val restored = decodeQueue(encodeQueue(plans))
+        assertEquals(listOf("film", "two"), restored.map { it.current?.id })
+        assertTrue(restored.last().meta.hasEpisodes)
+        assertNull(restored.first().current?.episode)
+        assertEquals(2, restored.last().current?.episode)
+    }
+
+    @Test fun resumePrefersPartialThenUnwatchedAndSkipsMissingFiles() {
+        val active = item(1, DownloadStatus.Downloading)
+        val saved = (2..4).map { item(it, DownloadStatus.Completed).copy(localFileUri = "file:///test/$it") }
+        val episodes = listOf(active) + saved
+        assertEquals(saved[2], episodes.playbackTarget { DownloadWatchStatus(progress = if (it == saved[2]) 0.5f else 0f) })
+        assertEquals(saved[1], episodes.playbackTarget { DownloadWatchStatus(isWatched = it == saved[0]) })
+        assertEquals(saved[0], episodes.playbackTarget { DownloadWatchStatus(isWatched = true) })
+        assertNull(listOf(active, item(2, DownloadStatus.Completed)).playbackTarget { DownloadWatchStatus() })
+    }
 }

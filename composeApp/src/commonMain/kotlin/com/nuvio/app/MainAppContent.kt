@@ -78,6 +78,10 @@ import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioContinueWatchingActionSheet
 import com.nuvio.app.core.ui.NuvioFloatingPrompt
 import com.nuvio.app.core.ui.NuvioPosterZoomActionOverlay
+import androidx.compose.material.icons.rounded.Download
+import com.nuvio.app.features.downloads.PosterDownloadDialog
+import com.nuvio.app.features.downloads.downloadActionLabel
+import com.nuvio.app.features.downloads.titleDownloadsEnabled
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.NuvioToastHost
@@ -1949,6 +1953,12 @@ internal fun MainAppContent(
             }
             }
 
+            var downloadPreview by remember { mutableStateOf<com.nuvio.app.features.home.MetaPreview?>(null) }
+            downloadPreview?.let { preview ->
+                key(preview.id, preview.type) {
+                    PosterDownloadDialog(preview) { downloadPreview = null }
+                }
+            }
             selectedPosterActionTarget?.let { posterActionTarget ->
                 key(posterActionTarget) {
                     val preview = posterActionTarget.preview
@@ -1973,7 +1983,7 @@ internal fun MainAppContent(
                         isInLibrary = posterActionTarget.libraryItem == null &&
                             libraryMembershipLookup.contains(preview.id, preview.type),
                         anchor = selectedPosterAnchor,
-                        actions = listOf(
+                        actions = listOfNotNull(
                             PosterZoomOverlayAction(
                                 icon = if (isSaved) Icons.Default.DeleteOutline else Icons.Default.Add,
                                 label = if (isSaved) {
@@ -2104,6 +2114,11 @@ internal fun MainAppContent(
                                     }
                                 },
                             ),
+                            if (titleDownloadsEnabled) PosterZoomOverlayAction(
+                                icon = Icons.Rounded.Download,
+                                label = downloadActionLabel(preview.type),
+                                onSelected = { downloadPreview = preview },
+                            ) else null,
                         ),
                         hazeState = posterOverlayHazeState,
                         onDismissed = {

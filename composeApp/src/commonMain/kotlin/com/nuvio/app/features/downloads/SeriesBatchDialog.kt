@@ -5,8 +5,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -20,7 +18,9 @@ import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.debrid.DebridStreamResolution
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaVideo
-import com.nuvio.app.features.details.isReleasedBy
+import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.home.MetaPreview
+import kotlinx.coroutines.CancellationException
 import com.nuvio.app.features.details.components.DetailSecondaryAction
 import com.nuvio.app.features.p2p.P2pConsentDialog
 import com.nuvio.app.features.p2p.P2pSettingsRepository
@@ -29,9 +29,52 @@ import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
+internal val titleDownloadsEnabled: Boolean
+    get() = com.nuvio.app.isDesktop && com.nuvio.app.core.build.AppFeaturePolicy.downloadsEnabled &&
+        P2pSettingsRepository.isVisible
+
 @Composable
-internal fun rememberSeriesDownloadAction(meta: MetaDetails): DetailSecondaryAction? {
-    if (!P2pSettingsRepository.isVisible || meta.videos.none { it.season != null }) return null
+internal fun downloadActionLabel(type: String, series: Boolean = type.equals("series", true)) =
+    stringResource(when {
+        series -> Res.string.batch_series
+        type.equals("movie", true) -> Res.string.batch_movie
+        else -> Res.string.batch_download
+    })
+
+@Composable
+internal fun PosterDownloadDialog(preview: MetaPreview, close: () -> Unit) {
+    var retry by remember { mutableIntStateOf(0) }
+    var failed by remember(retry) { mutableStateOf(false) }
+    var details by remember(preview) { mutableStateOf(MetaDetailsRepository.peek(preview.type, preview.id)) }
+    LaunchedEffect(preview, retry) {
+        if (details != null) return@LaunchedEffect
+        val loaded = try {
+            MetaDetailsRepository.fetch(preview.type, preview.id)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            null
+        }
+        details = loaded ?: if (!preview.type.equals("series", true)) {
+            MetaDetails(preview.id, preview.type, preview.name, poster = preview.poster, background = preview.banner)
+        } else null
+        failed = details == null
+    }
+    val title = details
+    if (title != null) {
+        BatchDialog(title, close, entireSeries = true)
+    } else DialogSurface(onDismissRequest = close, title = preview.name) {
+        BatchNote(stringResource(if (failed) Res.string.batch_load_error else Res.string.batch_loading))
+        DialogButtons {
+            DialogButton(stringResource(Res.string.action_cancel), close)
+            if (failed) DialogButton(stringResource(Res.string.action_retry), { retry++ })
+        }
+    }
+}
+
+@Composable
+internal fun rememberTitleDownloadAction(meta: MetaDetails): DetailSecondaryAction? {
+    if (!titleDownloadsEnabled) return null
     var open by remember(meta.id) { mutableStateOf(false) }
     val progress by SeriesBatch.progress.collectAsStateWithLifecycle()
     if (open) {
@@ -39,7 +82,7 @@ internal fun rememberSeriesDownloadAction(meta: MetaDetails): DetailSecondaryAct
         BatchDialog(meta, close)
     }
     return DetailSecondaryAction(
-        label = stringResource(Res.string.batch_download_episodes),
+        label = downloadActionLabel(meta.type, meta.hasEpisodes),
         icon = Icons.Rounded.Download,
         isActive = progress?.running == true && progress?.meta?.id == meta.id,
         onClick = { open = true },
@@ -107,10 +150,11 @@ internal fun BatchNote(text: String) {
 }
 
 @Composable
-internal fun BatchDialog(meta: MetaDetails, close: () -> Unit, only: MetaVideo? = null) {
-    val episodes = remember(meta, only) { only?.let { listOf(it) } ?: meta.batchEpisodes(CurrentDateProvider.todayIsoDate()) }
+internal fun BatchDialog(meta: MetaDetails, close: () -> Unit, only: MetaVideo? = null, entireSeries: Boolean = false) {
+    val standalone = only == null && !meta.hasEpisodes
+    val episodes = remember(meta, only) { only?.let { listOf(it) } ?: meta.downloadTargets(CurrentDateProvider.todayIsoDate()) }
     val seasons = remember(episodes) { episodes.mapNotNull { it.season }.distinct() }
-    var season by remember { mutableStateOf(seasons.firstOrNull { it > 0 } ?: seasons.firstOrNull()) }
+    var season by remember { mutableStateOf(if (entireSeries && seasons.any { it > 0 }) null else seasons.firstOrNull { it > 0 } ?: seasons.firstOrNull()) }
     val selected = remember(episodes, season) { episodes.forBatchSeason(season) }
     val downloads by remember {
         DownloadsRepository.ensureLoaded()
@@ -164,10 +208,10 @@ internal fun BatchDialog(meta: MetaDetails, close: () -> Unit, only: MetaVideo? 
         return
     }
     val warning = when {
-        selected.isEmpty() -> Res.string.batch_empty
-        available.isEmpty() -> Res.string.batch_existing
+        selected.isEmpty() -> if (standalone) Res.string.batch_unavailable_title else Res.string.batch_empty
+        available.isEmpty() -> if (standalone) Res.string.batch_in_library else Res.string.batch_existing
         pending.isEmpty() -> Res.string.batch_pick_one
-        providers.isEmpty() -> Res.string.batch_no_provider
+        providers.isEmpty() && pending.none { it.inlineTorrents(emptySet()).isNotEmpty() } -> Res.string.batch_no_provider
         else -> null
     }
     DialogSurface(onDismissRequest = close) {
@@ -188,7 +232,7 @@ internal fun BatchDialog(meta: MetaDetails, close: () -> Unit, only: MetaVideo? 
                 }
             }
             if (only != null) BatchNote("S${only.season} E${only.episode} · ${only.title}")
-            else if (available.isNotEmpty()) {
+            else if (!standalone && available.isNotEmpty()) {
                 NuvioActionLabel(stringResource(Res.string.batch_pick) + " · ${pending.size}/${available.size}") { choosing = true }
             }
             if (warning == null) {
@@ -200,7 +244,7 @@ internal fun BatchDialog(meta: MetaDetails, close: () -> Unit, only: MetaVideo? 
                 LaunchedEffect(first.id, providers, settings.p2pEnabled, used) {
                     if (!settings.p2pEnabled) return@LaunchedEffect
                     kotlinx.coroutines.delay(350)
-                    sample = searchProviders(meta.type, first.id, providers, null, used)
+                    sample = searchProviders(meta.type, first.id, providers, null, used) + first.inlineTorrents(used)
                 }
                 val preview = remember(sample, resolution, providerId) { sample.pickSource(resolution, providerId) }
                 ResolutionChoice(resolution, if (resolution == null) preview?.resolution else null) { resolution = it }
@@ -208,7 +252,11 @@ internal fun BatchDialog(meta: MetaDetails, close: () -> Unit, only: MetaVideo? 
                 SpeedChoice()
                 StorageEstimate(pending, resolution, preview)
             }
-            BatchNote(stringResource(warning ?: if (providerId == null) Res.string.batch_auto_hint else Res.string.batch_manual_hint))
+            BatchNote(stringResource(warning ?: when {
+                providerId != null -> Res.string.batch_manual_hint
+                standalone -> Res.string.batch_title_hint
+                else -> Res.string.batch_auto_hint
+            }))
         }
         DialogButtons {
             DialogButton(stringResource(Res.string.action_cancel), close)
@@ -216,7 +264,8 @@ internal fun BatchDialog(meta: MetaDetails, close: () -> Unit, only: MetaVideo? 
                 DialogButton(stringResource(Res.string.batch_p2p), { consent = true }, style = DialogButtonStyle.Primary)
             } else {
                 DialogButton(
-                    text = stringResource(Res.string.batch_count, pending.size),
+                    text = if (standalone || only != null) stringResource(Res.string.batch_download)
+                    else stringResource(Res.string.batch_count, pending.size),
                     enabled = warning == null,
                     style = DialogButtonStyle.Primary,
                     onClick = {
@@ -227,40 +276,4 @@ internal fun BatchDialog(meta: MetaDetails, close: () -> Unit, only: MetaVideo? 
             }
         }
     }
-}
-
-@Composable
-internal fun EpisodeDownloadButton(
-    meta: MetaDetails, video: MetaVideo, modifier: Modifier,
-) {
-    if (!com.nuvio.app.isDesktop || !P2pSettingsRepository.isVisible ||
-        !com.nuvio.app.core.build.AppFeaturePolicy.downloadsEnabled ||
-        (video.season ?: -1) < 0 || (video.episode ?: 0) < 1 || video.id.isBlank() ||
-        !video.available || !video.isReleasedBy(CurrentDateProvider.todayIsoDate())
-    ) return
-    var open by remember(meta.id, video.id) { mutableStateOf(false) }
-    val downloads by DownloadsRepository.uiState.collectAsStateWithLifecycle()
-    val active by SeriesBatch.progress.collectAsStateWithLifecycle()
-    val waiting by SeriesBatch.backlog.collectAsStateWithLifecycle()
-    val item = downloads.items.itemFor(meta.id, video)
-    val queued = active?.contains(meta.id, video) == true || waiting.any { it.contains(meta.id, video) }
-    val label = when {
-        item?.status == DownloadStatus.Completed -> Res.string.batch_saved
-        item?.status == DownloadStatus.Failed -> Res.string.downloads_status_failed
-        item?.status == DownloadStatus.Paused -> Res.string.batch_paused
-        queued || item != null -> Res.string.batch_waiting
-        else -> Res.string.batch_one
-    }
-    androidx.compose.material3.Surface(modifier.size(36.dp), shape = androidx.compose.foundation.shape.CircleShape,
-        color = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.58f)) {
-        androidx.compose.material3.IconButton(onClick = { open = true }, enabled = item == null && !queued) {
-            val icon = when {
-                item?.status == DownloadStatus.Completed -> Icons.Rounded.DownloadDone
-                queued || item != null -> Icons.Rounded.Schedule
-                else -> Icons.Rounded.Download
-            }
-            androidx.compose.material3.Icon(icon, stringResource(label), Modifier.size(20.dp), tint = androidx.compose.ui.graphics.Color.White)
-        }
-    }
-    if (open) BatchDialog(meta, { open = false }, video)
 }

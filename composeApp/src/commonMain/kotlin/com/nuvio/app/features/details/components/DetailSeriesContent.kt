@@ -228,7 +228,6 @@ fun DetailSeriesContent(
                     val seasonEpisodes = groupedEpisodes.getValue(seasonForContent)
                     if (episodeCardStyle == MetaEpisodeCardStyle.Horizontal) {
                         EpisodeHorizontalRow(
-                            meta = meta,
                             episodes = seasonEpisodes,
                             maxWidthDp = containerWidthDp,
                             horizontalScrollPadding = horizontalScrollPadding,
@@ -261,7 +260,6 @@ fun DetailSeriesContent(
                                     fallbackVideoId = episode.id,
                                 )
                                 EpisodeListCard(
-                                    meta = meta,
                                     video = episode,
                                     fallbackImage = meta.background ?: meta.poster,
                                     progressEntry = progressByVideoId[episodeVideoId],
@@ -348,7 +346,6 @@ internal fun DetailSeriesListEpisode(
             fallbackVideoId = episode.id,
         )
         EpisodeListCard(
-            meta = meta,
             video = episode,
             fallbackImage = meta.background ?: meta.poster,
             progressEntry = progressByVideoId[episodeVideoId],
@@ -725,7 +722,6 @@ private fun SeasonPosterButton(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun EpisodeHorizontalRow(
-    meta: MetaDetails,
     episodes: List<MetaVideo>,
     maxWidthDp: Float,
     horizontalScrollPadding: Dp,
@@ -785,7 +781,6 @@ private fun EpisodeHorizontalRow(
                 fallbackVideoId = episode.id,
             )
             EpisodeHorizontalCard(
-                meta = meta,
                 video = episode,
                 fallbackImage = fallbackImage,
                 progressEntry = progressByVideoId[episodeVideoId],
@@ -811,7 +806,6 @@ private fun EpisodeHorizontalRow(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun EpisodeHorizontalCard(
-    meta: MetaDetails,
     video: MetaVideo,
     fallbackImage: String?,
     progressEntry: WatchProgressEntry?,
@@ -887,9 +881,6 @@ private fun EpisodeHorizontalCard(
                     ),
                 ),
         )
-
-        com.nuvio.app.features.downloads.EpisodeDownloadButton(meta, video,
-            Modifier.align(Alignment.TopStart).padding(8.dp))
 
         NuvioAnimatedWatchedBadge(
             isVisible = isWatched,
@@ -1213,7 +1204,6 @@ private fun ImdbEpisodeRatingBadge(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun EpisodeListCard(
-    meta: MetaDetails,
     video: MetaVideo,
     fallbackImage: String?,
     progressEntry: WatchProgressEntry?,
@@ -1297,9 +1287,6 @@ private fun EpisodeListCard(
                             .padding(start = 8.dp, top = 8.dp),
                     )
                 }
-
-                com.nuvio.app.features.downloads.EpisodeDownloadButton(meta, video,
-                    Modifier.align(Alignment.BottomEnd).padding(8.dp))
 
                 NuvioAnimatedWatchedBadge(
                     isVisible = isWatched,

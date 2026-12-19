@@ -73,7 +73,7 @@ internal fun List<StreamItem>.ranked() = sortedWith(
 
 @Serializable
 internal data class SavedEpisode(
-    val id: String, val title: String, val season: Int, val episode: Int, val thumbnail: String?,
+    val id: String, val title: String, val season: Int?, val episode: Int?, val thumbnail: String?,
 ) {
     fun video() = MetaVideo(id, title, season = season, episode = episode, thumbnail = thumbnail)
 }
@@ -85,17 +85,21 @@ internal data class SavedBatch(
     val providerId: String?, val cursor: Int, val transferId: String?,
     val missing: Set<String>, val errors: Set<String>,
     val activeResolution: String? = null,
+    val embeddedIds: Set<String> = emptySet(),
 ) {
     fun restore(): BatchProgress {
         val videos = episodes.map { it.video() }
         require(cursor in videos.indices && id.isNotBlank())
-        require(videos.all { it.id.isNotBlank() && (it.episode ?: 0) > 0 && (it.season ?: -1) >= 0 })
+        val standalone = videos.size == 1 && videos.first().season == null && videos.first().episode == null &&
+            !type.equals("series", ignoreCase = true)
+        require(videos.all { it.id.isNotBlank() && (standalone || ((it.episode ?: 0) > 0 && (it.season ?: -1) >= 0)) })
         require(videos.distinctBy { it.id }.size == videos.size)
         return BatchProgress(
             MetaDetails(id, type, name, poster = poster, logo = logo, background = background, videos = videos),
             videos, quality.takeUnless { it == "AUTO" }?.let { DebridStreamResolution.valueOf(it) },
             providerId, cursor, missing, errors, transferId = transferId,
             activeResolution = activeResolution?.let { DebridStreamResolution.valueOf(it) },
+            embeddedIds = embeddedIds,
         )
     }
 }
@@ -106,9 +110,9 @@ internal fun encodeQueue(plans: List<BatchProgress>): String? {
     return Json.encodeToString(pending.map { plan ->
         val meta = plan.meta
         SavedBatch(meta.id, meta.type, meta.name, meta.poster, meta.logo, meta.background,
-            plan.episodes.map { SavedEpisode(it.id, it.title, requireNotNull(it.season), requireNotNull(it.episode), it.thumbnail) },
+            plan.episodes.map { SavedEpisode(it.id, it.title, it.season, it.episode, it.thumbnail) },
             plan.quality?.name ?: "AUTO", plan.providerId, plan.cursor, plan.transferId, plan.missing, plan.errors,
-            plan.activeResolution?.name)
+            plan.activeResolution?.name, plan.embeddedIds)
     })
 }
 
