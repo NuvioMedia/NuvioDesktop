@@ -65,12 +65,19 @@ internal fun BatchChoice(title: String, key: String, options: List<NuvioDropdown
 }
 
 @Composable
-internal fun QualityChoice(quality: DebridStreamResolution, select: (DebridStreamResolution) -> Unit) {
-    val options = DebridStreamResolution.defaultOrder.filter { it.value > 0 }.map {
-        NuvioDropdownOption(it.name, if (it.value == 2160) "4K · 2160p" else it.label)
-    }
-    BatchChoice(stringResource(Res.string.batch_quality), quality.name, options) {
-        select(DebridStreamResolution.valueOf(it))
+internal fun ResolutionChoice(
+    resolution: DebridStreamResolution?,
+    preview: DebridStreamResolution? = null,
+    select: (DebridStreamResolution?) -> Unit,
+) {
+    val highest = stringResource(Res.string.batch_highest)
+    val label = preview?.takeIf { it.value > 0 }?.let { "$highest · ${it.label}" } ?: highest
+    val options = listOf(NuvioDropdownOption("auto", label)) +
+        DebridStreamResolution.defaultOrder.filter { it.value > 0 }.map {
+            NuvioDropdownOption(it.name, if (it.value == 2160) "4K · 2160p" else it.label)
+        }
+    BatchChoice(stringResource(Res.string.batch_resolution), resolution?.name ?: "auto", options) {
+        select(if (it == "auto") null else DebridStreamResolution.valueOf(it))
     }
 }
 
@@ -129,7 +136,7 @@ internal fun BatchDialog(meta: MetaDetails, close: () -> Unit, only: MetaVideo? 
     LaunchedEffect(providers) {
         if (providers.isNotEmpty() && providers.none { it.addonId == providerId }) providerId = null
     }
-    var quality by remember(meta.id) { mutableStateOf(DebridStreamResolution.P1080) }
+    var resolution by remember(meta.id) { mutableStateOf<DebridStreamResolution?>(null) }
     val settings by remember {
         P2pSettingsRepository.ensureLoaded()
         P2pSettingsRepository.uiState
@@ -185,11 +192,21 @@ internal fun BatchDialog(meta: MetaDetails, close: () -> Unit, only: MetaVideo? 
                 NuvioActionLabel(stringResource(Res.string.batch_pick) + " · ${pending.size}/${available.size}") { choosing = true }
             }
             if (warning == null) {
-                QualityChoice(quality) { quality = it }
+                val first = pending.first()
+                val used = downloads.items.usedFiles(meta.id)
+                var sample by remember(first.id, providers, settings.p2pEnabled, used) {
+                    mutableStateOf(emptyList<ProviderResult>())
+                }
+                LaunchedEffect(first.id, providers, settings.p2pEnabled, used) {
+                    if (!settings.p2pEnabled) return@LaunchedEffect
+                    kotlinx.coroutines.delay(350)
+                    sample = searchProviders(meta.type, first.id, providers, null, used)
+                }
+                val preview = remember(sample, resolution, providerId) { sample.pickSource(resolution, providerId) }
+                ResolutionChoice(resolution, if (resolution == null) preview?.resolution else null) { resolution = it }
                 ProviderChoice(providers, providerId) { providerId = it }
                 SpeedChoice()
-                StorageEstimate(meta.type, pending, quality, providers.filter { providerId == null || providerId == it.addonId },
-                    settings.p2pEnabled)
+                StorageEstimate(pending, resolution, preview)
             }
             BatchNote(stringResource(warning ?: if (providerId == null) Res.string.batch_auto_hint else Res.string.batch_manual_hint))
         }
@@ -203,7 +220,7 @@ internal fun BatchDialog(meta: MetaDetails, close: () -> Unit, only: MetaVideo? 
                     enabled = warning == null,
                     style = DialogButtonStyle.Primary,
                     onClick = {
-                        SeriesBatch.start(BatchProgress(meta, pending, quality, providerId))
+                        SeriesBatch.start(BatchProgress(meta, pending, resolution, providerId))
                         close()
                     },
                 )

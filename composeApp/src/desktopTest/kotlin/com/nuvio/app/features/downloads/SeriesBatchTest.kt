@@ -236,4 +236,70 @@ class SeriesBatchTest {
         val restored = decodeQueue("[{},${payload.drop(1)}")
         assertEquals(selection, restored.single().episodes)
     }
+
+    private fun results(id: String, vararg streams: StreamItem) =
+        ProviderResult(id, id, streams.map { it.copy(addonId = id) })
+
+    @Test fun highestAvailableIsPerEpisodeAndBeatsRawStreamCount() {
+        val fourK = stream.copy(name = "2160p", fileIdx = 2)
+        val many = results("many", stream.copy(fileIdx = 0), stream.copy(fileIdx = 1))
+        val high = results("high", fourK)
+        assertEquals(P2160, listOf(many, high).pickSource(null, null)?.resolution)
+        assertEquals(P1080, listOf(many, high).pickSource(null, "many")?.resolution)
+        assertEquals(P2160, listOf(many, high).pickSource(null, "many", listOf(P1080), "many")?.resolution)
+        assertEquals(P1080, listOf(many).pickSource(null, null)?.resolution)
+        assertEquals(P720, listOf(results("only", stream.copy(name = "720p"))).pickSource(null, null)?.resolution)
+    }
+
+    @Test fun manualCeilingAllowsLowerButNeverLargerOrUnlabelled() {
+        val options = results("a", stream.copy(name = "4K"), stream.copy(name = "720p"), stream.copy(name = "Show"))
+        assertEquals(P720, listOf(options).pickSource(P1080, null)?.resolution)
+        assertNull(listOf(options).pickSource(P480, null))
+        assertEquals(UNKNOWN, listOf(results("a", stream.copy(name = "Show"))).pickSource(null, null)?.resolution)
+    }
+
+    @Test fun sameResolutionTriesAnotherProviderThenStepsDown() {
+        val first = results("a", stream.copy(fileIdx = 1), stream.copy(fileIdx = 2))
+        val second = results("b", stream.copy(fileIdx = 3), stream.copy(fileIdx = 4, name = "720p"))
+        val options = listOf(first, second)
+        assertEquals("a", options.pickSource(null, null)?.stream?.addonId)
+        assertEquals("b", options.pickSource(null, "b")?.stream?.addonId)
+        assertEquals("b", options.pickSource(null, "a", listOf(P1080), "a")?.stream?.addonId)
+        assertEquals(P720, options.pickSource(null, "a", listOf(P1080, P1080), "b")?.resolution)
+        assertEquals(P1080, listOf(first).pickSource(null, null, listOf(P1080, P1080))?.resolution)
+    }
+
+    @Test fun prefersWorkingSourcesAndAvoidsPlaybackConflicts() {
+        val lower = results("b", stream.copy(infoHash = "b".repeat(40), name = "720p"))
+        val dead = results("a", stream.copy(name = "4K", description = "Seeders: 0"))
+        val busy = results("a", stream)
+        assertEquals(P720, listOf(dead, lower).pickSource(null, null)?.resolution)
+        assertEquals(P720, listOf(busy, lower).pickSource(null, null, playing = hash)?.resolution)
+        assertEquals(P1080, listOf(busy).pickSource(null, null, playing = hash)?.resolution)
+        assertEquals(P2160, listOf(dead).pickSource(null, null)?.resolution)
+    }
+
+    @Test fun refreshFiltersFailedPackFileEvenUnderDifferentProviderNames() = runBlocking {
+        val providers = listOf(provider("one"), provider("two"))
+        val tried = mutableSetOf<TorrentFile>()
+        repeat(2) { index ->
+            val candidates = searchProviders("series", "show:1:1", providers, null, tried, refresh = true) { _, fresh ->
+                assertTrue(fresh)
+                """{"streams":[{"name":"4K","infoHash":"$hash","fileIdx":0},{"name":"720p","infoHash":"$hash","fileIdx":1}]}"""
+            }
+            val next = assertNotNull(candidates.pickSource(null, null))
+            assertEquals(index, next.stream.p2pFileIdx)
+            assertTrue(tried.add(assertNotNull(next.stream.torrentFile())))
+        }
+    }
+
+    @Test fun autoSelectionAndActiveResolutionSurviveRestartIndependently() {
+        val ep = MetaVideo("show:1:1", "One", season = 1, episode = 1)
+        val plan = BatchProgress(MetaDetails("show", "series", "Test"), listOf(ep), null, null,
+            transferId = "transfer", activeResolution = P720)
+        val restored = decodeQueue(encodeQueue(listOf(plan))).single()
+        assertNull(restored.quality)
+        assertEquals(P720, restored.activeResolution)
+        assertEquals("transfer", restored.transferId)
+    }
 }

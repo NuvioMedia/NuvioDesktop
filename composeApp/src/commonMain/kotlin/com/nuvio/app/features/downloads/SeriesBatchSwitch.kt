@@ -24,32 +24,35 @@ internal fun SwitchTorrentDialog(item: DownloadItem, close: () -> Unit) {
     val profile = remember { ProfileRepository.activeProfileId }
     val plan by SeriesBatch.progress.collectAsStateWithLifecycle()
     val batch = plan?.takeIf { it.owns(item) }
-    var quality by remember {
-        mutableStateOf(batch?.quality ?: DebridStreamResolution.defaultOrder.firstOrNull {
-            it.value > 0 && item.streamTitle.contains(it.label, ignoreCase = true)
-        } ?: DebridStreamResolution.P1080)
-    }
+    var resolution by remember(item.id) { mutableStateOf<DebridStreamResolution?>(batch?.quality) }
     var applyToQueue by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
-    var results by remember(quality, attempt) { mutableStateOf<List<ProviderResult>?>(null) }
-    var choice by remember(quality, attempt) { mutableIntStateOf(0) }
-    var error by remember(quality, attempt) { mutableStateOf(false) }
+    var results by remember(resolution, attempt) { mutableStateOf<List<ProviderResult>?>(null) }
+    var choice by remember(resolution, attempt) { mutableIntStateOf(0) }
+    var error by remember(resolution, attempt) { mutableStateOf(false) }
     val settings by remember {
         P2pSettingsRepository.ensureLoaded()
         P2pSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
-    LaunchedEffect(item.id, quality, attempt, settings.p2pEnabled) {
+    LaunchedEffect(item.id, resolution, attempt, settings.p2pEnabled) {
         if (!settings.p2pEnabled) return@LaunchedEffect
         val providers = batchProviders(item.contentType, item.videoId)
         val used = DownloadsRepository.uiState.value.items.usedFiles(item.parentMetaId)
-        results = searchProviders(item.contentType, item.videoId, providers, quality, used, refresh = true)
+        results = searchProviders(item.contentType, item.videoId, providers, resolution, used, refresh = true)
+            .map { provider ->
+                if (resolution != null) provider else provider.copy(
+                    streams = provider.streams.sortedByDescending { provider.resolutionOf(it).value },
+                )
+            }
             .sortedWith(compareBy<ProviderResult> { it.id == item.providerAddonId }.thenByDescending { it.streams.size })
     }
     val options = results.orEmpty().filter { it.streams.isNotEmpty() }
     val picked = options.getOrNull(choice)
     DialogSurface(onDismissRequest = close, title = stringResource(Res.string.batch_change)) {
         BatchNote(listOfNotNull(item.episodeLabel() ?: item.title, item.providerName).joinToString(DownloadTextSeparator))
-        QualityChoice(quality) { quality = it }
+        ResolutionChoice(resolution, if (resolution == null) picked?.streams?.firstOrNull()?.batchResolution() else null) {
+            resolution = it
+        }
         when {
             !settings.p2pEnabled -> BatchNote(stringResource(Res.string.downloads_enqueue_p2p_disabled))
             results == null -> BatchNote(stringResource(Res.string.batch_search))
@@ -62,7 +65,7 @@ internal fun SwitchTorrentDialog(item: DownloadItem, close: () -> Unit) {
                     NuvioDropdownOption(index.toString(), stringResource(Res.string.batch_streams, result.name, result.streams.size))
                 }
                 BatchChoice(stringResource(Res.string.batch_provider), choice.toString(), choices) { choice = it.toInt() }
-                if (batch != null && batch.cursor + 1 < batch.episodes.size && quality == batch.quality) {
+                if (batch != null && batch.cursor + 1 < batch.episodes.size && resolution == batch.quality) {
                     Row(Modifier.fillMaxWidth().toggleable(applyToQueue) { applyToQueue = it },
                         verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = applyToQueue, onCheckedChange = null)
@@ -104,7 +107,7 @@ internal fun SwitchTorrentDialog(item: DownloadItem, close: () -> Unit) {
                             item.episodeNumber, item.episodeTitle, item.episodeThumbnail, stream,
                         )
                         if (result == DownloadEnqueueResult.Replaced) {
-                            if (applyToQueue && batch?.quality == quality) SeriesBatch.changeProvider(provider.id)
+                            if (applyToQueue && batch != null && batch.quality == resolution) SeriesBatch.changeProvider(provider.id)
                             close()
                         } else error = true
                     })

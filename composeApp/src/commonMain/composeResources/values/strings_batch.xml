@@ -2,11 +2,12 @@
     <string name="batch_download_episodes">Download episodes</string>
     <string name="batch_scope">Episodes</string>
     <string name="batch_all">Entire series</string>
-    <string name="batch_quality">Quality</string>
+    <string name="batch_resolution">Resolution</string>
+    <string name="batch_highest">Highest available</string>
     <string name="batch_provider">Provider</string>
     <string name="batch_auto">Auto · Most streams</string>
-    <string name="batch_auto_hint">Each episode uses the provider with the most matching torrents. Stalled files can restart from another source at the same quality.</string>
-    <string name="batch_manual_hint">This provider is tried first. Stalled files can restart from another source at the same quality.</string>
+    <string name="batch_auto_hint">Each episode uses the provider with the most matches. If a stream fails, Nuvio tries another source, then a lower resolution.</string>
+    <string name="batch_manual_hint">Nuvio tries this provider first, then other sources and lower resolutions if needed.</string>
     <string name="batch_empty">No released episodes available.</string>
     <string name="batch_existing">All episodes are already saved or in Downloads.</string>
     <string name="batch_no_provider">No enabled stream add-on supports this selection.</string>
@@ -25,7 +26,7 @@
     <string name="batch_pending_hint">Apply to the remaining episodes in this queue</string>
     <string name="batch_next">Next episodes</string>
     <string name="batch_streams">%1$s · %2$d matches</string>
-    <string name="batch_no_matches">No other matching torrents. Try another quality or refresh.</string>
+    <string name="batch_no_matches">No other matching torrents. Try another resolution or refresh.</string>
     <string name="batch_failed">Providers did not respond. Try again.</string>
     <string name="batch_retry">Retry missing</string>
     <string name="batch_active">%1$d active</string>

@@ -16,7 +16,6 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.*
 import com.nuvio.app.features.debrid.DebridStreamResolution
 import com.nuvio.app.features.details.MetaVideo
-import com.nuvio.app.features.streams.InstalledStreamAddonTarget
 import kotlinx.coroutines.delay
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -41,26 +40,18 @@ internal fun SpeedChoice(compact: Boolean = false, narrow: Boolean = false) {
 }
 
 @Composable
-internal fun StorageEstimate(
-    type: String, episodes: List<MetaVideo>, quality: DebridStreamResolution,
-    providers: List<InstalledStreamAddonTarget>, enabled: Boolean,
-) {
-    val first = episodes.firstOrNull() ?: return
+internal fun StorageEstimate(episodes: List<MetaVideo>, resolution: DebridStreamResolution?, preview: BatchSource?) {
+    if (episodes.isEmpty()) return
     val free by produceState(DownloadsStorage.freeBytes()) {
         while (true) {
             delay(10_000)
             value = DownloadsStorage.freeBytes()
         }
     }
-    var sample by remember(first.id, providers, quality, enabled) { mutableStateOf<Long?>(null) }
-    LaunchedEffect(first.id, providers, quality, enabled) {
-        if (!enabled) return@LaunchedEffect
-        delay(450)
-        sample = searchProviders(type, first.id, providers, quality, emptySet())
-            .bestMatch()?.streams?.firstOrNull()?.estimatedSize()
-    }
+    val sample = remember(preview) { preview?.stream?.estimatedSize() }
+    val height = preview?.resolution?.value?.takeIf { it > 0 } ?: resolution?.value ?: 2160
     val estimate = sample?.let { it.coerceAtMost(Long.MAX_VALUE / episodes.size) * episodes.size }
-        ?: episodes.sumOf { approximateBytes(it.runtime, quality.value) }
+        ?: episodes.sumOf { approximateBytes(it.runtime, height) }
     BatchNote(stringResource(Res.string.batch_estimate, formatBytes(estimate), formatBytes(free)))
     if (insufficientSpace(free, estimate, 0L)) Text(stringResource(Res.string.batch_space), color = MaterialTheme.colorScheme.error)
 }

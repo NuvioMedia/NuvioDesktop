@@ -84,6 +84,7 @@ internal data class SavedBatch(
     val background: String?, val episodes: List<SavedEpisode>, val quality: String,
     val providerId: String?, val cursor: Int, val transferId: String?,
     val missing: Set<String>, val errors: Set<String>,
+    val activeResolution: String? = null,
 ) {
     fun restore(): BatchProgress {
         val videos = episodes.map { it.video() }
@@ -92,7 +93,9 @@ internal data class SavedBatch(
         require(videos.distinctBy { it.id }.size == videos.size)
         return BatchProgress(
             MetaDetails(id, type, name, poster = poster, logo = logo, background = background, videos = videos),
-            videos, DebridStreamResolution.valueOf(quality), providerId, cursor, missing, errors, transferId = transferId,
+            videos, quality.takeUnless { it == "AUTO" }?.let { DebridStreamResolution.valueOf(it) },
+            providerId, cursor, missing, errors, transferId = transferId,
+            activeResolution = activeResolution?.let { DebridStreamResolution.valueOf(it) },
         )
     }
 }
@@ -104,7 +107,8 @@ internal fun encodeQueue(plans: List<BatchProgress>): String? {
         val meta = plan.meta
         SavedBatch(meta.id, meta.type, meta.name, meta.poster, meta.logo, meta.background,
             plan.episodes.map { SavedEpisode(it.id, it.title, requireNotNull(it.season), requireNotNull(it.episode), it.thumbnail) },
-            plan.quality.name, plan.providerId, plan.cursor, plan.transferId, plan.missing, plan.errors)
+            plan.quality?.name ?: "AUTO", plan.providerId, plan.cursor, plan.transferId, plan.missing, plan.errors,
+            plan.activeResolution?.name)
     })
 }
 

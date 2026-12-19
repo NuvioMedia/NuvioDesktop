@@ -80,7 +80,7 @@ internal fun TorrentFile.conflicts(other: TorrentFile) =
 
 internal fun List<StreamItem>.batchMatches(
     providerId: String,
-    quality: DebridStreamResolution,
+    quality: DebridStreamResolution?,
     used: Set<TorrentFile>,
 ): List<StreamItem> {
     if (quality == DebridStreamResolution.UNKNOWN) return emptyList()
@@ -88,7 +88,7 @@ internal fun List<StreamItem>.batchMatches(
     return filter { stream ->
         if (stream.addonId != providerId) return@filter false
         val file = stream.torrentFile() ?: return@filter false
-        used.none(file::conflicts) && DebridStreamMetadata.facts(stream, preferences).resolution == quality &&
+        used.none(file::conflicts) && (quality == null || stream.batchResolution() == quality) &&
             seen.add(file)
     }.ranked()
 }
@@ -98,11 +98,66 @@ internal data class ProviderResult(
     val name: String,
     val streams: List<StreamItem>,
     val failed: Boolean = false,
-)
+    // Build the metadata index in the provider worker. Subsets made with copy reuse it.
+    private val resolutions: Map<StreamItem, DebridStreamResolution> = streams.associateWith { it.batchResolution() },
+) {
+    fun resolutionOf(stream: StreamItem) = resolutions[stream] ?: stream.batchResolution()
+}
 
 // Stable ties follow the user's add-on order, independent of response latency.
 internal fun List<ProviderResult>.bestMatch() =
     filter { !it.failed && it.streams.isNotEmpty() }.maxByOrNull { it.streams.size }
+
+internal fun StreamItem.batchResolution() = DebridStreamMetadata.facts(this, preferences).resolution
+
+internal data class BatchSource(
+    val stream: StreamItem,
+    val resolution: DebridStreamResolution,
+    val matches: Int,
+)
+
+// Fetch once per provider, then choose locally. A null ceiling follows each episode independently.
+internal fun List<ProviderResult>.pickSource(
+    ceiling: DebridStreamResolution?,
+    preferred: String?,
+    attempts: Collection<DebridStreamResolution> = emptyList(),
+    lastProvider: String? = null,
+    playing: String? = null,
+): BatchSource? {
+    val grouped = filterNot { it.failed }.map { provider ->
+        provider to provider.streams.groupBy(provider::resolutionOf)
+    }
+    val failures = attempts.groupingBy { it }.eachCount()
+    // Give another source a chance at the same resolution before trying the next tier.
+    // Return to richer tiers in later rounds if the lower tiers also fail.
+    val order = DebridStreamResolution.defaultOrder
+        .filter { ceiling == null || it.value in 1..ceiling.value }
+        .sortedBy { (failures[it] ?: 0) / 2 }
+    fun choose(allowBusy: Boolean, allowUnseeded: Boolean, onlyPreferred: Boolean = false): BatchSource? {
+        for (resolution in order) {
+            val options = grouped.mapNotNull { (provider, tiers) ->
+                if (onlyPreferred && provider.id != preferred) return@mapNotNull null
+                val streams = tiers[resolution]?.filter {
+                    (allowBusy || playing == null || it.torrentFile()?.first != playing) &&
+                        (allowUnseeded || it.seeders() != 0)
+                } ?: return@mapNotNull null
+                if (streams.isEmpty()) null else provider.copy(streams = streams)
+            }
+            val alternate = options.filterNot { it.id == lastProvider }.ifEmpty { options }
+            val winner = alternate.firstOrNull { it.id == preferred } ?: alternate.bestMatch() ?: continue
+            return BatchSource(winner.streams.first(), resolution, winner.streams.size)
+        }
+        return null
+    }
+    if (preferred != null && attempts.isEmpty()) {
+        choose(allowBusy = false, allowUnseeded = false, onlyPreferred = true)?.let { return it }
+    }
+    return choose(allowBusy = false, allowUnseeded = false)
+        ?: choose(allowBusy = false, allowUnseeded = true)
+        ?: if (playing != null) choose(allowBusy = true, allowUnseeded = true) else null
+}
+
+private const val MaxSourcesPerEpisode = 8
 
 private val lookups = Semaphore(4)
 
@@ -110,21 +165,22 @@ internal suspend fun searchProviders(
     type: String,
     videoId: String,
     providers: List<InstalledStreamAddonTarget>,
-    quality: DebridStreamResolution,
+    quality: DebridStreamResolution?,
     used: Set<TorrentFile>,
     refresh: Boolean = false,
     fetch: suspend (String, Boolean) -> String = ::fetchAddonResponseText,
 ): List<ProviderResult> = coroutineScope {
     providers.map { provider ->
         async(Dispatchers.Default) {
-            val matches = try {
+            try {
                 lookups.withPermit {
                     withTimeoutOrNull(20_000L) {
                         val url = buildAddonResourceUrl(provider.manifest.transportUrl, "stream", type, videoId)
-                        StreamParser.parse(
+                        val matches = StreamParser.parse(
                             fetch(url, refresh),
                             provider.addonName, provider.addonId, provider.manifest.logoUrl,
                         ).batchMatches(provider.addonId, quality, used)
+                        ProviderResult(provider.addonId, provider.addonName, matches)
                     }
                 }
             } catch (e: CancellationException) {
@@ -132,8 +188,7 @@ internal suspend fun searchProviders(
                 null
             } catch (_: Exception) {
                 null
-            }
-            ProviderResult(provider.addonId, provider.addonName, matches.orEmpty(), failed = matches == null)
+            } ?: ProviderResult(provider.addonId, provider.addonName, emptyList(), failed = true)
         }
     }.awaitAll()
 }
@@ -144,13 +199,14 @@ internal fun MetaVideo.episodeKey() = season to episode
 internal data class BatchProgress(
     val meta: MetaDetails,
     val episodes: List<MetaVideo>,
-    val quality: DebridStreamResolution,
+    val quality: DebridStreamResolution?,
     val providerId: String?,
     val cursor: Int = 0,
     val missing: Set<String> = emptySet(),
     val errors: Set<String> = emptySet(),
     val matches: Int? = null,
     val transferId: String? = null,
+    val activeResolution: DebridStreamResolution? = null,
 ) {
     val current get() = episodes.getOrNull(cursor)
     val running get() = current != null
@@ -294,7 +350,7 @@ internal object SeriesBatch {
                 }
                 ensureActive()
                 batch = batch.copy(episodes = state.value?.episodes ?: batch.episodes,
-                    cursor = batch.cursor + 1, matches = null, transferId = null)
+                    cursor = batch.cursor + 1, matches = null, transferId = null, activeResolution = null)
                 if (!batch.running && waiting.value.isNotEmpty()) {
                     batch = waiting.value.first()
                     waiting.value = waiting.value.drop(1)
@@ -310,10 +366,11 @@ internal object SeriesBatch {
         fun current() = items.itemFor(meta.id, video)
         fun error() = batch.copy(errors = batch.errors + video.id)
         if (current() != null && batch.transferId == null) return batch
-        val tried = mutableSetOf<TorrentFile>()
+        val tried = mutableMapOf<TorrentFile, DebridStreamResolution>()
+        var refreshes = 0
+        var resumed = false
         var previous = -1L
         var idle = 0
-        var attempts = 0
         var retryAt = 75
         while (true) {
             currentCoroutineContext().ensureActive()
@@ -328,12 +385,14 @@ internal object SeriesBatch {
             }
             if (item != null) {
                 if (item.id != batch.transferId) {
-                    batch = batch.copy(transferId = item.id, matches = null)
+                    batch = batch.copy(transferId = item.id, matches = null, activeResolution = null)
                     batch = batch.copy(episodes = state.value?.episodes ?: batch.episodes)
                     publish(batch)
                     idle = 0
                 }
-                item.torrentFile()?.let(tried::add)
+                item.torrentFile()?.let { file ->
+                    tried[file] = batch.activeResolution ?: batch.quality ?: DebridStreamResolution.UNKNOWN
+                }
                 if (item.shouldWait(DownloadTorrentStatsStore.queued.value, playingHash.value)) {
                     idle = 0
                     delay(1_000)
@@ -343,7 +402,7 @@ internal object SeriesBatch {
                     if (previous != item.downloadedBytes) idle = 0
                     previous = item.downloadedBytes
                     if (++idle == 45) NetworkStatusRepository.requestRefresh()
-                    if (idle >= retryAt && attempts >= 2) {
+                    if (idle >= retryAt && tried.size >= MaxSourcesPerEpisode) {
                         DownloadsRepository.pauseDownload(item.id)
                         return error()
                     }
@@ -351,7 +410,7 @@ internal object SeriesBatch {
                         delay(1_000)
                         continue
                     }
-                } else if (attempts >= 2 || item.torrentSource == null) return error()
+                } else if (tried.size >= MaxSourcesPerEpisode || item.torrentSource == null) return error()
             }
             AddonRepository.initialize()
             withTimeoutOrNull(15_000) { AddonRepository.awaitManifestsLoaded() }
@@ -364,13 +423,9 @@ internal object SeriesBatch {
                 }
             }
             val providers = batchProviders(meta.type, video.id)
-            val used = items.usedFiles(meta.id) + tried
-            val preferred = providers.filter { batch.providerId == null || it.addonId == batch.providerId }
-            val targets = if (item == null) preferred else providers
-            var results = searchProviders(meta.type, video.id, targets, batch.quality, used, refresh = item != null)
-            if (results.bestMatch() == null && targets.size < providers.size) {
-                results += searchProviders(meta.type, video.id, providers - targets.toSet(), batch.quality, used)
-            }
+            val used = items.usedFiles(meta.id) + tried.keys
+            val results = searchProviders(meta.type, video.id, providers, null, used,
+                refresh = item != null || refreshes > 0)
             currentCoroutineContext().ensureActive()
             if (owner != ProfileRepository.activeProfileId) throw CancellationException("Profile changed")
             if (results.isNotEmpty() && results.all { it.failed }) {
@@ -390,18 +445,28 @@ internal object SeriesBatch {
             }
             val enabled = batchProviders(meta.type, video.id).map { it.addonId }
             // Another transfer can claim a pack file while providers are responding.
-            val occupied = items.usedFiles(meta.id) + tried
+            val occupied = items.usedFiles(meta.id) + tried.keys
             val eligible = results.filter { it.id in enabled }.map { provider ->
                 provider.copy(streams = provider.streams.filter { stream ->
                     val file = stream.torrentFile() ?: return@filter false
                     occupied.none(file::conflicts)
                 })
             }
-            // The desktop engine serializes playback and saving from the same torrent.
-            val winner = eligible.map { provider ->
-                provider.copy(streams = provider.streams.filterNot { it.torrentFile()?.first == playingHash.value })
-            }.bestMatch() ?: eligible.bestMatch()
+            val winner = eligible.pickSource(batch.quality, batch.providerId, tried.values,
+                item?.providerAddonId, playingHash.value)
             if (winner == null) {
+                // One uncached retry for a transient outage, stale response or empty list.
+                if (refreshes == 0) {
+                    refreshes++
+                    delay(2_000)
+                    continue
+                }
+                if (item?.status == DownloadStatus.Failed && !resumed) {
+                    resumed = true
+                    DownloadsRepository.retryDownload(item.id)
+                    idle = 0
+                    continue
+                }
                 if (item?.status == DownloadStatus.Downloading) {
                     idle = 0
                     if (retryAt == 180) {
@@ -416,13 +481,22 @@ internal object SeriesBatch {
             }
             val result = DownloadsRepository.enqueueFromStream(
                 meta.type, video.id, meta.id, meta.type, meta.name, meta.logo, meta.poster,
-                meta.background, video.season, video.episode, video.title, video.thumbnail, winner.streams.first(),
+                meta.background, video.season, video.episode, video.title, video.thumbnail, winner.stream,
             )
-            if (result != DownloadEnqueueResult.Started && result != DownloadEnqueueResult.Replaced) return error()
-            if (item != null) attempts++
+            if (result == DownloadEnqueueResult.P2pDisabled) continue
+            if (result != DownloadEnqueueResult.Started && result != DownloadEnqueueResult.Replaced) {
+                val rejected = winner.stream.torrentFile() ?: return error()
+                tried[rejected] = winner.resolution
+                if (tried.size >= MaxSourcesPerEpisode) return error()
+                continue
+            }
+            refreshes = 0
+            resumed = false
+            previous = -1L
             retryAt = 75
             idle = 0
-            batch = batch.copy(episodes = state.value?.episodes ?: batch.episodes, matches = winner.streams.size, transferId = current()?.id ?: return error())
+            batch = batch.copy(episodes = state.value?.episodes ?: batch.episodes, matches = winner.matches,
+                transferId = current()?.id ?: return error(), activeResolution = winner.resolution)
             publish(batch)
         }
     }

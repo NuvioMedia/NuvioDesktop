@@ -132,7 +132,8 @@ internal fun SeriesBatchSummary(
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1,
                             overflow = TextOverflow.Ellipsis, color = tokens.colors.textPrimary)
-                        BatchNote(listOfNotNull(counts, batch.quality.label,
+                        BatchNote(listOfNotNull(counts,
+                            (batch.activeResolution ?: batch.quality)?.label ?: stringResource(Res.string.batch_highest),
                             if (remaining > 0) stringResource(Res.string.batch_queued_count, remaining) else null
                         ).joinToString(DownloadTextSeparator))
                     }
