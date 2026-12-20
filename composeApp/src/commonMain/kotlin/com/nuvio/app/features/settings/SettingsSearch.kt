@@ -127,7 +127,12 @@ internal fun settingsSearchEntries(
         PlayerSettingsRepository.ensureLoaded()
         PlayerSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
-    val playbackSections = visiblePlaybackSections(isIos, playerSettings.androidPlaybackEngine, P2pSettingsRepository.isVisible)
+    val windowsBufferPageAvailable = LocalWindowsPlaybackBufferPage.current != null
+    val networkPage = LocalDesktopNetworkPage.current
+    val playbackSections = visiblePlaybackSections(
+        isIos, playerSettings.androidPlaybackEngine, P2pSettingsRepository.isVisible,
+        desktopNetworkVisible = networkPage != null,
+    ).withWindowsPlaybackBuffers(windowsBufferPageAvailable)
     val entries = mutableListOf<SettingsSearchEntry>()
 
     fun add(
@@ -237,9 +242,18 @@ internal fun settingsSearchEntries(
             page = section.page,
             key = "playback-page-${section.name}",
             title = pageTitles.getValue(section.page),
-            description = stringResource(section.descriptionRes),
+            description = stringResource(section.descriptionFor(windowsBufferPageAvailable)),
             pageLabel = playbackPage,
             section = pageTitles.getValue(section.page),
+        )
+    }
+    networkPage?.searchLabels?.forEach { (key, title) ->
+        addRow(
+            page = SettingsPage.PlaybackNetwork,
+            key = "playback-network-$key",
+            title = stringResource(title),
+            pageLabel = playbackPage,
+            section = pageTitles.getValue(SettingsPage.PlaybackNetwork),
         )
     }
     addPage(
@@ -722,6 +736,32 @@ internal fun settingsSearchEntries(
             if (pluginsEnabled) add(PlaybackSearchRow("allowed-plugins", stringResource(Res.string.settings_playback_allowed_plugins)))
         },
     )
+    if (windowsBufferPageAvailable) {
+        addPlaybackRows(
+            addRow = ::addRow,
+            pageLabel = playbackPage,
+            section = stringResource(SettingsPage.PlaybackBuffer.titleRes),
+            page = SettingsPage.PlaybackBuffer,
+            rows = listOf(
+                PlaybackSearchRow(
+                    "windows-buffer-max", stringResource(Res.string.settings_desktop_buffers_max),
+                    stringResource(Res.string.settings_desktop_buffers_max_description),
+                ),
+                PlaybackSearchRow(
+                    "windows-buffer-min", stringResource(Res.string.settings_desktop_buffers_min),
+                    stringResource(Res.string.settings_desktop_buffers_min_description),
+                ),
+                PlaybackSearchRow(
+                    "windows-buffer-forward", stringResource(Res.string.settings_desktop_buffers_forward),
+                    stringResource(Res.string.settings_desktop_buffers_forward_description),
+                ),
+                PlaybackSearchRow(
+                    "windows-buffer-back", stringResource(Res.string.settings_desktop_buffers_back),
+                    stringResource(Res.string.settings_desktop_buffers_back_description),
+                ),
+            ),
+        )
+    }
     if (!isIos) {
         addPlaybackRows(
             addRow = ::addRow,

@@ -33,6 +33,7 @@ import com.nuvio.app.core.ui.AppPresenceState
 import com.nuvio.app.core.ui.LocalNuvioPlatformDensity
 import com.nuvio.app.core.ui.PresenceSnapshot
 import com.nuvio.app.features.player.desktop.DesktopHostOs
+import com.nuvio.app.features.player.desktop.network.supportsProgressivePath
 import com.nuvio.app.features.player.desktop.DesktopPlayerPictureInPicture
 import com.nuvio.app.features.player.desktop.NativePlayerController
 import com.nuvio.app.features.player.desktop.NativePlayerHost
@@ -79,6 +80,11 @@ actual fun PlatformPlayerSurface(
         DesktopHostOs.current == DesktopHostOs.LINUX
     ) {
         NativePlayerSurface(
+            networkEligible = if (DesktopHostOs.current == DesktopHostOs.WINDOWS) {
+                supportsProgressivePath(
+                    streamType, sourceResponseHeaders, clearKeys, sourceAudioUrl, useYoutubeChunkedPlayback,
+                )
+            } else null,
             sourceUrl = sourceUrl,
             sourceAudioUrl = sourceAudioUrl,
             sourceAvailable = sourceAvailable,
@@ -115,6 +121,7 @@ actual fun PlatformPlayerSurface(
 
 @Composable
 private fun NativePlayerSurface(
+    networkEligible: Boolean?,
     sourceUrl: String,
     sourceAudioUrl: String?,
     sourceAvailable: Boolean,
@@ -225,7 +232,7 @@ private fun NativePlayerSurface(
         )
     }
 
-    DisposableEffect(controller, sourceAvailable, sourceUrl, sourceAudioUrl, playbackHeaders, clearKeys) {
+    DisposableEffect(controller, sourceAvailable, sourceUrl, sourceAudioUrl, playbackHeaders, clearKeys, networkEligible) {
         onDispose { controller.dispose() }
     }
 
@@ -249,6 +256,7 @@ private fun NativePlayerSurface(
         sourceAudioUrl,
         playbackHeaders,
         clearKeys,
+        networkEligible,
         decoderPriority,
         nvidiaRtxSuperResolutionEnabled,
         nvidiaRtxHdrEnabled,
@@ -262,6 +270,7 @@ private fun NativePlayerSurface(
         }
         delay(16L)
         controller.attach(
+            networkEligible = networkEligible,
             sourceUrl = sourceUrl,
             sourceAudioUrl = sourceAudioUrl,
             sourceHeaders = playbackHeaders,

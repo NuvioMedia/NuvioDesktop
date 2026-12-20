@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_desktop_network_general_decimal_description">Measure Cloudflare response time on a reused connection and download speed. Up to 11.1 MB of test data.</string>
+    <string name="settings_desktop_network_last_decimal_description">Compare a normal download with four parallel tests on the same stream. Up to 5 × about 67.1 MB of test data plus a small initial check.</string>
+</resources>

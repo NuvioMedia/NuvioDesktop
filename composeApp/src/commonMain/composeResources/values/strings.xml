@@ -2707,6 +2707,15 @@
     <string name="settings_playback_page_video_description">Decoding, video output, and HDR</string>
     <string name="settings_playback_page_buffer">Buffer and cache</string>
     <string name="settings_playback_page_buffer_description">Memory, buffering, and disk cache</string>
+    <string name="settings_desktop_buffers_page_description">Time and memory settings for the built-in Windows player</string>
+    <string name="settings_desktop_buffers_section">Built-in Windows player</string>
+    <string name="settings_desktop_buffers_note">Settings apply when you reopen a video. External players are unaffected. The memory limit can be reached before the time target.</string>
+    <string name="settings_desktop_buffers_forward">Target buffer size</string>
+    <string name="settings_desktop_buffers_forward_description">Choose automatically based on available RAM, or set a limit manually. This is the upper forward-cache limit, not total RAM usage.</string>
+    <string name="settings_desktop_buffers_back">Backward buffer</string>
+    <string name="settings_desktop_buffers_back_description">Previously played data kept for seeking back. 0 MB disables this buffer.</string>
+    <string name="settings_desktop_buffers_reset">Reset buffer limits</string>
+    <string name="settings_desktop_buffers_reset_description">Restore the default buffer settings.</string>
     <string name="settings_playback_page_p2p">P2P streaming</string>
     <string name="settings_playback_page_p2p_description">Torrent playback, profile, and cache</string>
     <string name="settings_appearance_description">Themes, app icon, and language</string>
@@ -2760,4 +2769,12 @@
     </plurals>
     <string name="player_android_libmpv_output_gpu_next_desc">Modern libmpv renderer with higher quality processing.</string>
     <string name="player_android_libmpv_output_gpu_desc">Compatibility renderer for devices that have issues with GPU next.</string>
+    <string name="settings_desktop_buffers_auto">Automatic</string>
+    <string name="settings_desktop_buffers_max">Max. forward buffer time</string>
+    <string name="settings_desktop_buffers_min">Min. forward buffer time</string>
+    <string name="settings_desktop_buffers_seconds">%1$d s</string>
+    <string name="settings_desktop_buffers_standard">Default</string>
+    <string name="settings_desktop_buffers_min_description">Target reserve after a buffer pause. If the source stops supplying data or the wait takes too long, the player falls back to normal resuming.</string>
+    <string name="settings_desktop_buffers_auto_from">Automatic · from %1$d s</string>
+    <string name="settings_desktop_buffers_max_description">How far the player can read ahead. The memory limit can be reached sooner.</string>
 </resources>

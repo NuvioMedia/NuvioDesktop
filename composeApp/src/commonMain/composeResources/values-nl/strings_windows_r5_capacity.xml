@@ -1,0 +1,11 @@
+<resources>
+    <string name="settings_desktop_buffers_manual">Handmatige doelbuffergrootte</string>
+    <string name="settings_desktop_buffers_safe_limit">Veilige bufferlimiet: %1$s</string>
+    <string name="settings_desktop_buffers_safe_unknown">Beschikbaar RAM kon niet worden gemeten. Je opgeslagen keuze blijft behouden.</string>
+    <string name="settings_desktop_buffers_safe_note">Schatting op basis van totaal en vrij RAM. Klik om te wisselen tussen automatisch en handmatig. Opnieuw berekend bij het openen van een video.</string>
+    <string name="settings_desktop_buffers_over_safe">Opgeslagen: %1$s. De speler gebruikt nu maximaal %2$s.</string>
+    <string name="settings_desktop_buffers_set_safe_limit">Kies de enige beschikbare veilige limiet.</string>
+    <string name="settings_desktop_buffers_rewind_variable">Hoeveel afgespeelde gegevens bewaard blijven. De speelduur verschilt per video. Bij 0 MB staat deze buffer uit.</string>
+    <string name="settings_desktop_buffers_approx">ca. %1$s</string>
+    <string name="settings_desktop_buffers_safe_pressure">Nu te weinig vrij RAM voor een veilig nieuw doel. Je opgeslagen keuze blijft behouden.</string>
+</resources>

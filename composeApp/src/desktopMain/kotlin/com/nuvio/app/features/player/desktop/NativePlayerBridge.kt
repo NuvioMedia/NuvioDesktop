@@ -69,6 +69,78 @@ internal object NativePlayerBridge {
         eventSink: NativePlayerEventSink,
     ): Long
 
+    private external fun createWindowsWithBufferBudgetPolicy(
+        hostViewPtr: Long,
+        sourceUrl: String,
+        headerLines: Array<String>,
+        lavfOptions: String,
+        playWhenReady: Boolean,
+        initialPositionMs: Long,
+        initialProgressFraction: Float,
+        controlsPageUrl: String,
+        decoderPriority: Int,
+        nvidiaRtxSuperResolutionEnabled: Boolean,
+        nvidiaRtxHdrEnabled: Boolean,
+        forwardBytes: Long,
+        backBytes: Long,
+        maxAheadSeconds: Int,
+        minAheadSeconds: Int,
+        autoForward: Boolean,
+        eventSink: NativePlayerEventSink,
+    ): Long
+
+    private external fun readWindowsBufferMemory(backBytes: Long): LongArray
+
+    /** Query only raw local RAM totals and the conservative forward cap; does not open a video. */
+    fun windowsBufferMemoryBudget(backBytes: Long): LongArray {
+        if (DesktopHostOs.current != DesktopHostOs.WINDOWS) return LongArray(3)
+        return runCatching {
+            ensureLoaded()
+            readWindowsBufferMemory(backBytes)
+        }.getOrElse { LongArray(3) }
+    }
+
+    fun createBuiltInPlayer(
+        hostViewPtr: Long,
+        sourceUrl: String,
+        headerLines: Array<String>,
+        lavfOptions: String,
+        playWhenReady: Boolean,
+        initialPositionMs: Long,
+        initialProgressFraction: Float,
+        controlsPageUrl: String,
+        decoderPriority: Int,
+        nvidiaRtxSuperResolutionEnabled: Boolean,
+        nvidiaRtxHdrEnabled: Boolean,
+        eventSink: NativePlayerEventSink,
+    ): Long {
+        ensureLoaded()
+        if (DesktopHostOs.current == DesktopHostOs.WINDOWS) {
+            val buffers = WindowsPlaybackBufferPreferences.local().load()
+            if (buffers != WindowsPlaybackBuffers.defaults) {
+                return try {
+                    createWindowsWithBufferBudgetPolicy(
+                        hostViewPtr, sourceUrl, headerLines, lavfOptions, playWhenReady, initialPositionMs,
+                        initialProgressFraction, controlsPageUrl, decoderPriority, nvidiaRtxSuperResolutionEnabled,
+                        nvidiaRtxHdrEnabled, buffers.requestedForwardBytes, buffers.requestedBackBytes,
+                        buffers.maxAheadSeconds, buffers.minAheadSeconds, buffers.autoForward, eventSink,
+                    )
+                } catch (error: UnsatisfiedLinkError) {
+                    throw IllegalStateException(
+                        "This Windows player bridge does not support custom buffers. Reset to the standard limits or update the app.",
+                        error,
+                    )
+                }
+            }
+        }
+        // Keep the original JNI ABI and player path for defaults and for other platforms.
+        return create(
+            hostViewPtr, sourceUrl, headerLines, lavfOptions, playWhenReady, initialPositionMs,
+            initialProgressFraction, controlsPageUrl, decoderPriority, nvidiaRtxSuperResolutionEnabled,
+            nvidiaRtxHdrEnabled, eventSink,
+        )
+    }
+
     external fun dispose(handle: Long)
     external fun updateControls(handle: Long, controlsJson: String)
 
