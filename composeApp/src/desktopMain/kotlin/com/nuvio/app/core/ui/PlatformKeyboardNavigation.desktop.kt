@@ -15,13 +15,20 @@ import com.nuvio.app.controller.DesktopControllerInput
 import com.nuvio.app.controller.XboxButton
 import com.nuvio.app.controller.audio.ControllerSoundPlayer
 import com.nuvio.app.controller.audio.DesktopControllerSound
+import com.nuvio.app.controller.rememberIsControllerNavigationActive
 import com.nuvio.app.features.player.PlayerCommand
 import com.nuvio.app.features.player.PlayerControllerBridge
+import com.nuvio.app.features.player.desktop.DesktopHostOs
 import java.awt.AWTEvent
+import java.awt.Component
+import java.awt.Cursor
+import java.awt.Point
 import java.awt.Toolkit
+import java.awt.Window
 import java.awt.event.AWTEventListener
 import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
+import kotlinx.coroutines.delay
 
 /**
  * Route generation whose screen already received a seeded Compose focus. Compose keeps previous
@@ -77,14 +84,16 @@ private fun replayEnterAsKeyEvent() {
     val target = resolveComposeInputComponent() ?: return
     target.requestFocusInWindow()
     val timestamp = System.currentTimeMillis()
-    focusManager.redispatchEvent(
-        target,
-        KeyEvent(target, KeyEvent.KEY_PRESSED, timestamp, 0, KeyEvent.VK_ENTER, KeyEvent.CHAR_UNDEFINED),
-    )
-    focusManager.redispatchEvent(
-        target,
-        KeyEvent(target, KeyEvent.KEY_RELEASED, timestamp, 0, KeyEvent.VK_ENTER, KeyEvent.CHAR_UNDEFINED),
-    )
+    javax.swing.SwingUtilities.invokeLater {
+        focusManager.redispatchEvent(
+            target,
+            KeyEvent(target, KeyEvent.KEY_PRESSED, timestamp, 0, KeyEvent.VK_ENTER, KeyEvent.CHAR_UNDEFINED),
+        )
+        focusManager.redispatchEvent(
+            target,
+            KeyEvent(target, KeyEvent.KEY_RELEASED, timestamp, 0, KeyEvent.VK_ENTER, KeyEvent.CHAR_UNDEFINED),
+        )
+    }
 }
 
 /**
@@ -106,6 +115,15 @@ private fun FocusManager.moveSpatialFocus(direction: ControllerDirection): Boole
     }
     if (moveFocus(composeDirection)) return true
 
+    // Nothing holds Compose focus (e.g. the spatial ring was cleared when a Compose-driven route
+    // opened): seed a target immediately, even if this route was already seeded once.
+    if (!com.nuvio.app.core.ui.FocusPresence.hasAnyFocus) {
+        clearFocus(force = true)
+        if (moveFocus(FocusDirection.Next)) {
+            return moveFocus(composeDirection)
+        }
+    }
+
     // Seed the incoming screen once per route change, then apply the requested move so the first
     // arrow press reacts instead of being swallowed (previously users had to press Tab).
     if (seedRouteFocusIfNeeded()) {
@@ -114,25 +132,69 @@ private fun FocusManager.moveSpatialFocus(direction: ControllerDirection): Boole
     return false
 }
 
-private val blankCursor: java.awt.Cursor by lazy {
+private val blankCursor: Cursor by lazy {
     val transparent = java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB)
-    java.awt.Toolkit.getDefaultToolkit().createCustomCursor(transparent, java.awt.Point(0, 0), "nuvio-blank")
+    Toolkit.getDefaultToolkit().createCustomCursor(transparent, Point(0, 0), "nuvio-blank")
 }
 
-/** Hides the pointer while the user navigates with a controller/keyboard; mouse input restores it. */
-private fun applyNavigationCursor(hidden: Boolean) {
-    val windows = java.awt.Window.getWindows().filter { it.isShowing && it.isFocusableWindow }
-    if (windows.isEmpty()) return
-    val cursor = if (hidden) blankCursor else java.awt.Cursor.getDefaultCursor()
-    windows.forEach { window ->
-        window.cursor = cursor
-        resolveComposeInputComponent()?.cursor = cursor
+internal fun hideNavigationCursor(components: Collection<Component>, hidden: Cursor): () -> Unit {
+    val previous = components.associateWith { component ->
+        component.cursor.takeIf { component.isCursorSet && it.type != Cursor.HAND_CURSOR }
     }
+    previous.keys.forEach { it.cursor = hidden }
+    return {
+        previous.forEach { (component, cursor) ->
+            if (component.cursor === hidden) component.cursor = cursor
+        }
+    }
+}
+
+internal fun MouseEvent.isPointerInput(initialPosition: Point?): Boolean = when (id) {
+    MouseEvent.MOUSE_MOVED -> locationOnScreen != initialPosition
+    MouseEvent.MOUSE_DRAGGED, MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_WHEEL -> true
+    else -> false
+}
+
+private fun releasePointerHover(pointer: Point) {
+    val queue = Toolkit.getDefaultToolkit().systemEventQueue
+    Window.getWindows().filter { it.isShowing }.forEach { window ->
+        val target = deepestMouseTarget(window) ?: return@forEach
+        val point = Point(pointer)
+        javax.swing.SwingUtilities.convertPointFromScreen(point, target)
+        queue.postEvent(
+            MouseEvent(target, MouseEvent.MOUSE_EXITED, System.currentTimeMillis(), 0, point.x, point.y, 0, false),
+        )
+    }
+}
+
+private fun deepestMouseTarget(component: java.awt.Component): java.awt.Component? {
+    if (component is java.awt.Container) {
+        component.components.forEach { child ->
+            deepestMouseTarget(child)?.let { return it }
+        }
+    }
+    return component.takeIf { it.isVisible && it.mouseMotionListeners.isNotEmpty() }
+}
+
+internal fun KeyEvent.navigationShortcut(mac: Boolean): XboxButton? {
+    if (isAltDown || isAltGraphDown) return null
+    if (isControlDown && keyCode == KeyEvent.VK_TAB) return if (isShiftDown) XboxButton.LB else XboxButton.RB
+    if (!isShiftDown && (isControlDown || mac && isMetaDown)) {
+        if (keyCode == KeyEvent.VK_K) return XboxButton.Y
+        if (keyCode == KeyEvent.VK_B) return XboxButton.Menu
+    }
+    if (keyCode == KeyEvent.VK_CONTEXT_MENU || (isShiftDown && keyCode == KeyEvent.VK_F10)) {
+        if (component?.inputMethodRequests != null || ControllerFocusEngine.focusedNodeSnapshot.value?.isTextInput == true) return null
+        return XboxButton.X
+    }
+    return null
 }
 
 @Composable
 actual fun PlatformKeyboardNavigationHost() {
     val focusManager = LocalFocusManager.current
+    // Popups and modal sheets own their own focus manager; arrows must move focus inside them.
+    val activeFocusManager = { ComposePopupFocus.active ?: focusManager }
 
     DesktopKeyboardShortcutHost()
 
@@ -147,32 +209,38 @@ actual fun PlatformKeyboardNavigationHost() {
         }
     }
 
-    // A real mouse move or click means the user is no longer navigating with a controller or the
-    // keyboard: hide focus rings and the controller hint toolbar.
-    DisposableEffect(Unit) {
-        val listener = AWTEventListener { event: AWTEvent ->
-            if (event is MouseEvent) {
-                when (event.id) {
-                    MouseEvent.MOUSE_MOVED,
-                    MouseEvent.MOUSE_DRAGGED,
-                    MouseEvent.MOUSE_PRESSED,
-                    MouseEvent.MOUSE_WHEEL,
-                    -> ControllerManager.notifyMouseOrKeyboardInput()
-                }
+    val navigationActive = rememberIsControllerNavigationActive()
+    DisposableEffect(navigationActive) {
+        if (!navigationActive) return@DisposableEffect onDispose {}
+        val pointer = runCatching { java.awt.MouseInfo.getPointerInfo()?.location }.getOrNull()
+        val windows = Window.getWindows().filter { it.isShowing && it.isFocusableWindow }
+        val restore = hideNavigationCursor(windows + listOfNotNull(resolveComposeInputComponent()), blankCursor)
+        pointer?.let(::releasePointerHover)
+        val listener = AWTEventListener { event ->
+            if (event is MouseEvent && event.isPointerInput(pointer)) {
+                restore()
+                ControllerManager.forceDeactivateController()
             }
         }
         Toolkit.getDefaultToolkit().addAWTEventListener(
             listener,
             AWTEvent.MOUSE_EVENT_MASK or AWTEvent.MOUSE_MOTION_EVENT_MASK or AWTEvent.MOUSE_WHEEL_EVENT_MASK,
         )
-        onDispose { Toolkit.getDefaultToolkit().removeAWTEventListener(listener) }
+        onDispose {
+            Toolkit.getDefaultToolkit().removeAWTEventListener(listener)
+            restore()
+        }
     }
 
-    // Hide the mouse pointer while the user navigates with a controller or the keyboard; the first
-    // real mouse movement switches navigation off again and restores it.
+    // Compose-driven routes (settings leaves, details) start with no focus target, which left
+    // Return dead and Esc/Tab jumping to the sidebar. Seed a focus target once the route settles.
     LaunchedEffect(Unit) {
-        ControllerManager.isNavigationActive.collect { active ->
-            applyNavigationCursor(active)
+        ControllerFocusEngine.routeGeneration.collect {
+            delay(180)
+            if (ControllerFocusEngine.hasInteractiveContent) return@collect
+            if (FocusPresence.hasAnyFocus) return@collect
+            focusManager.clearFocus(force = true)
+            if (!ContentEntry.request()) focusManager.moveFocus(FocusDirection.Next)
         }
     }
 
@@ -183,14 +251,17 @@ actual fun PlatformKeyboardNavigationHost() {
             when (event) {
                 is ControllerEvent.Navigate -> {
                     ControllerManager.notifyNavigationInput()
-                    if (focusManager.moveSpatialFocus(event.direction)) {
+                    val padMoved = activeFocusManager().moveSpatialFocus(event.direction)
+                    if (padMoved) {
                         ControllerSoundPlayer.playNavigate()
+                    } else if (event.direction == ControllerDirection.Up || event.direction == ControllerDirection.Down) {
+                        ControllerFocusEngine.scrollActivePage(down = event.direction == ControllerDirection.Down)
                     }
                 }
                 is ControllerEvent.ButtonPressed -> when (event.button) {
                     XboxButton.A -> {
                         ControllerSoundPlayer.playSelect()
-                        focusManager.activateSpatialFocus()
+                        activeFocusManager().activateSpatialFocus()
                     }
                     // The engine routes B to registered global back handlers; when a screen does not
                     // register one, fall back to the same navigation back used by the Escape key.
@@ -221,13 +292,25 @@ actual fun PlatformKeyboardNavigationHost() {
                 }
             }
 
+            // Keyboard equivalents of the controller hint-bar actions. They mirror the gamepad
+            // handlers (Y=Search, LB/RB=Tabs, Menu=Navigation, X=Options) and are ignored inside
+            // the player, where those keys belong to playback.
+            if (!isPlayerActive) {
+                val shortcut = event.navigationShortcut(DesktopHostOs.current == DesktopHostOs.MACOS)
+                if (shortcut != null && ControllerManager.dispatchKeyboardShortcut(shortcut)) {
+                    return@KeyEventDispatcher true
+                }
+            }
+
             // Enter activates the spatially focused item. Fall through to Compose when the engine
             // has nothing registered, so regular buttons keep their native Enter handling.
             if (event.keyCode == KeyEvent.VK_ENTER) {
+                if (event.component?.inputMethodRequests != null) return@KeyEventDispatcher false
                 return@KeyEventDispatcher ControllerManager.dispatchKeyboardSelect()
             }
 
             if (event.keyCode == KeyEvent.VK_TAB) {
+                ControllerFocusEngine.clearFocus()
                 ControllerManager.notifyNavigationInput()
                 return@KeyEventDispatcher false
             }
@@ -238,6 +321,11 @@ actual fun PlatformKeyboardNavigationHost() {
                 KeyEvent.VK_UP -> ControllerDirection.Up
                 KeyEvent.VK_DOWN -> ControllerDirection.Down
                 else -> return@KeyEventDispatcher false
+            }
+
+            val horizontal = direction == ControllerDirection.Left || direction == ControllerDirection.Right
+            if ((horizontal || event.modifiersEx != 0) && event.component?.inputMethodRequests != null) {
+                return@KeyEventDispatcher false
             }
 
             if (isPlayerActive) {
@@ -256,14 +344,20 @@ actual fun PlatformKeyboardNavigationHost() {
 
             // The spatial engine drives instrumented screens (home shelves, catalog grids, sidebar).
             if (ControllerManager.dispatchKeyboardNavigation(direction)) {
+                if (event.component?.inputMethodRequests != null && ControllerFocusEngine.focusedNodeSnapshot.value?.isTextInput == false) {
+                    activeFocusManager().clearFocus()
+                }
                 return@KeyEventDispatcher true
             }
 
             // Screens without engine nodes (details, streams, settings, player) use Compose's own
-            // directional focus search.
+            // directional focus search. When focus cannot move further but the page has more
+            // content, scroll it a page so navigation keeps going to the end of the list.
             ControllerManager.notifyNavigationInput()
-            if (focusManager.moveSpatialFocus(direction)) {
+            if (activeFocusManager().moveSpatialFocus(direction)) {
                 ControllerSoundPlayer.playNavigate()
+            } else if (direction == ControllerDirection.Up || direction == ControllerDirection.Down) {
+                ControllerFocusEngine.scrollActivePage(down = direction == ControllerDirection.Down)
             }
             true
         }

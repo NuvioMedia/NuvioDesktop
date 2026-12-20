@@ -10,6 +10,4 @@ internal actual object EpisodeReleaseNotificationPlatform {
     ) = Unit
 
     actual suspend fun clearScheduledEpisodeReleaseNotifications() = Unit
-
-    actual suspend fun showTestNotification(request: EpisodeReleaseNotificationRequest) = Unit
 }

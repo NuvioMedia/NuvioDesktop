@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -28,10 +30,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import com.nuvio.app.features.autosync.AutoSyncStatusIndicator
 import com.nuvio.app.features.autosync.AutoSyncedChip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -51,7 +53,7 @@ import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.addon_title
 import nuvio.composeapp.generated.resources.compose_player_built_in
-import nuvio.composeapp.generated.resources.compose_player_fetch_subtitles
+import nuvio.composeapp.generated.resources.compose_player_no_subtitles_found
 import nuvio.composeapp.generated.resources.compose_player_languages
 import nuvio.composeapp.generated.resources.compose_player_none
 import nuvio.composeapp.generated.resources.compose_player_style
@@ -76,7 +78,6 @@ fun SubtitleModal(
     subtitleAutoSyncState: SubtitleAutoSyncUiState,
     onBuiltInTrackSelected: (Int) -> Unit,
     onAddonSubtitleSelected: (AddonSubtitle) -> Unit,
-    onFetchAddonSubtitles: () -> Unit,
     onStyleChanged: (SubtitleStyleState) -> Unit,
     onSubtitleDelayChanged: (Int) -> Unit,
     onSubtitleDelayReset: () -> Unit,
@@ -85,6 +86,7 @@ fun SubtitleModal(
     onAutoSyncReload: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    supportsAssStyleCustomization: Boolean = false,
 ) {
     val effectiveSelectedAddonSubtitle = selectedAddonSubtitle
         ?: addonSubtitles.findSelectedAddon(selectedAddonSubtitleId)
@@ -98,22 +100,24 @@ fun SubtitleModal(
         selectedSubtitleIndex = selectedSubtitleIndex,
         selectedAddonSubtitle = effectiveSelectedAddonSubtitle,
     )
+    val preferredLanguages = remember(preferredSubtitleLanguage, secondaryPreferredSubtitleLanguage) {
+        preferredSubtitleTargets(preferredSubtitleLanguage, secondaryPreferredSubtitleLanguage)
+    }
+    val filtersToPreferredLanguages = subtitleStyle.showOnlyPreferredLanguages && preferredLanguages.isNotEmpty()
     val subtitleStructureKey = subtitleTracksStructureKey(subtitleTracks)
     val addonStructureKey = addonSubtitlesStructureKey(addonSubtitles)
     val languageItems = remember(
         subtitleStructureKey,
         addonStructureKey,
-        preferredSubtitleLanguage,
-        secondaryPreferredSubtitleLanguage,
-        subtitleStyle.showOnlyPreferredLanguages,
+        preferredLanguages,
+        filtersToPreferredLanguages,
         playbackLanguageKey,
     ) {
         buildSubtitleLanguageItems(
             subtitleTracks = subtitleTracks,
             addonSubtitles = addonSubtitles,
-            preferredLanguage = preferredSubtitleLanguage,
-            secondaryPreferredLanguage = secondaryPreferredSubtitleLanguage,
-            showOnlyPreferredLanguages = subtitleStyle.showOnlyPreferredLanguages,
+            preferredLanguages = preferredLanguages,
+            showOnlyPreferredLanguages = filtersToPreferredLanguages,
             selectedLanguageKey = playbackLanguageKey,
         )
     }
@@ -173,8 +177,8 @@ fun SubtitleModal(
             val railMaxHeight = (maxHeight - 72.dp).coerceAtLeast(120.dp)
 
             Column(
-                modifier = Modifier.align(Alignment.BottomStart),
-                verticalArrangement = Arrangement.Bottom,
+                modifier = Modifier.align(Alignment.TopStart),
+                verticalArrangement = Arrangement.Top,
             ) {
                 Text(
                     text = stringResource(Res.string.compose_player_subtitles),
@@ -243,10 +247,9 @@ fun SubtitleModal(
                                         PlayerModalLoading(modifier = Modifier.padding(vertical = 24.dp))
                                     }
 
-                                    SubtitleOptionsRailEmptyContent.FETCH -> {
+                                    SubtitleOptionsRailEmptyContent.NO_SUBTITLES -> {
                                         SubtitleRailEmptyState(
-                                            text = stringResource(Res.string.compose_player_fetch_subtitles),
-                                            onClick = onFetchAddonSubtitles,
+                                            text = stringResource(Res.string.compose_player_no_subtitles_found),
                                         )
                                     }
                                 }
@@ -304,6 +307,7 @@ fun SubtitleModal(
                                     subtitleAutoSyncState = subtitleAutoSyncState,
                                     isCompact = railMaxHeight < 420.dp,
                                     showHeader = false,
+                                    supportsAssStyleCustomization = supportsAssStyleCustomization,
                                     onStyleChanged = onStyleChanged,
                                     onSubtitleDelayChanged = onSubtitleDelayChanged,
                                     onSubtitleDelayReset = onSubtitleDelayReset,
@@ -316,6 +320,13 @@ fun SubtitleModal(
                     }
                 }
             }
+
+            AutoSyncStatusIndicator(
+                subtitleUrl = effectiveSelectedAddonSubtitle?.url,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .offset(y = 40.dp),
+            )
         }
     }
 }
@@ -402,9 +413,11 @@ private fun SubtitleOptionRow(
     val sourceLabel: String
     val title: String
     val metadata: String?
+    val formatBadge: SubtitleFormatBadge?
 
     when (option) {
         is SubtitleSelectionOption.BuiltIn -> {
+            formatBadge = option.track.formatBadge
             sourceLabel = stringResource(Res.string.compose_player_built_in)
             title = localizedTrackDisplayName(
                 option.track.label,
@@ -419,6 +432,7 @@ private fun SubtitleOptionRow(
         }
 
         is SubtitleSelectionOption.Addon -> {
+            formatBadge = option.subtitle.formatBadge
             sourceLabel = option.subtitle.addonName ?: stringResource(Res.string.addon_title)
             title = option.subtitle.title ?: languageLabelForCode(option.subtitle.language)
             metadata = (option.subtitle.label ?: option.subtitle.display).takeIf { it.isNotBlank() && it != title }
@@ -443,18 +457,31 @@ private fun SubtitleOptionRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SubtitleSourceChip(label = sourceLabel, selected = selected)
+                SubtitleSourceChip(
+                    label = sourceLabel,
+                    selected = selected,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
                 (option as? SubtitleSelectionOption.Addon)?.let {
                     AutoSyncedChip(it.subtitle.url, selected) // AutoSync hook
                 }
             }
-            Text(
-                text = title,
-                color = if (selected) tokens.colors.onAccent else Color.White,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    modifier = Modifier.weight(1f, fill = false),
+                    color = if (selected) tokens.colors.onAccent else Color.White,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                formatBadge?.let {
+                    SubtitleFormatChip(label = it.label, selected = selected)
+                }
+            }
             metadata?.let {
                 Text(
                     text = it,
@@ -482,12 +509,13 @@ private fun SubtitleOptionRow(
 private fun SubtitleSourceChip(
     label: String,
     selected: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val tokens = MaterialTheme.nuvio
     val shape = RoundedCornerShape(999.dp)
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .clip(shape)
             .background(
                 if (selected) tokens.colors.onAccent.copy(alpha = 0.14f)
@@ -513,35 +541,40 @@ private fun SubtitleSourceChip(
 }
 
 @Composable
-private fun SubtitleRailEmptyState(
-    text: String,
-    onClick: (() -> Unit)? = null,
+private fun SubtitleFormatChip(
+    label: String,
+    selected: Boolean,
 ) {
     val tokens = MaterialTheme.nuvio
 
-    Row(
+    Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .then(onClick?.let { Modifier.clickable(onClick = it) } ?: Modifier)
-            .padding(horizontal = 6.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (onClick != null) {
-            Icon(
-                imageVector = Icons.Rounded.CloudDownload,
-                contentDescription = null,
-                tint = tokens.colors.textMuted,
-                modifier = Modifier.size(20.dp),
+            .clip(RoundedCornerShape(999.dp))
+            .background(
+                if (selected) tokens.colors.onAccent.copy(alpha = 0.14f)
+                else Color.White.copy(alpha = 0.08f),
             )
-        }
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
         Text(
-            text = text,
-            color = tokens.colors.textMuted,
-            style = MaterialTheme.typography.bodyLarge,
+            text = label,
+            color = if (selected) tokens.colors.onAccent.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.78f),
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
         )
     }
+}
+
+@Composable
+private fun SubtitleRailEmptyState(text: String) {
+    Text(
+        text = text,
+        color = MaterialTheme.nuvio.colors.textMuted,
+        style = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+    )
 }
 
 private suspend fun LazyListState.scrollItemIntoViewIfNeeded(targetIndex: Int) {

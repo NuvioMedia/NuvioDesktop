@@ -1,8 +1,12 @@
 package com.nuvio.app.core.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -19,30 +23,62 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.nuvio.app.controller.ControllerManager
+import com.nuvio.app.controller.rememberIsControllerNavigationActive
 import com.nuvio.app.isDesktop
 import kotlin.concurrent.Volatile
 
 fun Modifier.nuvioFocusBorder(
     shape: Shape,
     borderWidth: Dp = 3.dp,
-): Modifier = composed {
-    var focused by remember { mutableStateOf(false) }
-    val navigating by ControllerManager.isNavigationActive.collectAsState()
-    val tokens = MaterialTheme.nuvio
+): Modifier = if (!isDesktop) {
     this
-        .onFocusChanged { focused = it.isFocused }
-        .then(
-            if (focused && navigating && isDesktop) Modifier.border(
-                width = borderWidth,
-                color = tokens.colors.focusRing,
-                shape = shape,
-            ) else Modifier,
-        )
+} else {
+    composed {
+        var focused by remember { mutableStateOf(false) }
+        this
+            .onFocusChanged { focused = it.isFocused }
+            .nuvioFocusBorder(shape, focused, borderWidth)
+    }
+}
+
+fun Modifier.nuvioFocusBorder(
+    shape: Shape,
+    focused: Boolean,
+    borderWidth: Dp = 3.dp,
+): Modifier = if (!isDesktop) {
+    this
+} else {
+    composed {
+        val navigating = rememberIsControllerNavigationActive()
+        val palette = MaterialTheme.themePalette
+        if (focused && navigating) {
+            border(width = borderWidth, brush = palette.focusRingBrush(), shape = shape)
+        } else {
+            this
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun rememberFocusBringIntoViewSpec(): BringIntoViewSpec {
+    val current = LocalBringIntoViewSpec.current
+    if (!isDesktop) return current
+    val margin = with(LocalDensity.current) { 48.dp.toPx() }
+    return remember(margin) { EdgeMarginBringIntoViewSpec(margin) }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+private class EdgeMarginBringIntoViewSpec(private val margin: Float) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val edge = if (size + margin * 2 <= containerSize) margin else 0f
+        return super.calculateScrollDistance(offset - edge, size + edge * 2, containerSize)
+    }
 }
 
 /**

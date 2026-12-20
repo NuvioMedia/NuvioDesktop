@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import com.nuvio.app.isDesktop
 import com.nuvio.app.features.player.AndroidPlaybackEngine
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,6 +24,19 @@ class SettingsNavigationTest {
     }
 
     @Test
+    fun contentDiscoveryChildrenReturnToContentDiscovery() {
+        listOf(
+            SettingsPage.Addons,
+            SettingsPage.Plugins,
+            SettingsPage.MediaServers,
+            SettingsPage.Catalogs,
+        ).forEach { page ->
+            assertEquals(SettingsPage.ContentDiscovery, page.previousPage())
+            assertEquals(SettingsCategory.Watch, page.category)
+        }
+    }
+
+    @Test
     fun playbackChildrenReturnToPlaybackInTheWatchGroup() {
         PlaybackSection.entries.forEach { section ->
             assertEquals(SettingsPage.Playback, section.page.previousPage())
@@ -36,7 +50,7 @@ class SettingsNavigationTest {
         AndroidPlaybackEngine.entries.forEach { engine ->
             val android = visiblePlaybackSections(ios = false, engine = engine, p2pVisible = false)
             val ios = visiblePlaybackSections(ios = true, engine = engine, p2pVisible = false)
-            assertEquals(engine != AndroidPlaybackEngine.Libmpv, PlaybackSection.Buffer in android)
+            assertEquals(!isDesktop && engine != AndroidPlaybackEngine.Libmpv, PlaybackSection.Buffer in android)
             assertFalse(PlaybackSection.Buffer in ios)
             assertFalse(PlaybackSection.P2p in android)
             assertFalse(PlaybackSection.P2p in ios)

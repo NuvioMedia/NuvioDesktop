@@ -144,12 +144,15 @@ internal fun PlayerDestination(
                     } else if (externalPlayerId == "infuse") {
                         popBack()
                     }
+                    launched
                 }
                 ExternalPlayerIntentResult.NotConfigured -> {
                     NuvioToastController.show(externalPlayerNotConfiguredText)
+                    false
                 }
                 ExternalPlayerIntentResult.Failed -> {
                     NuvioToastController.show(externalPlayerFailedText)
+                    false
                 }
             }
         } } else null,

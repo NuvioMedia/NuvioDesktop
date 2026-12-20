@@ -36,6 +36,9 @@
       <path d="M6 6L18 18" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round"/>
       <path d="M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round"/>
     </symbol>
+    <symbol id="icon-external" viewBox="0 0 24 24">
+      <path d="M14 3h7v7h-2V6.4l-9.3 9.3-1.4-1.4L17.6 5H14V3ZM5 5h6v2H5v12h12v-6h2v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/>
+    </symbol>
     <symbol id="icon-pip" viewBox="0 0 24 24">
       <path d="M19 11h-8v6h8v-6zm4-8H1c-.55 0-1 .45-1 1v16c0 .55.45 1 1 1h22c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1zm-2 16H3V6h18v13z" fill="currentColor"/>
     </symbol>
@@ -92,6 +95,19 @@
     </symbol>
     <symbol id="icon-sync" viewBox="0 0 24 24">
       <path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46C19.54 15.03 20 13.57 20 12c0-4.42-3.58-8-8-8Zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74C4.46 8.97 4 10.43 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3Z"/>
+    </symbol>
+    <symbol id="icon-sync-status-arrow" viewBox="0 0 24 24">
+      <path d="M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z"/>
+    </symbol>
+    <symbol id="icon-sync-status-priority" viewBox="0 0 24 24">
+      <circle cx="12" cy="19" r="2"/>
+      <path d="M10 3h4v12h-4z"/>
+    </symbol>
+    <symbol id="icon-sync-status-minus" viewBox="0 0 24 24">
+      <path d="M19 13H5v-2h14v2z"/>
+    </symbol>
+    <symbol id="icon-sync-status-close" viewBox="0 0 24 24">
+      <path d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/>
     </symbol>
     <symbol id="icon-open" viewBox="0 0 24 24">
       <path d="M14 3h7v7h-2V6.41l-9.29 9.3-1.42-1.42 9.3-9.29H14V3ZM5 5h6v2H7v10h10v-4h2v6H5V5Z"/>
@@ -170,6 +186,7 @@
           <button class="header-button" id="partyButton" type="button" aria-label="Watch party" hidden><svg><use href="#icon-party"></use></svg></button>
           <button class="header-button" id="videoSettingsButton" data-command="videoSettings" aria-label="Video settings"><svg><use href="#icon-build"></use></svg></button>
           <button class="header-button pip-lock-button" id="pipLockButton" type="button" aria-pressed="false" aria-label="Lock player controls"><svg><use href="#icon-lock"></use></svg></button>
+          <button class="header-button" id="externalPlayerButton" data-command="external" aria-label="Open in external player" hidden><svg><use href="#icon-external"></use></svg></button>
           <button class="header-button" id="pipButton" data-command="pictureInPicture" aria-label=""><svg><use href="#icon-pip"></use></svg></button>
           <button class="header-button" id="fullscreenButton" data-command="toggleFullscreen" aria-label="Enter fullscreen"><svg><use id="fullscreenIcon" href="#icon-fullscreen"></use></svg></button>
           <button class="header-button" id="backButton" data-command="back" aria-label="Close player"><svg><use href="#icon-close"></use></svg></button>
@@ -231,9 +248,15 @@
           <span class="next-episode-title" id="nextEpisodeTitle"></span>
           <span class="next-episode-status" id="nextEpisodeStatus"></span>
         </span>
-        <span class="next-episode-action">
-          <svg><use href="#icon-play"></use></svg>
-          <span id="nextEpisodeAction">Play</span>
+        <span class="next-episode-actions">
+          <span class="next-episode-action">
+            <svg><use href="#icon-play"></use></svg>
+            <span id="nextEpisodeAction">Play</span>
+          </span>
+          <span class="next-episode-action next-episode-exit" id="nextEpisodeExit" hidden>
+            <svg><use href="#icon-close"></use></svg>
+            <span id="nextEpisodeExitLabel"></span>
+          </span>
         </span>
       </button>
 
@@ -278,7 +301,7 @@
               </button>
               <input id="volumeSlider" class="volume-slider" type="range" min="0" max="200" value="100" aria-label="Volume">
             </div>
-            <div class="time-label" id="timeLabel" aria-label="Toggle between total and remaining time" title="Toggle between total and remaining time">00:00 / 00:00</div>
+            <div class="time-label" id="timeLabel" aria-label="Show remaining time" title="Show remaining time">00:00 / 00:00</div>
           </div>
         </div>
       </section>
@@ -324,6 +347,10 @@
                       </div>
                       <button class="panel-button" id="subtitleDelayReset" type="button">Reset</button>
                     </div>
+                  </div>
+                  <div class="style-section style-toggle-section" id="customSubtitleStyleSection" hidden>
+                    <span class="style-label" id="customSubtitleStyleLabel">Customize ASS/SSA styling</span>
+                    <button class="panel-button" id="customSubtitleStyleToggle" type="button">Off</button>
                   </div>
                   <div class="custom-subtitle-style-controls" id="customSubtitleStyleControls">
                     <div class="style-section">
@@ -420,6 +447,7 @@
             </section>
           </div>
         </div>
+        <div class="subtitle-sync-status" id="subtitleSyncStatus" hidden></div>
       </section>
       <section class="modal-layer player-side-modal" id="sourceModal" aria-label="Sources" hidden>
         <div class="track-panel player-side-panel">

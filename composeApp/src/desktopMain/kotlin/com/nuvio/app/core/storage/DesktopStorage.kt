@@ -1,5 +1,6 @@
 package com.nuvio.app.core.storage
 
+import co.touchlab.kermit.Logger
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.nio.file.Files
@@ -12,6 +13,7 @@ import kotlin.io.path.exists
 
 internal object DesktopStorage {
     private val json = Json { ignoreUnknownKeys = true }
+    private val log = Logger.withTag("DesktopStorage")
     private val stores = mutableMapOf<String, Store>()
 
     val rootDir: Path by lazy {
@@ -19,7 +21,11 @@ internal object DesktopStorage {
     }
 
     val cacheDir: Path by lazy {
-        resolveCacheDir().also { Files.createDirectories(it) }
+        runCatching { resolveCacheDir().also { Files.createDirectories(it) } }
+            .getOrElse {
+                Paths.get(System.getProperty("java.io.tmpdir")).resolve("nuvio-cache")
+                    .also { Files.createDirectories(it) }
+            }
     }
 
     fun store(name: String): Store = synchronized(stores) {
@@ -134,6 +140,15 @@ internal object DesktopStorage {
             if (properties.remove(key) != null) persist()
         }
 
+        /** Removes every key of this store. */
+        fun clear() = synchronized(lock) {
+            ensureLoaded()
+            if (properties.isNotEmpty()) {
+                properties.clear()
+                persist()
+            }
+        }
+
         fun removeAll(keys: Iterable<String>) = synchronized(lock) {
             ensureLoaded()
             var changed = false
@@ -161,10 +176,13 @@ internal object DesktopStorage {
         }
 
         private fun persist() {
-            Files.createDirectories(file.parent)
-            Files.newOutputStream(file).use { output ->
-                properties.store(output, "Nuvio desktop preferences")
-            }
+            runCatching {
+                DesktopCache.writeAtomically(file) { pending ->
+                    Files.newOutputStream(pending).use { output ->
+                        properties.store(output, "Nuvio desktop preferences")
+                    }
+                }
+            }.onFailure { error -> log.w(error) { "could not save ${file.fileName}" } }
         }
     }
 }

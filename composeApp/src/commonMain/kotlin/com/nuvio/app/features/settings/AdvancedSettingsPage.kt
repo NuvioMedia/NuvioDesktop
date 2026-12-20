@@ -15,12 +15,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.nuvio.app.controller.audio.ControllerSoundSettings
+import com.nuvio.app.controller.controllerInputEnabled
+import com.nuvio.app.isDesktop
 import com.nuvio.app.core.ui.DialogButton
 import com.nuvio.app.core.ui.DialogButtons
 import com.nuvio.app.core.ui.DialogButtonStyle
 import com.nuvio.app.core.ui.DialogSurface
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.features.calendar.CalendarRepository
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
@@ -40,11 +44,16 @@ import nuvio.composeapp.generated.resources.settings_advanced_remember_last_prof
 import nuvio.composeapp.generated.resources.settings_advanced_section_cache
 import nuvio.composeapp.generated.resources.settings_advanced_section_diagnostics
 import nuvio.composeapp.generated.resources.settings_advanced_section_discord
+import nuvio.composeapp.generated.resources.settings_advanced_section_controller
 import nuvio.composeapp.generated.resources.settings_advanced_section_startup
 import nuvio.composeapp.generated.resources.settings_advanced_section_window_behavior
 import nuvio.composeapp.generated.resources.settings_advanced_close_to_tray
 import nuvio.composeapp.generated.resources.settings_advanced_close_to_tray_description
 import nuvio.composeapp.generated.resources.settings_advanced_section_windows_graphics
+import nuvio.composeapp.generated.resources.settings_advanced_controller_input
+import nuvio.composeapp.generated.resources.settings_advanced_controller_input_description
+import nuvio.composeapp.generated.resources.settings_advanced_controller_sounds
+import nuvio.composeapp.generated.resources.settings_advanced_controller_sounds_description
 import nuvio.composeapp.generated.resources.settings_advanced_sentry_reports
 import nuvio.composeapp.generated.resources.settings_advanced_sentry_reports_subtitle
 import nuvio.composeapp.generated.resources.settings_advanced_sentry_reports_subtitle_desktop
@@ -205,6 +214,43 @@ internal fun LazyListScope.advancedSettingsContent(
             }
         }
     }
+    if (ControllerSoundSettings.isSupported) {
+        item {
+            val soundsEnabledFlow = remember {
+                ControllerSoundSettings.ensureLoaded()
+                ControllerSoundSettings.enabled
+            }
+            val soundsEnabled by soundsEnabledFlow.collectAsStateWithLifecycle()
+
+            SettingsSection(
+                title = stringResource(Res.string.settings_advanced_section_controller),
+                isTablet = isTablet,
+            ) {
+                SettingsGroup(isTablet = isTablet) {
+                    if (isDesktop) {
+                        var inputEnabled by remember { mutableStateOf(controllerInputEnabled) }
+                        SettingsSwitchRow(
+                            title = stringResource(Res.string.settings_advanced_controller_input),
+                            description = stringResource(Res.string.settings_advanced_controller_input_description),
+                            checked = inputEnabled,
+                            isTablet = isTablet,
+                            onCheckedChange = {
+                                controllerInputEnabled = it
+                                inputEnabled = it
+                            },
+                        )
+                    }
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_advanced_controller_sounds),
+                        description = stringResource(Res.string.settings_advanced_controller_sounds_description),
+                        checked = soundsEnabled,
+                        isTablet = isTablet,
+                        onCheckedChange = ControllerSoundSettings::setEnabled,
+                    )
+                }
+            }
+        }
+    }
     item {
         SettingsSection(
             title = stringResource(Res.string.settings_advanced_section_cache),
@@ -225,6 +271,9 @@ internal fun LazyListScope.advancedSettingsContent(
                         if (!cleared) {
                             ContinueWatchingEnrichmentCache.clearAll(ProfileRepository.activeProfileId)
                             cleared = true
+                            scope.launch {
+                                CalendarRepository.expireAll()
+                            }
                             scope.launch {
                                 WatchProgressRepository.clearLocalAndForceSnapshotRefreshFromServer(
                                     ProfileRepository.activeProfileId,
