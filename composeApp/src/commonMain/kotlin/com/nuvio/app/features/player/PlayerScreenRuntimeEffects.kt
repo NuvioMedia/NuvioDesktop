@@ -25,18 +25,14 @@ import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.p2p.P2pStreamRequest
 import com.nuvio.app.features.p2p.P2pStreamingEngine
 import com.nuvio.app.features.p2p.P2pStreamingState
-import com.nuvio.app.features.player.skip.AutoSkipSegmentType
 import com.nuvio.app.features.player.skip.NextEpisodeInfo
 import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
 import com.nuvio.app.features.player.skip.SkipIntroRepository
 import com.nuvio.app.features.player.skip.SkipIntervalLookup
-import com.nuvio.app.features.player.skip.autoSkipKey
-import com.nuvio.app.features.player.skip.autoSkipKeysCompletedBy
 import com.nuvio.app.features.player.skip.resolveSkipIntervalLookup
 import com.nuvio.app.features.player.skip.segmentCategory
 import com.nuvio.app.features.player.skip.shouldAutoSkip
 import com.nuvio.app.features.player.skip.internalSkipAction
-import com.nuvio.app.features.player.skip.intervalsAtSeekPositions
 import com.nuvio.app.features.servers.ServerPlayback
 import com.nuvio.app.features.servers.ServerStreams
 import com.nuvio.app.features.streams.BingeGroupCacheRepository
@@ -683,11 +679,10 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         skipIntervals = emptyList()
         apiSkipIntervals = emptyList()
         clearChapterSkipState()
-        autoSkippedIntervals.clear()
+        autoSkipHistory.clear()
         lastManualSkipSeekPositions = null
         activeSkipInterval = null
         skipIntervalDismissed = false
-        autoSkippedIntervalKeys.clear()
         playerNotificationMessage = ""
         showNextEpisodeCard = false
         nextEpisodeCardDismissed = false
@@ -775,11 +770,13 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
             }
             else -> 0L
         }
-        autoSkippedIntervalKeys += skipIntervals.autoSkipKeysCompletedBy(initialPlaybackPositionMs)
+        autoSkipHistory.update(
+            intervals = skipIntervals,
+            initialPositionMs = initialPlaybackPositionMs,
+            manualSeek = lastManualSkipSeekPositions,
+            positionMs = playbackSnapshot.positionMs,
+        )
         val positionSec = playbackSnapshot.positionMs / 1000.0
-        lastManualSkipSeekPositions?.let { (fromMs, toMs) ->
-            autoSkippedIntervals += skipIntervals.intervalsAtSeekPositions(fromMs, toMs)
-        }
         val current = skipIntervals.firstOrNull { interval ->
             positionSec >= interval.startTime && positionSec < interval.endTime &&
                 interval.internalSkipAction(skipIntervals, playbackSnapshot.durationMs) != null
@@ -809,8 +806,6 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
             }
         }
         if (current != null) {
-            val segmentType = AutoSkipSegmentType.fromSkipIntervalType(current.type)
-            val intervalKey = current.autoSkipKey()
             val controller = playerController
             if (
                 playerControllerSourceUrl == activeSourceUrl &&
@@ -818,25 +813,20 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                 playbackSnapshot.isPlaying &&
                 !isScrubbingTimeline && initialSeekApplied && !isPartyControlLocked &&
                 current.shouldAutoSkip(playerSettingsUiState.autoSkipSegmentTypes) &&
-                current !in autoSkippedIntervals &&
+                !autoSkipHistory.hasConsumed(current) &&
                 initialLoadCompleted &&
                 !playbackSnapshot.isLoading &&
-                controller != null &&
-                segmentType != null &&
-                segmentType in playerSettingsUiState.autoSkipSegmentTypes &&
-                intervalKey !in autoSkippedIntervalKeys
+                controller != null
             ) {
                 val durationMs = playbackSnapshot.durationMs
                 val rawMs = current.internalSkipAction(skipIntervals, durationMs)?.targetMs ?: return@LaunchedEffect
                 val seekPositionMs = if (durationMs > 0L) rawMs.coerceAtMost(durationMs - 1) else rawMs
-                val notification = current.autoSkipNotificationMessage(seekPositionMs)
                 if (!controller.trySeekTo(seekPositionMs)) return@LaunchedEffect
-                autoSkippedIntervalKeys.add(intervalKey)
-                autoSkippedIntervals.add(current)
+                autoSkipHistory.recordSkip(current)
                 scheduleProgressSyncAfterSeek()
                 publishPartyPlayback(positionMs = seekPositionMs)
                 skipIntervalDismissed = true
-                notification?.let {
+                current.autoSkipNotificationMessage(seekPositionMs)?.let {
                     if (isDesktop) {
                         playerNotificationMessage = it
                         playerNotificationToken += 1L
