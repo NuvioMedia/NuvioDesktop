@@ -9,6 +9,16 @@ int main() {
     constexpr auto MB = Budget::MB;
     constexpr auto MiB = Budget::MiB;
     constexpr Budget typical{16000 * MB, 10000 * MB};
+    std::map<std::string,std::string> stock;
+    Limits::applyStock([&](auto k, auto v) { stock[k] = v; });
+    assert(stock.size() == 2);
+    assert(stock.at("demuxer-max-bytes") == "150MiB");
+    assert(stock.at("demuxer-max-back-bytes") == "50MiB");
+    constexpr Budget pressure{16000 * MB, 500 * MB};
+    assert(Limits::fromBytes(Limits::defaultForward, Limits::defaultBack, 0, 0, false)
+        .resolvedForwardBytes(pressure) == 16 * MB);
+    assert(Limits::fromBytes(Limits::defaultForward, Limits::defaultBack, 0, 0, true)
+        .resolvedForwardBytes(typical) == 2000 * MB);
     assert(typical.recommended(50 * MB) == 2000 * MB);
     assert((Budget{48000 * MB, 30000 * MB}.recommended(50 * MB) == 6000 * MB));
     assert((Budget{16000 * MB, 500 * MB}.recommended(50 * MB) == 0));

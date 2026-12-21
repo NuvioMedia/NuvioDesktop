@@ -1,7 +1,6 @@
 package com.nuvio.app.features.settings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
@@ -13,13 +12,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import nuvio.composeapp.generated.resources.*
@@ -47,7 +39,6 @@ internal fun WindowsBufferCapacityRows(
     rewindApproximate: Boolean = false,
     rewindChoices: List<Int>,
     stepMb: Int,
-    onAutomatic: (Boolean) -> Unit,
     onManualTarget: (Int) -> Unit,
     onRewindTarget: (Int) -> Unit,
 ) {
@@ -79,22 +70,6 @@ internal fun WindowsBufferCapacityRows(
             text = safeDescription,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-    val automaticLabel = stringResource(Res.string.settings_desktop_buffers_auto)
-    // Keep the stock Nuvio switch UI. Its parent click needs an explicit
-    // accessible label and toggle state rather than a second anonymous node.
-    Box(Modifier.fillMaxWidth().clearAndSetSemantics {
-        contentDescription = automaticLabel
-        role = Role.Switch
-        toggleableState = if (automatic) ToggleableState.On else ToggleableState.Off
-        onClick { onAutomatic(!automatic); true }
-    }) {
-        SettingsSwitchRow(
-            title = automaticLabel,
-            checked = automatic,
-            isTablet = isTablet,
-            onCheckedChange = onAutomatic,
         )
     }
     if (!automatic && cap != null) {

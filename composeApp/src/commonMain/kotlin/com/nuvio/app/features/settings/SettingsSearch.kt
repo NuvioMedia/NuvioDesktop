@@ -744,6 +744,9 @@ internal fun settingsSearchEntries(
             page = SettingsPage.PlaybackBuffer,
             rows = listOf(
                 PlaybackSearchRow(
+                    "windows-buffer-mode", stringResource(Res.string.settings_desktop_buffer_mode),
+                ),
+                PlaybackSearchRow(
                     "windows-buffer-max", stringResource(Res.string.settings_desktop_buffers_max),
                     stringResource(Res.string.settings_desktop_buffers_max_description),
                 ),

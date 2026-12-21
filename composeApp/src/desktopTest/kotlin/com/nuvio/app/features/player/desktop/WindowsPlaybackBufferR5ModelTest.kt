@@ -5,6 +5,29 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class WindowsPlaybackBufferR5ModelTest {
+    @Test fun explicitModesRoundTripAndDefaultKeepsSavedCustomValuesInactive() {
+        val custom = WindowsPlaybackBuffers.defaults.withMode(WindowsBufferMode.CUSTOM)
+            .copy(manualForwardBytes = 275_000_000L, manualBackBytes = 0L)
+            .withMinAheadSeconds(5).withMaxAheadSeconds(95)
+        for (mode in WindowsBufferMode.entries) {
+            val state = custom.withMode(mode)
+            val loaded = WindowsPlaybackBuffers.fromStored(state.stored())
+            assertEquals(state, loaded)
+            assertEquals(mode, loaded.mode)
+            assertEquals(275_000_000L, loaded.requestedForwardBytes)
+            assertEquals(95, loaded.maxAheadSeconds)
+            assertEquals(custom, loaded.withMode(WindowsBufferMode.CUSTOM))
+        }
+    }
+
+    @Test fun unsetAndLegacyRecordsChooseCompatibleModes() {
+        assertEquals(WindowsBufferMode.DEFAULT, WindowsPlaybackBuffers.fromStored(null).mode)
+        assertEquals(WindowsBufferMode.DEFAULT, WindowsPlaybackBuffers.fromStored("v3:150:50:0:0:0::").mode)
+        assertEquals(WindowsBufferMode.AUTOMATIC, WindowsPlaybackBuffers.fromStored("v3:150:50:95:5:1:275000000:").mode)
+        assertEquals(WindowsBufferMode.CUSTOM, WindowsPlaybackBuffers.fromStored("v3:150:50:95:5:0:275000000:").mode)
+        assertEquals(WindowsBufferMode.CUSTOM, WindowsPlaybackBuffers.fromStored("v3:150:50:0:0:0::0").mode)
+    }
+
     @Test fun legacyR3SizesDoNotChange() {
         assertEquals(WindowsPlaybackBuffers(1024, 50), WindowsPlaybackBuffers.fromStored("1024:50"))
         assertEquals(WindowsPlaybackBuffers.defaults, WindowsPlaybackBuffers.fromStored(null))

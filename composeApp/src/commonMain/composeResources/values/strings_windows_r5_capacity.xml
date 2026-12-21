@@ -8,4 +8,9 @@
     <string name="settings_desktop_buffers_rewind_variable">How much played data to keep. Duration varies with the video. At 0 MB the rewind buffer is off.</string>
     <string name="settings_desktop_buffers_approx">about %1$s</string>
     <string name="settings_desktop_buffers_safe_pressure">Not enough available RAM for a safe new target right now. Your stored setting is unchanged.</string>
+    <string name="settings_desktop_buffer_mode">Buffer mode</string>
+    <string name="settings_desktop_buffer_mode_custom">Custom</string>
+    <string name="settings_desktop_buffer_mode_default_description">Keep the original Windows buffer settings.</string>
+    <string name="settings_desktop_buffer_mode_auto_description">Choose the forward buffer based on available memory when playback begins.</string>
+    <string name="settings_desktop_buffer_mode_custom_description">Set the target buffer size manually, within the safe limit.</string>
 </resources>

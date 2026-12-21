@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.features.player.desktop.WindowsBufferMode
 import com.nuvio.app.features.player.desktop.WindowsPlaybackBufferPreferences
 import com.nuvio.app.features.player.desktop.WindowsPlaybackBuffers
 import com.nuvio.app.features.player.desktop.windowsAheadSecondsRange
@@ -50,9 +51,13 @@ internal fun WindowsPlaybackBufferSettings(
     onChange: (WindowsPlaybackBuffers) -> Unit,
 ) {
     val readMemory = LocalWindowsBufferMemoryReader.current
-    val mem by produceState<LongArray?>(null, buffers.requestedBackBytes, readMemory) {
+    val mode = buffers.mode
+    var modeOpen by remember { mutableStateOf(false) }
+    val mem by produceState<LongArray?>(null, mode, buffers.requestedBackBytes, readMemory) {
         value = null
-        value = withContext(Dispatchers.IO) { readMemory(buffers.requestedBackBytes) }
+        if (mode != WindowsBufferMode.DEFAULT) {
+            value = withContext(Dispatchers.IO) { readMemory(buffers.requestedBackBytes) }
+        }
     }
     val totals = mem?.takeIf { it.size == 3 && it[0] > 0 && it[1] in 0..it[0] }
     SettingsSection(
@@ -66,44 +71,64 @@ internal fun WindowsPlaybackBufferSettings(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             SettingsGroup(isTablet = isTablet) {
-                val automatic = stringResource(Res.string.settings_desktop_buffers_auto)
-                val defaultReserve = stringResource(Res.string.settings_desktop_buffers_standard)
-                val minimum = stringResource(Res.string.settings_playback_buffer_min)
-                val maximum = stringResource(Res.string.settings_playback_buffer_max)
-                val scale = windowsAheadSecondsRange
-                WindowsLinkedSettingsSliderRow(
-                    title = maximum,
-                    description = stringResource(Res.string.settings_desktop_buffers_max_description),
-                    value = buffers.maxAheadSeconds,
-                    valueText = { if (it == 0) automatic else stringResource(Res.string.settings_desktop_buffers_seconds, it) },
-                    valueRange = scale, step = 1, isTablet = isTablet,
-                    constrainValue = { buffers.withMaxAheadSeconds(it).maxAheadSeconds },
-                    onValueChange = { onChange(buffers.withMaxAheadSeconds(it)) },
-                )
-                SettingsGroupDivider(isTablet = isTablet)
-                WindowsLinkedSettingsSliderRow(
-                    title = minimum,
-                    description = stringResource(Res.string.settings_desktop_buffers_min_description),
-                    value = buffers.minAheadSeconds,
-                    valueText = { if (it == 0) defaultReserve else stringResource(Res.string.settings_desktop_buffers_seconds, it) },
-                    valueRange = scale, step = 1, isTablet = isTablet,
-                    onValueChange = { onChange(buffers.withMinAheadSeconds(it)) },
-                )
-                SettingsGroupDivider(isTablet = isTablet)
-                WindowsBufferCapacityRows(
+                val modeTitle = stringResource(Res.string.settings_desktop_buffer_mode)
+                SettingsNavigationRow(
+                    title = modeTitle,
+                    description = windowsBufferModeLabel(mode),
                     isTablet = isTablet,
-                    safeMb = totals?.let { (it[2] / 1_000_000L).toInt() },
-                    requestedMb = ((buffers.requestedForwardBytes + 500_000L) / 1_000_000L).toInt(),
-                    automatic = buffers.autoForward,
-                    rewindNominalMb = ((buffers.requestedBackBytes + 500_000L) / 1_000_000L).toInt(),
-                    requestedApproximate = buffers.requestedForwardBytes % 1_000_000L != 0L,
-                    rewindApproximate = buffers.requestedBackBytes % 1_000_000L != 0L,
-                    rewindChoices = WindowsPlaybackBuffers.BACK_BYTES_PRESETS.map { (it / 1_000_000L).toInt() },
-                    stepMb = (WindowsPlaybackBuffers.FORWARD_BYTE_STEP / 1_000_000L).toInt(),
-                    onAutomatic = { onChange(buffers.copy(autoForward = it)) },
-                    onManualTarget = { onChange(buffers.copy(manualForwardBytes = it * 1_000_000L, autoForward = false)) },
-                    onRewindTarget = { onChange(buffers.copy(manualBackBytes = it * 1_000_000L)) },
+                    onClick = { modeOpen = true },
                 )
+                if (modeOpen) {
+                    SettingsChoiceDialog(
+                        title = modeTitle,
+                        options = WindowsBufferMode.entries,
+                        selected = mode,
+                        label = { windowsBufferModeLabel(it) },
+                        description = { windowsBufferModeDescription(it) },
+                        onSelect = { onChange(buffers.withMode(it)); modeOpen = false },
+                        onDismiss = { modeOpen = false },
+                    )
+                }
+                if (mode != WindowsBufferMode.DEFAULT) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                    val automatic = stringResource(Res.string.settings_desktop_buffers_auto)
+                    val defaultReserve = stringResource(Res.string.settings_desktop_buffers_standard)
+                    val minimum = stringResource(Res.string.settings_playback_buffer_min)
+                    val maximum = stringResource(Res.string.settings_playback_buffer_max)
+                    val scale = windowsAheadSecondsRange
+                    WindowsLinkedSettingsSliderRow(
+                        title = maximum,
+                        description = stringResource(Res.string.settings_desktop_buffers_max_description),
+                        value = buffers.maxAheadSeconds,
+                        valueText = { if (it == 0) automatic else stringResource(Res.string.settings_desktop_buffers_seconds, it) },
+                        valueRange = scale, step = 1, isTablet = isTablet,
+                        constrainValue = { buffers.withMaxAheadSeconds(it).maxAheadSeconds },
+                        onValueChange = { onChange(buffers.withMaxAheadSeconds(it)) },
+                    )
+                    SettingsGroupDivider(isTablet = isTablet)
+                    WindowsLinkedSettingsSliderRow(
+                        title = minimum,
+                        description = stringResource(Res.string.settings_desktop_buffers_min_description),
+                        value = buffers.minAheadSeconds,
+                        valueText = { if (it == 0) defaultReserve else stringResource(Res.string.settings_desktop_buffers_seconds, it) },
+                        valueRange = scale, step = 1, isTablet = isTablet,
+                        onValueChange = { onChange(buffers.withMinAheadSeconds(it)) },
+                    )
+                    SettingsGroupDivider(isTablet = isTablet)
+                    WindowsBufferCapacityRows(
+                        isTablet = isTablet,
+                        safeMb = totals?.let { (it[2] / 1_000_000L).toInt() },
+                        requestedMb = ((buffers.requestedForwardBytes + 500_000L) / 1_000_000L).toInt(),
+                        automatic = mode == WindowsBufferMode.AUTOMATIC,
+                        rewindNominalMb = ((buffers.requestedBackBytes + 500_000L) / 1_000_000L).toInt(),
+                        requestedApproximate = buffers.requestedForwardBytes % 1_000_000L != 0L,
+                        rewindApproximate = buffers.requestedBackBytes % 1_000_000L != 0L,
+                        rewindChoices = WindowsPlaybackBuffers.BACK_BYTES_PRESETS.map { (it / 1_000_000L).toInt() },
+                        stepMb = (WindowsPlaybackBuffers.FORWARD_BYTE_STEP / 1_000_000L).toInt(),
+                        onManualTarget = { onChange(buffers.copy(manualForwardBytes = it * 1_000_000L)) },
+                        onRewindTarget = { onChange(buffers.copy(manualBackBytes = it * 1_000_000L)) },
+                    )
+                }
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_desktop_buffers_reset),
@@ -117,6 +142,20 @@ internal fun WindowsPlaybackBufferSettings(
     }
 
 }
+
+@Composable
+private fun windowsBufferModeLabel(mode: WindowsBufferMode): String = stringResource(when (mode) {
+    WindowsBufferMode.DEFAULT -> Res.string.settings_desktop_buffers_standard
+    WindowsBufferMode.AUTOMATIC -> Res.string.settings_desktop_buffers_auto
+    WindowsBufferMode.CUSTOM -> Res.string.settings_desktop_buffer_mode_custom
+})
+
+@Composable
+private fun windowsBufferModeDescription(mode: WindowsBufferMode): String = stringResource(when (mode) {
+    WindowsBufferMode.DEFAULT -> Res.string.settings_desktop_buffer_mode_default_description
+    WindowsBufferMode.AUTOMATIC -> Res.string.settings_desktop_buffer_mode_auto_description
+    WindowsBufferMode.CUSTOM -> Res.string.settings_desktop_buffer_mode_custom_description
+})
 
 internal fun windowsBufferSizeLabel(mib: Int): String {
     val mb = mib.toLong() * 1_048_576 / 1_000_000.0

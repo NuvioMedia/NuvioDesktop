@@ -15,8 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -57,11 +55,10 @@ class RealR5SettingsTest {
     }
     private fun setProgress(label: String, value: Float) = compose.onNodeWithContentDescription(label)
         .performSemanticsAction(SemanticsActions.SetProgress) { it(value) }
-    private fun autoSwitch(label: String) = compose.onNode(
-        hasContentDescription(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch),
-    )
-    private fun switchState(label: String, state: ToggleableState) =
-        autoSwitch(label).assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, state))
+    private fun selectBufferMode(description: StringResource) {
+        compose.onNodeWithText(title(Res.string.settings_desktop_buffer_mode)).performScrollTo().performClick()
+        compose.onNodeWithText(title(description)).performClick()
+    }
     private fun range(label: String) = compose.onNodeWithContentDescription(label).fetchSemanticsNode()
         .config[SemanticsProperties.ProgressBarRangeInfo].range
     private fun arrowLeft(label: String) = compose.onNodeWithContentDescription(label)
@@ -162,10 +159,9 @@ class RealR5SettingsTest {
         assertEquals(0f..1200f,range(maximum))
         assertEquals(0f..1200f,range(minimum))
         setProgress(maximum,90f)
-        val automatic = title(Res.string.settings_desktop_buffers_auto)
         val standard = title(Res.string.settings_desktop_buffers_standard)
         val endLabel = title(Res.string.settings_desktop_buffers_seconds,1200)
-        switchState(automatic, ToggleableState.Off).assertExists()
+        compose.onNodeWithText(title(Res.string.settings_desktop_buffer_mode_custom)).assertExists()
         compose.onNodeWithText(standard).assertDoesNotExist()
         compose.onNodeWithText(endLabel).assertDoesNotExist()
         setProgress(minimum,1200f)
@@ -205,11 +201,9 @@ class RealR5SettingsTest {
         compose.runOnIdle { assertEquals(1_073_741_824L,reload().requestedForwardBytes) }
         setProgress(manual,10f)
         compose.runOnIdle { assertEquals(275_000_000L,reload().requestedForwardBytes) }
-        switchState(automatic, ToggleableState.Off).performScrollTo().assertIsDisplayed()
         compose.onAllNodesWithText("275 MB").assertCountEquals(1)
         snapshot("Buffer-handmatig-Linux.png")
-        autoSwitch(automatic).performTouchInput { click(center) }
-        switchState(automatic, ToggleableState.On).assertIsDisplayed()
+        selectBufferMode(Res.string.settings_desktop_buffer_mode_auto_description)
         compose.onNodeWithText(manual).assertDoesNotExist()
         compose.onNodeWithText("275 MB").assertDoesNotExist()
         compose.runOnIdle {
@@ -219,8 +213,7 @@ class RealR5SettingsTest {
         snapshot("Buffer-automatisch-Linux.png")
         compose.onNodeWithText("Fixture: playback").performClick()
         compose.onNodeWithText(bufferEntry).performScrollTo().performClick()
-        switchState(automatic, ToggleableState.On).performScrollTo().assertIsDisplayed().performClick()
-        switchState(automatic, ToggleableState.Off).assertIsDisplayed()
+        selectBufferMode(Res.string.settings_desktop_buffer_mode_custom_description)
         compose.onNodeWithText(manual).performScrollTo().assertIsDisplayed()
         compose.onAllNodesWithText("275 MB").assertCountEquals(1)
         compose.runOnIdle {
@@ -245,11 +238,9 @@ class RealR5SettingsTest {
         }
         compose.onNodeWithText(title(Res.string.settings_desktop_buffers_reset)).performScrollTo().performClick()
         compose.runOnIdle { assertEquals(WindowsPlaybackBuffers.defaults,reload()) }
-        compose.onNodeWithText(automatic).assertExists()
-        switchState(automatic, ToggleableState.Off).assertExists()
         compose.onNodeWithText(standard).assertExists()
-        assertEquals(0f..1200f,range(maximum))
-        assertEquals(0f..1200f,range(minimum))
+        compose.onNodeWithContentDescription(maximum).assertDoesNotExist()
+        compose.onNodeWithContentDescription(minimum).assertDoesNotExist()
         compose.onNodeWithText(endLabel).assertDoesNotExist()
     }
 }

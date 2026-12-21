@@ -909,6 +909,7 @@ public:
     std::string lavfOptions;
     float initialProgressFraction = 0.0f;
     WindowsMpvBufferLimits bufferLimits;
+    bool useStockBufferLimits = false;
     WindowsRebufferGuard rebufferGuard;
 
     void initialize(
@@ -1896,12 +1897,17 @@ private:
                 setMpvOptionStringLocked("scale", "spline36");
                 setMpvOptionStringLocked("cscale", "spline36");
             }
-            const auto memory = windowsBufferMemory();
-            const bool buffersApplied = bufferLimits.apply([&](const char *name, const char *value) {
-                return api.setOptionString(mpv, name, value);
-            }, memory);
-            if (!buffersApplied && !bufferLimits.isDefault()) {
-                throw std::runtime_error("mpv rejected the custom buffer limits. Reset to the standard limits and retry.");
+            if (useStockBufferLimits) {
+                WindowsMpvBufferLimits::applyStock([&](const char *name, const char *value) {
+                    setMpvOptionStringLocked(name, value);
+                });
+            } else {
+                const bool buffersApplied = bufferLimits.apply([&](const char *name, const char *value) {
+                    return api.setOptionString(mpv, name, value);
+                }, windowsBufferMemory());
+                if (!buffersApplied) {
+                    throw std::runtime_error("mpv rejected the custom buffer limits. Reset to the standard limits and retry.");
+                }
             }
             setMpvOptionStringLocked("demuxer-seekable-cache", "yes");
             setMpvOptionStringLocked(
@@ -2639,7 +2645,8 @@ static jlong createWindowsMpvPlayer(
     jboolean nvidiaRtxSuperResolutionEnabled,
     jboolean nvidiaRtxHdrEnabled,
     jobject eventSink,
-    WindowsMpvBufferLimits bufferLimits
+    WindowsMpvBufferLimits bufferLimits,
+    bool useStockBufferLimits = false
 ) {
     HWND hostHwnd = (HWND)(intptr_t)hostViewPtr;
     std::string sourceUrlText = jstringToUtf8(env, sourceUrl);
@@ -2672,6 +2679,7 @@ static jlong createWindowsMpvPlayer(
     player->lavfOptions = jstringToUtf8(env, lavfOptions);
     player->initialProgressFraction = initialProgressFraction;
     player->bufferLimits = bufferLimits;
+    player->useStockBufferLimits = useStockBufferLimits;
     try {
         player->initialize(
             hostHwnd,
@@ -2717,7 +2725,7 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
 ) {
     return createWindowsMpvPlayer(env, hostViewPtr, sourceUrl, headerLines, lavfOptions,
         playWhenReady, initialPositionMs, initialProgressFraction, controlsPageUrl, decoderPriority,
-        nvidiaRtxSuperResolutionEnabled, nvidiaRtxHdrEnabled, eventSink, {});
+        nvidiaRtxSuperResolutionEnabled, nvidiaRtxHdrEnabled, eventSink, {}, true);
 }
 
 extern "C" JNIEXPORT jlong JNICALL

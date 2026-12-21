@@ -117,13 +117,13 @@ internal object NativePlayerBridge {
         ensureLoaded()
         if (DesktopHostOs.current == DesktopHostOs.WINDOWS) {
             val buffers = WindowsPlaybackBufferPreferences.local().load()
-            if (buffers != WindowsPlaybackBuffers.defaults) {
+            if (buffers.mode != WindowsBufferMode.DEFAULT) {
                 return try {
                     createWindowsWithBufferBudgetPolicy(
                         hostViewPtr, sourceUrl, headerLines, lavfOptions, playWhenReady, initialPositionMs,
                         initialProgressFraction, controlsPageUrl, decoderPriority, nvidiaRtxSuperResolutionEnabled,
                         nvidiaRtxHdrEnabled, buffers.requestedForwardBytes, buffers.requestedBackBytes,
-                        buffers.maxAheadSeconds, buffers.minAheadSeconds, buffers.autoForward, eventSink,
+                        buffers.maxAheadSeconds, buffers.minAheadSeconds, buffers.mode == WindowsBufferMode.AUTOMATIC, eventSink,
                     )
                 } catch (error: UnsatisfiedLinkError) {
                     throw IllegalStateException(

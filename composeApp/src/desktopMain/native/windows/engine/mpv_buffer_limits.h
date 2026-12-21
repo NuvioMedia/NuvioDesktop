@@ -68,16 +68,18 @@ struct WindowsMpvBufferLimits {
             maxAhead, minAhead, automatic);
     }
 
-    constexpr bool isDefault() const {
-        return requestedForward == defaultForward && requestedBack == defaultBack
-            && maxAheadSeconds == 0 && minAheadSeconds == 0 && !autoForward;
-    }
-
     constexpr std::uint64_t resolvedForwardBytes(WindowsBufferMemoryBudget memory) const {
         if (!memory.known()) return std::min(requestedForward, defaultForward);
         const auto safe = memory.recommended(requestedBack);
         const auto cap = safe == 0 ? memory.pressureFallback() : safe;
         return autoForward ? cap : std::min(requestedForward, cap);
+    }
+
+    // Use the pre-feature mpv options verbatim without probing available memory.
+    template <typename SetOption>
+    static void applyStock(SetOption setOption) {
+        setOption("demuxer-max-bytes", "150MiB");
+        setOption("demuxer-max-back-bytes", "50MiB");
     }
 
     template <typename SetOption>

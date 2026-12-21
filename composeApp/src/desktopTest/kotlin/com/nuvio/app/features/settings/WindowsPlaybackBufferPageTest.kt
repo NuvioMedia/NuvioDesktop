@@ -15,12 +15,14 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.player.AndroidPlaybackEngine
+import com.nuvio.app.features.player.desktop.WindowsBufferMode
 import com.nuvio.app.features.player.desktop.WindowsPlaybackBufferPreferences
 import com.nuvio.app.features.player.desktop.WindowsPlaybackBuffers
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import kotlin.test.Test
@@ -48,11 +50,15 @@ class WindowsPlaybackBufferPageTest {
     fun playbackEntryOpensRealControlsAndPreferencesAreSavedAndReset() {
         val path = folder.root.toPath().resolve("windows-buffers.properties")
         val preferences = WindowsPlaybackBufferPreferences(DesktopStorage.Store(path))
+        val memoryReads = AtomicInteger()
         compose.setContent {
             NuvioTheme {
                 var page by remember { mutableStateOf(SettingsPage.Playback) }
                 CompositionLocalProvider(
-                    LocalWindowsBufferMemoryReader provides { _: Long -> longArrayOf(16_000_000_000L,10_000_000_000L,2_000_000_000L) },
+                    LocalWindowsBufferMemoryReader provides { _: Long ->
+                        memoryReads.incrementAndGet()
+                        longArrayOf(16_000_000_000L, 10_000_000_000L, 2_000_000_000L)
+                    },
                     LocalWindowsPlaybackBufferPage provides { tablet ->
                     WindowsPlaybackBufferPreferencePage(tablet, preferences)
                 }) {
@@ -66,14 +72,33 @@ class WindowsPlaybackBufferPageTest {
         compose.onNodeWithText(label(SettingsPage.PlaybackBuffer.titleRes)).performScrollTo().performClick()
         compose.onNodeWithText(label(Res.string.settings_desktop_buffers_section)).assertIsDisplayed()
         compose.onNodeWithText(reset).assertIsNotEnabled()
+        val mode = label(Res.string.settings_desktop_buffer_mode)
+        fun select(description: StringResource) {
+            compose.onNodeWithText(mode).performScrollTo().performClick()
+            compose.onNodeWithText(label(description)).performClick()
+        }
+        compose.onNodeWithContentDescription(forward).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(0, memoryReads.get()) }
+        select(Res.string.settings_desktop_buffer_mode_custom_description)
         compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription(forward).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription(forward).performSemanticsAction(SemanticsActions.SetProgress) { it(6f) }
         compose.onNodeWithText(back).performScrollTo().performClick()
         compose.onNodeWithText(wholeWindowsBufferSize(0)).performClick()
         compose.runOnIdle {
-            assertEquals(WindowsPlaybackBuffers(manualForwardBytes = 175_000_000L, manualBackBytes = 0L), WindowsPlaybackBufferPreferences(DesktopStorage.Store(path)).load())
+            val saved = WindowsPlaybackBufferPreferences(DesktopStorage.Store(path)).load()
+            assertEquals(WindowsBufferMode.CUSTOM, saved.mode)
+            assertEquals(175_000_000L, saved.requestedForwardBytes)
+            assertEquals(0L, saved.requestedBackBytes)
         }
-        compose.onNodeWithText(reset).assertIsEnabled().performClick()
+        select(Res.string.settings_desktop_buffer_mode_auto_description)
+        compose.onNodeWithContentDescription(forward).assertDoesNotExist()
+        select(Res.string.settings_desktop_buffer_mode_default_description)
+        compose.onNodeWithContentDescription(forward).assertDoesNotExist()
+        select(Res.string.settings_desktop_buffer_mode_custom_description)
+        compose.runOnIdle {
+            assertEquals(175_000_000L, preferences.load().requestedForwardBytes)
+        }
+        compose.onNodeWithText(reset).performScrollTo().assertIsEnabled().performClick()
         compose.onNodeWithText(reset).assertIsNotEnabled()
         compose.runOnIdle {
             assertEquals(WindowsPlaybackBuffers.defaults, WindowsPlaybackBufferPreferences(DesktopStorage.Store(path)).load())
@@ -108,7 +133,8 @@ class WindowsPlaybackBufferPageTest {
                 .associateBy { it.key }
             assertEquals(
                 setOf(
-                    "playback-page-Buffer", "playback-windows-buffer-forward", "playback-windows-buffer-back",
+                    "playback-page-Buffer", "playback-windows-buffer-mode",
+                    "playback-windows-buffer-forward", "playback-windows-buffer-back",
                     "playback-windows-buffer-min", "playback-windows-buffer-max",
                 ),
                 matches.keys,
