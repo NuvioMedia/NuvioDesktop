@@ -268,6 +268,7 @@ fun DesktopDetailHero(
     meta: MetaDetails,
     showOverallRatings: Boolean,
     isMdbListActive: Boolean,
+    ratingOrder: List<String>,
     playButtonLabel: String,
     isPrimaryPlayEnabled: Boolean,
     isSaved: Boolean,
@@ -351,6 +352,7 @@ fun DesktopDetailHero(
                 Spacer(modifier = Modifier.height(space.s12))
                 DetailRatingsRow(
                     ratings = meta.externalRatings,
+                    ratingOrder = ratingOrder,
                     modifier = Modifier.widthIn(max = 520.dp),
                 )
             }

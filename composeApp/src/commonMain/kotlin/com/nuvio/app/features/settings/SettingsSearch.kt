@@ -436,6 +436,17 @@ internal fun settingsSearchEntries(
         section = stringResource(Res.string.settings_advanced_section_startup),
         category = advancedCategory,
     )
+    if (DesktopTraySettings.isSupported) {
+        addRow(
+            page = SettingsPage.Advanced,
+            key = "desktop-close-to-tray",
+            title = stringResource(Res.string.settings_advanced_close_to_tray),
+            description = stringResource(Res.string.settings_advanced_close_to_tray_description),
+            pageLabel = advancedPage,
+            section = stringResource(Res.string.settings_advanced_section_window_behavior),
+            category = advancedCategory,
+        )
+    }
     if (DesktopRendererSettings.isSupported) {
         addRow(
             page = SettingsPage.Advanced,
@@ -661,6 +672,11 @@ internal fun settingsSearchEntries(
                 "touch-gestures",
                 stringResource(Res.string.settings_playback_touch_gestures),
                 stringResource(Res.string.settings_playback_touch_gestures_description),
+            ) else null,
+            if (!isDesktop) PlaybackSearchRow(
+                "remember-brightness",
+                stringResource(Res.string.settings_playback_remember_brightness),
+                stringResource(Res.string.settings_playback_remember_brightness_description),
             ) else null,
             if (!isDesktop) PlaybackSearchRow("hold-speed", stringResource(Res.string.settings_playback_hold_speed)) else null,
             PlaybackSearchRow("exo-chapters", stringResource(Res.string.settings_playback_exo_chapters), stringResource(if (isDesktop) Res.string.settings_playback_chapters_description else Res.string.settings_playback_exo_chapters_description)),

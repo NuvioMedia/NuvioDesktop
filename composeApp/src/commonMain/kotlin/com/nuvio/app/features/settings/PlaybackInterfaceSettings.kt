@@ -85,6 +85,15 @@ internal fun PlaybackInterfaceSettings(
                         isTablet = isTablet,
                         onCheckedChange = PlayerSettingsRepository::setTouchGesturesEnabled,
                     )
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_playback_remember_brightness),
+                        description = stringResource(Res.string.settings_playback_remember_brightness_description),
+                        checked = settings.rememberBrightness,
+                        enabled = !settings.externalPlayerEnabled,
+                        isTablet = isTablet,
+                        onCheckedChange = PlayerSettingsRepository::setRememberBrightness,
+                    )
                 }
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(

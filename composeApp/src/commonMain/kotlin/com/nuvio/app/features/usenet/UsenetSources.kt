@@ -1,6 +1,6 @@
 package com.nuvio.app.features.usenet
 
-import com.nuvio.app.core.build.AppVersionConfig
+import com.nuvio.app.core.build.appUserAgent
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
@@ -10,7 +10,7 @@ import kotlinx.serialization.Serializable
  * follows every update.
  */
 internal val NUVIO_USER_AGENT: String
-    get() = "Nuvio/${AppVersionConfig.VERSION_NAME.ifBlank { "dev" }}"
+    get() = appUserAgent
 
 internal const val USER_AGENT = "User-Agent"
 
@@ -101,6 +101,8 @@ data class UsenetSourceConfiguration(
     val hideDuplicates: Boolean = false,
     /** On: each result shows its release name above its size, age and indexer. */
     val showReleaseNames: Boolean = true,
+    /** On: the stream formatter's templates, which debrid results use, name and describe each result instead. */
+    val useStreamFormatter: Boolean = false,
     /** On: releases that played recently are listed first, whatever the sort; fallback reaches them first too. */
     val availableFirst: Boolean = false,
     /** On: results show as each indexer answers. Off: the list shows once all answered, or after a short wait. */
