@@ -24,6 +24,10 @@ data class ServerConfiguration(
 
     val isPublicHost: Boolean
         get() = isPublicServerHost(backendUrl)
+
+    /** False in a build made without the official server's address. */
+    val hasBackend: Boolean
+        get() = backendUrl.isNotBlank()
 }
 
 object ServerConfigurationRepository {

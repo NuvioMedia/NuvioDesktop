@@ -1,6 +1,8 @@
 package com.nuvio.app.core.auth
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.network.ServerConfiguration
+import com.nuvio.app.core.network.ServerConfigurationRepository
 import com.nuvio.app.core.network.SupabaseProvider
 import com.nuvio.app.core.storage.LocalAccountDataCleaner
 import io.github.jan.supabase.auth.auth
@@ -27,6 +29,13 @@ import org.jetbrains.compose.resources.getString
 
 private const val KEY_HAD_ACCOUNT_SESSION = "had_account_session"
 private const val KEY_SIGNED_OUT_NOTICE = "signed_out_notice"
+
+/**
+ * Whether a missing session means the account was signed out, which erases the local data.
+ * Without a server no session can be loaded, so there it says nothing about the account.
+ */
+internal fun isAccountSessionLost(hadAccountSession: Boolean, server: ServerConfiguration): Boolean =
+    hadAccountSession && server.hasBackend
 
 object AuthRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -76,7 +85,11 @@ object AuthRepository {
                         )
                     }
                     is SessionStatus.NotAuthenticated -> {
-                        if (AuthStorage.loadFlag(KEY_HAD_ACCOUNT_SESSION)) {
+                        if (isAccountSessionLost(
+                                hadAccountSession = AuthStorage.loadFlag(KEY_HAD_ACCOUNT_SESSION),
+                                server = ServerConfigurationRepository.active.value,
+                            )
+                        ) {
                             resetAfterLostSession()
                         } else {
                             _state.value = AuthState.Unauthenticated
