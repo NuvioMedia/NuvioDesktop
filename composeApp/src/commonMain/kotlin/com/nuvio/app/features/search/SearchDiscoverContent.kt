@@ -13,6 +13,7 @@ import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -23,6 +24,7 @@ import com.nuvio.app.core.ui.NuvioDropdownChip
 import com.nuvio.app.core.ui.NuvioDropdownOption
 import com.nuvio.app.core.ui.NuvioNetworkOfflineCard
 import com.nuvio.app.core.ui.nuvioDesktopDragScroll
+import com.nuvio.app.features.home.HomeCatalogSettingsItem
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.components.PosterGridRow
 import com.nuvio.app.features.home.components.PosterGridSkeletonRow
@@ -32,6 +34,7 @@ import org.jetbrains.compose.resources.stringResource
 
 internal fun LazyListScope.discoverContent(
     state: DiscoverUiState,
+    homeCatalogs: List<HomeCatalogSettingsItem>,
     isSourceLoading: Boolean,
     columns: Int,
     networkCondition: NetworkCondition,
@@ -50,6 +53,7 @@ internal fun LazyListScope.discoverContent(
     item {
         DiscoverFilterRow(
             state = state,
+            homeCatalogs = homeCatalogs,
             modifier = Modifier.padding(horizontal = 16.dp),
             onTypeSelected = onTypeSelected,
             onCatalogSelected = onCatalogSelected,
@@ -133,12 +137,20 @@ private fun DiscoverSectionHeader(modifier: Modifier = Modifier) {
 @Composable
 private fun DiscoverFilterRow(
     state: DiscoverUiState,
+    homeCatalogs: List<HomeCatalogSettingsItem>,
     onTypeSelected: (String) -> Unit,
     onCatalogSelected: (String) -> Unit,
     onGenreSelected: (String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val filterScrollState = rememberScrollState()
+    val homeByKey = remember(homeCatalogs) { homeCatalogs.associateBy { it.key } }
+    fun DiscoverCatalogOption.displayName(): String {
+        val home = homeByKey[key] ?: return catalogName
+        if (server != null || home.addonKey != manifestUrl) return catalogName
+        return home.customTitle.ifBlank { catalogName }
+    }
+
     Row(
         modifier = modifier
             .nuvioDesktopDragScroll(filterScrollState)
@@ -155,9 +167,9 @@ private fun DiscoverFilterRow(
         )
         NuvioDropdownChip(
             title = stringResource(Res.string.discover_select_catalog),
-            label = state.selectedCatalog?.catalogName ?: stringResource(Res.string.discover_catalog),
+            label = state.selectedCatalog?.displayName() ?: stringResource(Res.string.discover_catalog),
             selectedKey = state.selectedCatalogKey,
-            options = state.catalogOptions.map { option -> NuvioDropdownOption(key = option.key, label = option.catalogName) },
+            options = state.catalogOptions.map { option -> NuvioDropdownOption(key = option.key, label = option.displayName()) },
             enabled = state.catalogOptions.isNotEmpty(),
             onSelected = { onCatalogSelected(it.key) },
         )

@@ -351,6 +351,7 @@ fun SearchScreen(
             }
                 discoverContent(
                     state = discoverUiState,
+                    homeCatalogs = if (isDesktop) homeCatalogSettingsUiState.items else emptyList(),
                     isSourceLoading = addonManifestsLoading,
                     columns = discoverColumns,
                     networkCondition = networkStatusUiState.condition,
