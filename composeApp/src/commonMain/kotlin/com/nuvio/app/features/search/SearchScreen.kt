@@ -59,8 +59,12 @@ import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
 import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.addons.firstEnabledManifestError
 import com.nuvio.app.features.addons.hasPendingEnabledManifests
+import com.nuvio.app.features.catalog.CatalogTarget
+import com.nuvio.app.features.home.HomeCatalogSection
+import com.nuvio.app.features.home.HomeCatalogSettingsItem
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.buildAddonCatalogRefreshSignature
@@ -94,6 +98,7 @@ import nuvio.composeapp.generated.resources.compose_search_empty_no_search_catal
 import nuvio.composeapp.generated.resources.compose_search_placeholder
 import nuvio.composeapp.generated.resources.compose_search_recent_searches
 import nuvio.composeapp.generated.resources.compose_search_remove_recent_search
+import nuvio.composeapp.generated.resources.discover_catalog_context
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -131,6 +136,9 @@ fun SearchScreen(
         HomeCatalogSettingsRepository.snapshot()
         HomeCatalogSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
+    val homeCatalogs = remember(homeCatalogSettingsUiState.items) {
+        if (isDesktop) homeCatalogSettingsUiState.items.namedCatalogsByKey() else emptyMap()
+    }
     val recentSearches by SearchHistoryRepository.uiState.collectAsStateWithLifecycle()
     val watchedUiState by WatchedRepository.uiState.collectAsStateWithLifecycle()
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
@@ -351,7 +359,7 @@ fun SearchScreen(
             }
                 discoverContent(
                     state = discoverUiState,
-                    homeCatalogs = if (isDesktop) homeCatalogSettingsUiState.items else emptyList(),
+                    homeCatalogs = homeCatalogs,
                     isSourceLoading = addonManifestsLoading,
                     columns = discoverColumns,
                     networkCondition = networkStatusUiState.condition,
@@ -424,9 +432,8 @@ fun SearchScreen(
                             items = uiState.sections.withDuplicateSafeLazyKeys { section -> section.key },
                             key = { section -> section.lazyKey },
                         ) { keyedSection ->
-                            val section = keyedSection.value
                             HomeCatalogRowSection(
-                                section = section,
+                                section = keyedSection.value.withSearchCatalogName(homeCatalogs, addonsUiState.addons),
                                 modifier = Modifier.padding(bottom = 12.dp),
                                 watchedKeys = watchedUiState.watchedKeys,
                                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
@@ -446,6 +453,26 @@ fun SearchScreen(
             }
         }
     }
+}
+
+internal fun List<HomeCatalogSettingsItem>.namedCatalogsByKey(): Map<String, HomeCatalogSettingsItem> =
+    filter { it.customTitle.isNotBlank() }.associateBy { it.key }
+
+@Composable
+internal fun HomeCatalogSection.withSearchCatalogName(
+    homeCatalogs: Map<String, HomeCatalogSettingsItem>,
+    addons: List<ManagedAddon>,
+): HomeCatalogSection {
+    if (homeCatalogs.isEmpty()) return this
+    val source = target as? CatalogTarget.Addon ?: return this
+    val addon = addons.firstOrNull { it.enabled && it.manifest?.transportUrl == source.manifestUrl } ?: return this
+    val manifestId = addon.manifest?.id ?: return this
+    val catalog = "${source.contentType}:${source.catalogId}"
+    if (!key.startsWith("$manifestId:search:$catalog:")) return this
+    val home = homeCatalogs["$manifestId:$catalog"] ?: return this
+    if (home.addonKey != addon.manifestUrl) return this
+    val type = source.contentType.trim().displayTypeLabel(fallback = source.contentType)
+    return copy(title = stringResource(Res.string.discover_catalog_context, home.customTitle, type))
 }
 
 @Composable

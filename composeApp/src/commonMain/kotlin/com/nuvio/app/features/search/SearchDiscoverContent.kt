@@ -13,7 +13,6 @@ import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -34,7 +33,7 @@ import org.jetbrains.compose.resources.stringResource
 
 internal fun LazyListScope.discoverContent(
     state: DiscoverUiState,
-    homeCatalogs: List<HomeCatalogSettingsItem>,
+    homeCatalogs: Map<String, HomeCatalogSettingsItem>,
     isSourceLoading: Boolean,
     columns: Int,
     networkCondition: NetworkCondition,
@@ -137,18 +136,17 @@ private fun DiscoverSectionHeader(modifier: Modifier = Modifier) {
 @Composable
 private fun DiscoverFilterRow(
     state: DiscoverUiState,
-    homeCatalogs: List<HomeCatalogSettingsItem>,
+    homeCatalogs: Map<String, HomeCatalogSettingsItem>,
     onTypeSelected: (String) -> Unit,
     onCatalogSelected: (String) -> Unit,
     onGenreSelected: (String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val filterScrollState = rememberScrollState()
-    val homeByKey = remember(homeCatalogs) { homeCatalogs.associateBy { it.key } }
     fun DiscoverCatalogOption.displayName(): String {
-        val home = homeByKey[key] ?: return catalogName
+        val home = homeCatalogs[key] ?: return catalogName
         if (server != null || home.addonKey != manifestUrl) return catalogName
-        return home.customTitle.ifBlank { catalogName }
+        return home.customTitle
     }
 
     Row(
@@ -267,12 +265,12 @@ private fun DiscoverEmptyStateCard(
 }
 
 @Composable
-private fun String.displayTypeLabel(): String =
+internal fun String.displayTypeLabel(fallback: String = this): String =
     when (lowercase()) {
         "movie" -> stringResource(Res.string.media_movies)
         "series" -> stringResource(Res.string.media_series)
         "anime" -> stringResource(Res.string.media_anime)
         "channel" -> stringResource(Res.string.media_channels)
         "tv" -> stringResource(Res.string.media_tv)
-        else -> replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+        else -> fallback.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
     }

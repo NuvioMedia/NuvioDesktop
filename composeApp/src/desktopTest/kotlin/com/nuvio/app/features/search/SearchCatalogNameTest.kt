@@ -9,15 +9,21 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.nuvio.app.core.i18n.localizedMediaTypeLabel
 import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.core.ui.NuvioTheme
+import com.nuvio.app.features.addons.AddonManifest
+import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.catalog.CatalogTarget
+import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.HomeCatalogSettingsItem
+import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.home.components.HomeCatalogRowSection
 import org.junit.Rule
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-class DiscoverCatalogNameTest {
+class SearchCatalogNameTest {
     @get:Rule
     val compose = createComposeRule()
 
@@ -39,6 +45,27 @@ class DiscoverCatalogNameTest {
     )
     private var settings by mutableStateOf(listOf(home))
     private var selectedKey by mutableStateOf(catalog.key)
+    private val addon = ManagedAddon(
+        manifestUrl = catalog.manifestUrl,
+        manifest = AddonManifest(
+            id = "addon",
+            name = catalog.addonName,
+            description = "",
+            version = "1.0",
+            resources = emptyList(),
+            types = listOf("movie", "series"),
+            transportUrl = catalog.manifestUrl,
+        ),
+    )
+    private val movie = CatalogTarget.Addon(catalog.manifestUrl, catalog.type, catalog.catalogId)
+    private val result = HomeCatalogSection(
+        key = "addon:search:movie:seasonal:winter:2026",
+        title = "${catalog.catalogName} • ${localizedMediaTypeLabel(catalog.type)}",
+        subtitle = catalog.addonName,
+        addonName = catalog.addonName,
+        target = movie,
+        items = listOf(MetaPreview("1", catalog.type, "Winter")),
+    )
 
     @Test
     fun hiddenCatalogUsesLiveDisplayNameInSelectionAndMenu() {
@@ -75,7 +102,7 @@ class DiscoverCatalogNameTest {
         settings = listOf(
             home,
             home.copy(key = "addon:series:classic"),
-            home.copy(key = server.key, addonKey = "local"),
+            home.copy(key = server.key, addonKey = server.manifestUrl),
         )
         showCatalogs(
             catalog.copy(manifestUrl = "https://other.test/manifest.json"),
@@ -86,6 +113,61 @@ class DiscoverCatalogNameTest {
         compose.onNodeWithText("Classics").assertExists()
         compose.onNodeWithText("Library").assertExists()
         compose.onNodeWithText(home.customTitle).assertDoesNotExist()
+    }
+
+    @Test
+    fun resultHeadingTracksEditsAndKeepsTheLocalizedType() {
+        val type = localizedMediaTypeLabel(catalog.type)
+        compose.setContent {
+            NuvioTheme {
+                HomeCatalogRowSection(result.withSearchCatalogName(settings.namedCatalogsByKey(), listOf(addon)))
+            }
+        }
+        compose.onNodeWithText("${home.customTitle} • $type").assertExists()
+        compose.runOnIdle { settings = listOf(home.copy(customTitle = "Winter favorites")) }
+        compose.onNodeWithText("Winter favorites • $type").assertExists()
+        compose.runOnIdle { settings = listOf(home.copy(customTitle = "  ")) }
+        compose.onNodeWithText(result.title).assertExists()
+        compose.runOnIdle { settings = listOf(home) }
+        compose.onNodeWithText("${home.customTitle} • $type").assertExists()
+        compose.runOnIdle { settings = emptyList() }
+        compose.onNodeWithText(result.title).assertExists()
+    }
+
+    @Test
+    fun resultUsesTheOriginalManifestAndLocalizedType() {
+        compose.setContent {
+            for (type in listOf(" movie ", " live sports ")) {
+                val source = movie.copy(contentType = type, catalogId = "season:1")
+                val section = result.copy(key = "addon:search:$type:season:1:winter:2026", target = source)
+                val names = listOf(home.copy(key = "addon:$type:season:1")).namedCatalogsByKey()
+                val expected = section.copy(title = "${home.customTitle} • ${localizedMediaTypeLabel(type)}")
+                assertEquals(expected, section.withSearchCatalogName(names, listOf(addon)))
+
+                val stale = section.copy(key = "old:search:$type:season:1:winter:2026")
+                assertEquals(stale, stale.withSearchCatalogName(names, listOf(addon)))
+            }
+        }
+    }
+
+    @Test
+    fun resultsRequireTheSameSourceTypeAndCatalog() {
+        val otherUrl = "https://other.test/manifest.json"
+        val sections = listOf(
+            result.copy(key = "addon:search:series:seasonal:winter:2026", target = movie.copy(contentType = "series")),
+            result.copy(key = "addon:search:movie:other:winter:2026", target = movie.copy(catalogId = "other")),
+            result.copy(target = movie.copy(manifestUrl = otherUrl)),
+            result.copy(target = CatalogTarget.Server("local", catalog.catalogId, catalog.type)),
+        )
+        compose.setContent {
+            val names = settings.namedCatalogsByKey()
+            sections.forEach { section ->
+                assertEquals(section, section.withSearchCatalogName(names, listOf(addon)))
+            }
+            val other = addon.copy(manifestUrl = otherUrl, manifest = addon.manifest?.copy(transportUrl = otherUrl))
+            val section = result.copy(target = movie.copy(manifestUrl = otherUrl))
+            assertEquals(section, section.withSearchCatalogName(names, listOf(other)))
+        }
     }
 
     private fun showCatalogs(vararg options: DiscoverCatalogOption) {
@@ -99,7 +181,7 @@ class DiscoverCatalogNameTest {
                             catalogOptions = options.toList(),
                             selectedCatalogKey = selectedKey,
                         ),
-                        homeCatalogs = settings,
+                        homeCatalogs = settings.namedCatalogsByKey(),
                         isSourceLoading = false,
                         columns = 3,
                         networkCondition = NetworkCondition.Unknown,
