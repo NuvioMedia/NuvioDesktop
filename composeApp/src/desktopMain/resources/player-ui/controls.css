@@ -691,6 +691,7 @@ button:disabled {
   transition:
     opacity 220ms ease,
     transform 260ms var(--ease-out);
+  touch-action: none;
 }
 
 .next-episode-card.visible {
