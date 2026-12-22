@@ -55,6 +55,19 @@ class PlayerBuiltInSubtitleSelectionTest {
     }
 
     @Test
+    fun selectedServerSubtitleStaysOnTheServerWhenPickedFromDesktopControls() {
+        val controller = RecordingController()
+        val runtime = runtime(controller)
+        val serverTrack = SubtitleTrack(index = 4, id = "4", label = "Spanish", language = "es", isSelected = true)
+        runtime.serverSubtitleTracks = listOf(serverTrack)
+
+        assertEquals(listOf(serverTrack), runtime.availableSubtitleTracks)
+        assertEquals(4, runtime.activeSubtitleIndex)
+        assertTrue(runtime.handlePlayerControlsEvent("selectBuiltInSubtitleTrack", 4.0))
+        assertTrue(controller.subtitleSelections.isEmpty())
+    }
+
+    @Test
     fun addonSubtitlePickedFromPlayerControlsKeepsItsSelectionAndSurvivesTheNextRefresh() {
         val controller = RecordingController()
         val runtime = runtime(controller)

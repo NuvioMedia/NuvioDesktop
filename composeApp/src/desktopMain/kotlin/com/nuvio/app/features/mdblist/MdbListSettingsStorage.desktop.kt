@@ -22,6 +22,7 @@ internal actual object MdbListSettingsStorage {
     private const val useAudienceKey = "mdblist_use_audience"
     private const val useMalKey = "mdblist_use_mal"
     private const val showOnHeroKey = "mdblist_show_on_hero"
+    private const val ratingOrderKey = "mdblist_rating_order"
     private val syncKeys = listOf(
         enabledKey,
         apiKey,
@@ -34,6 +35,7 @@ internal actual object MdbListSettingsStorage {
         useAudienceKey,
         useMalKey,
         showOnHeroKey,
+        ratingOrderKey,
     )
     private val store = DesktopStorage.store("nuvio_mdblist_settings")
 
@@ -59,6 +61,8 @@ internal actual object MdbListSettingsStorage {
     actual fun saveUseMal(enabled: Boolean) = saveBoolean(useMalKey, enabled)
     actual fun loadShowOnHero(): Boolean? = loadBoolean(showOnHeroKey)
     actual fun saveShowOnHero(enabled: Boolean) = saveBoolean(showOnHeroKey, enabled)
+    actual fun loadRatingOrder(): String? = loadString(ratingOrderKey)
+    actual fun saveRatingOrder(order: String) = saveString(ratingOrderKey, order)
 
     private fun loadString(key: String): String? = store.getString(ProfileScopedKey.of(key))
     private fun saveString(key: String, value: String) = store.putString(ProfileScopedKey.of(key), value)
@@ -77,6 +81,7 @@ internal actual object MdbListSettingsStorage {
         loadUseAudience()?.let { put(useAudienceKey, encodeSyncBoolean(it)) }
         loadUseMal()?.let { put(useMalKey, encodeSyncBoolean(it)) }
         loadShowOnHero()?.let { put(showOnHeroKey, encodeSyncBoolean(it)) }
+        loadRatingOrder()?.let { put(ratingOrderKey, encodeSyncString(it)) }
     }
 
     actual fun replaceFromSyncPayload(payload: JsonObject) {
@@ -92,5 +97,6 @@ internal actual object MdbListSettingsStorage {
         payload.decodeSyncBoolean(useAudienceKey)?.let(::saveUseAudience)
         payload.decodeSyncBoolean(useMalKey)?.let(::saveUseMal)
         payload.decodeSyncBoolean(showOnHeroKey)?.let(::saveShowOnHero)
+        payload.decodeSyncString(ratingOrderKey)?.let(::saveRatingOrder)
     }
 }

@@ -37,7 +37,7 @@ class DesktopExternalProgressTest {
     @Test
     fun liveProgressAndEarlyExit() = runBlocking {
         ProgressFixture("tt9010123").use { fixture ->
-            val tracker = ExternalPlaybackTracker(fixture.session, this)
+            val tracker = ExternalPlaybackTracker(fixture.session, this, startPositionMs = 20_000, contentEndSeconds = 175.0)
             tracker.update(ExternalPlaybackSample(20_000, 200_000, true), 0)
             assertEquals(20_000L, fixture.homeItem()?.resumePositionMs)
             tracker.update(ExternalPlaybackSample(30_000, 200_000, true), 10_000)
@@ -59,10 +59,23 @@ class DesktopExternalProgressTest {
             assertEquals(listOf("start", "pause", "start", "stop", "start", "stop"), fixture.actions)
             assertEquals(listOf(10.0, 16.0, 16.0, 40.0, 40.0, 41.5), fixture.events.map { it.progressPercent })
             assertTrue(fixture.events.all { it.media.ids.imdb == fixture.session.videoId })
+            assertTrue(fixture.events.all { it.playbackId == result.playbackId && it.hasPlaybackSession })
+            assertTrue(fixture.events.all { it.startProgressPercent == 10.0 && it.contentEndPercent == 85.0 })
             assertNull(tracker.finish())
             fixture.awaitPush(32_000L)
             fixture.awaitPush(80_000L)
             fixture.awaitPush(83_000L)
+        }
+    }
+
+    @Test
+    fun resumingInCreditsDoesNotRecordAnotherTraktWatch() = runBlocking {
+        ProgressFixture("tt9010129").use { fixture ->
+            val tracker = ExternalPlaybackTracker(fixture.session, this, startPositionMs = 195_000)
+            tracker.update(ExternalPlaybackSample(195_000, 200_000, true))
+            tracker.update(ExternalPlaybackSample(200_000, 200_000, false, ended = true))
+            recordExternalPlaybackProgress(assertNotNull(tracker.finish()), null)
+            assertTrue(fixture.events.isEmpty())
         }
     }
 
