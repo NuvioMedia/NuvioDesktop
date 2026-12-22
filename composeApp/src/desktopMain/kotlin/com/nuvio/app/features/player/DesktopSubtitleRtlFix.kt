@@ -55,10 +55,11 @@ internal object DesktopSubtitleRtlFix {
         // enter the mixed Latin/RTL run classifier.
         while (from < to) {
             val open = openingTag.matchAt(line, from) ?: break
-            val close = "</" + open.groupValues[1] + ">"
-            val closing = line.indexOf(close, from, ignoreCase = true)
+            val tagName = open.groupValues[1]
+            val closing = matchingClosingTagIndex(line, tagName, open.range.last + 1, to)
             if (closing >= 0) {
-                if (closing + close.length != to) break
+                val closeEnd = line.indexOf('>', closing) + 1
+                if (closeEnd != to) break
                 to = closing
             }
             from = open.range.last + 1
@@ -113,6 +114,30 @@ internal object DesktopSubtitleRtlFix {
             }
         }
         return lines
+    }
+
+    private fun matchingClosingTagIndex(line: String, tagName: String, start: Int, end: Int): Int {
+        var depth = 1
+        var pos = start
+        while (pos < end) {
+            val lt = line.indexOf('<', pos)
+            if (lt < 0 || lt >= end) return -1
+            val gt = line.indexOf('>', lt + 1)
+            if (gt < 0 || gt >= end) return -1
+            if (line[lt + 1] == '/') {
+                if (line.substring(lt + 2, gt).trim().equals(tagName, ignoreCase = true)) {
+                    depth--
+                    if (depth == 0) return lt
+                }
+            } else if (line[gt - 1] != '/') {
+                val open = openingTag.matchAt(line, lt)
+                if (open != null && open.range.last == gt && open.groupValues[1].equals(tagName, ignoreCase = true)) {
+                    depth++
+                }
+            }
+            pos = gt + 1
+        }
+        return -1
     }
 
     private val metadataHeaders = setOf("WEBVTT", "STYLE", "REGION", "NOTE")

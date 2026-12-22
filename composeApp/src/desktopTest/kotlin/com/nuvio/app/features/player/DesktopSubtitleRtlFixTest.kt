@@ -1,5 +1,6 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.features.autosync.SubtitleCharsetDetector
 import com.nuvio.app.features.streams.StreamSubtitle
 import com.sun.net.httpserver.HttpServer
 import java.io.File
@@ -124,6 +125,38 @@ class DesktopSubtitleRtlFixTest {
             loader.clear()
             server.stop(0)
         }
+    }
+
+    @Test
+    fun nestedSameNameTagsKeepWholeLineMarkupOutsideDirectionalControls() {
+        val open = "<font face=\"Adobe Arabic\"><font size=\"26\"><b>"
+        val close = "</b></font></font>"
+        val input = "1\n$timing\n$open.فريرن$close\n\n2\n00:03:16,000 --> 00:03:18,000\n$open!يا للانتهازية$close\n\n3\n00:03:19,000 --> 00:03:21,000\n$open.انتهى كل شيء$close\n"
+        val expected = "1\n$timing\n$open${wrapped("فريرن.")}$close\n\n2\n00:03:16,000 --> 00:03:18,000\n$open${wrapped("يا للانتهازية!")}$close\n\n3\n00:03:19,000 --> 00:03:21,000\n$open${wrapped("انتهى كل شيء.")}$close\n"
+        assertEquals(expected, DesktopSubtitleRtlFix.repair(input))
+        assertSame(expected, DesktopSubtitleRtlFix.repair(expected))
+    }
+
+    @Test
+    fun doubleEncodedArabicUtf8IncludingC1BytesIsRecovered() {
+        val original = "1\n$timing\n<font face=\"Adobe Arabic\"><font size=\"26\"><b>.فريرن، انتهى كل شيء</b></font></font>\n"
+        val utf8Bytes = original.encodeToByteArray()
+        val mojibake = buildString(utf8Bytes.size) {
+            for (b in utf8Bytes) {
+                val u = b.toInt() and 0xFF
+                append(
+                    when (u) {
+                        0x81, 0x8D, 0x8F, 0x90, 0x9D -> u.toChar()
+                        else -> String(byteArrayOf(b), Charset.forName("windows-1252"))
+                    }
+                )
+            }
+        }
+        val decoded = SubtitleCharsetDetector.decode(mojibake.encodeToByteArray(), languageHint = "ara")
+        assertEquals(original, decoded)
+        // Normal UTF-8 Western European text must remain untouched.
+        val french = "1\n$timing\nCafé déjà vu — ça va ?"
+        assertEquals(french, SubtitleCharsetDetector.decode(french.encodeToByteArray(), languageHint = "fra"))
     }
 
     @Test
