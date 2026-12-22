@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
- * Looks after the per-user class archive (AppCDS) that Windows releases start with.
+ * Looks after the per-user class archive (AppCDS) that Windows and Linux releases start with.
  *
  * The JVM writes the archive when the app closes for the first time and maps it on later starts,
  * which skips parsing and verifying the app's classes. The packaged launcher passes the path,
@@ -73,8 +73,8 @@ internal object DesktopClassArchive {
      * Without an answer the archive stays: the app starts either way.
      */
     private fun isUsableByJvm(archive: Path, classPath: String): Boolean {
-        val java = Paths.get(System.getProperty("java.home"), "bin", "java.exe")
-        if (!Files.isRegularFile(java)) return true
+        val bin = Paths.get(System.getProperty("java.home"), "bin")
+        val java = listOf("java.exe", "java").map(bin::resolve).firstOrNull { Files.isRegularFile(it) } ?: return true
         val process = ProcessBuilder(
             java.toString(),
             // Fail instead of starting without the archive.
@@ -100,6 +100,7 @@ internal object DesktopClassArchive {
         val digest = MessageDigest.getInstance("SHA-256")
         classPath.forEach { jar ->
             val file = jar.toFile()
+            // Not the folder: an AppImage is mounted somewhere else on every start.
             digest.update("${file.name}|${file.length()}|${file.lastModified()}\n".encodeToByteArray())
         }
         return digest.digest().joinToString("") { byte -> "%02x".format(byte) }

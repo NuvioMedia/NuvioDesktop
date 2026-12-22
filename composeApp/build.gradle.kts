@@ -15,6 +15,7 @@ import org.gradle.language.jvm.tasks.ProcessResources
 import org.gradle.process.ExecOperations
 import org.jetbrains.compose.desktop.application.dsl.AotMode
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 import org.gradle.process.CommandLineArgumentProvider
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -1614,10 +1615,10 @@ compose.desktop {
             isEnabled.set(false)
         }
 
-        // Windows releases start from a class archive (AppCDS) that the JVM records when the app
-        // closes for the first time. This also puts the JDK's own archive, which it builds on, in
-        // the runtime. See userClassArchive for where the app's archive goes.
-        if (isWindowsHost) {
+        // Windows and Linux releases start from a class archive (AppCDS) that the JVM records when
+        // the app closes for the first time. This also puts the JDK's own archive, which it builds
+        // on, in the runtime. See ReleaseImage for where the app's archive goes.
+        if (isWindowsHost || isLinuxHost) {
             buildTypes.release.aot {
                 mode = AotMode.AppCdsAuto
             }
@@ -1634,19 +1635,29 @@ tasks.withType<AbstractJPackageTask>()
 // The Compose plugin points the archive at the app folder, which a normal user cannot write to
 // once installed. The launcher expands environment variables, so keep it with the user's other
 // Nuvio cache files, one per version. See DesktopClassArchive for its upkeep.
-if (isWindowsHost) {
-    val userClassArchive = "\$LOCALAPPDATA\\Nuvio\\ClassArchive\\$desktopReleaseVersionName.jsa"
-    val launcherConfig = layout.buildDirectory.file("compose/binaries/main-release/app/Nuvio/app/Nuvio.cfg")
-    // The MSI is made from this folder.
-    tasks.matching { it.name == "createReleaseDistributable" }.configureEach {
+if (isWindowsHost || isLinuxHost) {
+    val userClassArchive = if (isWindowsHost) {
+        "\$LOCALAPPDATA\\Nuvio\\ClassArchive\\$desktopReleaseVersionName.jsa"
+    } else {
+        "\$HOME/.cache/nuvio/ClassArchive/$desktopReleaseVersionName.jsa"
+    }
+    val appFolder = if (isWindowsHost) "app" else "lib/app"
+    val launcherConfig = layout.buildDirectory.file("compose/binaries/main-release/app/Nuvio/$appFolder/Nuvio.cfg")
+    val appImageTask = "packageReleaseAppImage"
+    tasks.matching { it.name == "createReleaseDistributable" || it.name == appImageTask }.configureEach {
         doLast {
             ReleaseImage.prepare(launcherConfig.get().asFile, userClassArchive)
         }
     }
+    // The AppImage task makes the app folder again, by default with a runtime of its own that has
+    // no JDK class archive to build on.
+    tasks.withType<AbstractJPackageTask>().matching { it.name == appImageTask }.configureEach {
+        runtimeImage.set(tasks.named<AbstractJLinkTask>("createReleaseRuntimeImage").flatMap { it.destinationDir })
+    }
 }
 
 object ReleaseImage {
-    private const val CLASS_PATH = "app.classpath=\$APPDIR\\"
+    private val CLASS_PATH = "app.classpath=\$APPDIR${File.separator}"
     private const val ARCHIVE = "java-options=-XX:SharedArchiveFile="
     private const val MERGED_JAR = "Nuvio-app.jar"
 
