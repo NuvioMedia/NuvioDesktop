@@ -12,6 +12,7 @@ import com.nuvio.app.features.player.PlayerControlSubtitleCueItem
 import com.nuvio.app.features.player.PlayerControlSubtitleLanguageItem
 import com.nuvio.app.features.player.PlayerControlSubtitleOptionItem
 import com.nuvio.app.features.player.AudioTrack
+import com.nuvio.app.features.player.DesktopSubtitleLoader
 import com.nuvio.app.features.player.ParentalWarning
 import com.nuvio.app.features.player.PlayerControlsAction
 import com.nuvio.app.features.player.PlayerControlsState
@@ -75,6 +76,7 @@ internal class NativePlayerController(
     private val createWaitTimeoutMs: Long = 5_000L,
     private val releaseTimeoutMs: Long = 10_000L,
     private val onCreateWaitCompleted: () -> Unit = {},
+    private val subtitleLoader: DesktopSubtitleLoader = DesktopSubtitleLoader(),
 ) : PlayerEngineController {
     private companion object {
         val json = Json { ignoreUnknownKeys = true }
@@ -129,6 +131,10 @@ internal class NativePlayerController(
     private var pendingSubtitleDelayMs: Int? = null
     private var pendingSubtitleStyle: SubtitleStyleState? = null
     private var pendingUseLibass: Boolean = false
+    private val embeddedRtl = EmbeddedSubtitleRtlFix()
+    private var subtitleVisible = true
+    private var activeRtlOverlay: String? = null
+    private var subtitleFontName = "sans-serif"
     private var lastSentControlsStructureKey: NativeControlsStructureKey? = null
     private var onAction: (PlayerControlsAction) -> Boolean = { false }
     private var onEvent: (String, Double) -> Boolean = { _, _ -> false }
@@ -138,6 +144,16 @@ internal class NativePlayerController(
         val errorLog = MpvErrorLog()
         return object : NativePlayerEventSink {
             override fun onPlayerEvent(type: String, value: Double) {
+                if (type == "mpvSubtitleChanged") {
+                    SwingUtilities.invokeLater {
+                        if (!releaseRequested && pendingSource === source) {
+                            val current = handle.takeIf { it != 0L } ?: return@invokeLater
+                            embeddedRtl.update { NativePlayerBridge.stringProperty(current, it) }
+                            updateRtlOverlay(current)
+                        }
+                    }
+                    return
+                }
                 val logLine = errorLog.logLine()
                 val errorMessage = if (type == "mpvEndFileError") {
                     mpvEndFileErrorMessage(value.toInt(), logLine).also { message ->
@@ -585,6 +601,7 @@ internal class NativePlayerController(
     fun layoutNativeSubviews() {
         val current = handle.takeIf { it != 0L } ?: return
         NativePlayerBridge.layoutNativeSubviews(current)
+        if (activeRtlOverlay != null) updateRtlOverlay(current)
     }
 
     fun requestKeyboardFocus() {
@@ -990,6 +1007,7 @@ internal class NativePlayerController(
     }
 
     private fun invalidateForRelease() {
+        subtitleLoader.clear()
         cancelPendingAttachment()
         host.onCursorActivity = null
         onAction = { false }
@@ -1075,6 +1093,10 @@ internal class NativePlayerController(
     }
 
     private fun disposePlayerHandle() {
+        subtitleLoader.clear()
+        embeddedRtl.reset()
+        activeRtlOverlay = null
+        subtitleVisible = true
         synchronized(lifecycleLock) {
             if (releaseRequested) return
             val current = handle
@@ -1237,6 +1259,7 @@ internal class NativePlayerController(
     }
 
     override fun selectSubtitleTrack(index: Int) {
+        subtitleLoader.clear()
         val current = handle.takeIf { it != 0L } ?: return
         if (index < 0) {
             log.d { "selectSubtitleTrack off handle=$current" }
@@ -1257,16 +1280,20 @@ internal class NativePlayerController(
         log.d { "setSubtitleUri ${url.toPlaybackLogKey()} handle=$handle" }
         handle.takeIf { it != 0L }?.let { current ->
             NativePlayerBridge.clearExternalSubtitles(current)
-            NativePlayerBridge.addSubtitleUrl(current, url)
+            subtitleLoader.load(url) { path ->
+                if (handle == current && !releaseRequested) NativePlayerBridge.addSubtitleUrl(current, path)
+            }
         }
     }
 
     override fun clearExternalSubtitle() {
+        subtitleLoader.clear()
         log.d { "clearExternalSubtitle handle=$handle" }
         handle.takeIf { it != 0L }?.let(NativePlayerBridge::clearExternalSubtitles)
     }
 
     override fun clearExternalSubtitleAndSelect(trackIndex: Int) {
+        subtitleLoader.clear()
         val current = handle.takeIf { it != 0L } ?: return
         val trackId = if (trackIndex < 0) {
             -1
@@ -1282,8 +1309,31 @@ internal class NativePlayerController(
         applyPendingSubtitleSettings()
     }
 
+    private fun updateRtlOverlay(current: Long) {
+        val text = embeddedRtl.replacement
+        val surface = if (DesktopPlayerPictureInPicture.isEnabled) {
+            DesktopPlayerPictureInPicture.pipWindow?.videoHolderPanel
+                ?.takeIf { it.width > 0 && it.height > 0 }
+                ?: host
+        } else {
+            host
+        }
+        val overlay = if (subtitleVisible && text != null) {
+            (pendingSubtitleStyle ?: SubtitleStyleState.DEFAULT).rtlOverlay(text, surface.width, surface.height, subtitleFontName)
+        } else null
+        if (activeRtlOverlay == overlay) return
+        NativePlayerBridge.updateRtlSubtitle(current, overlay.orEmpty(), subtitleVisible)
+        activeRtlOverlay = overlay
+    }
+
     override fun setSubtitleVisible(visible: Boolean) {
-        handle.takeIf { it != 0L }?.let { NativePlayerBridge.setSubtitleVisible(it, visible) }
+        subtitleVisible = visible
+        val current = handle.takeIf { it != 0L } ?: return
+        if (embeddedRtl.replacement != null || activeRtlOverlay != null) {
+            updateRtlOverlay(current)
+        } else {
+            NativePlayerBridge.setSubtitleVisible(current, visible)
+        }
     }
 
     override fun setSubtitleDelayMs(delayMs: Int) {
@@ -1330,14 +1380,16 @@ internal class NativePlayerController(
             useLibass = useLibass,
             stripSdh = style.stripSdh,
         )
+        subtitleFontName = SubtitleFontResolver.mpvFontName(style.appearance.fontId)
         NativePlayerBridge.setSubtitleAppearance(
             handle = handle,
-            font = SubtitleFontResolver.mpvFontName(style.appearance.fontId),
+            font = subtitleFontName,
             fontsDir = SubtitleFontResolver.fontsDir(),
             shadowColor = shadow.color,
             shadowOffset = shadow.offset,
             shadowBlur = shadow.blur,
         )
+        updateRtlOverlay(handle)
     }
 
     private fun decodeTracks(readJson: (Long) -> String): List<NativeMpvTrack> {
@@ -1387,7 +1439,7 @@ private fun resolveTrackId(index: Int, tracks: List<NativeMpvTrack>): Int? =
         }
     } ?: tracks.getOrNull(index)?.id?.toIntOrNull()
 
-private fun Color.toMpvColorString(): String {
+internal fun Color.toMpvColorString(): String {
     val alphaInt = (alpha * 255f).toInt().coerceIn(0, 255)
     val redInt = (red * 255f).toInt().coerceIn(0, 255)
     val greenInt = (green * 255f).toInt().coerceIn(0, 255)
@@ -1401,12 +1453,12 @@ private fun Color.toMpvColorString(): String {
     }
 }
 
-private fun SubtitleStyleState.toMpvSubtitlePosition(): Int =
+internal fun SubtitleStyleState.toMpvSubtitlePosition(): Int =
     (100 - (bottomOffset / 2)).coerceIn(0, 150)
 
 private const val OUTLINED_SHADOW_OPACITY_SCALE = 0.47f
 
-private data class MpvSubtitleShadow(
+internal data class MpvSubtitleShadow(
     val color: String,
     val offset: Float,
     val blur: Float,
@@ -1414,7 +1466,7 @@ private data class MpvSubtitleShadow(
     val outlineSize: Float,
 )
 
-private fun SubtitleStyleState.toMpvSubtitleShadow(): MpvSubtitleShadow {
+internal fun SubtitleStyleState.toMpvSubtitleShadow(): MpvSubtitleShadow {
     val outlineSize = if (outlineEnabled) outlineWidth.toFloat() else 0f
     val outlineColor = outlineColor.toMpvColorString()
     if (!appearance.shadowEnabled) {
@@ -1439,7 +1491,7 @@ private fun SubtitleStyleState.toMpvSubtitleShadow(): MpvSubtitleShadow {
     )
 }
 
-private fun SubtitleStyleState.toMpvSubtitleFontSize(): Float =
+internal fun SubtitleStyleState.toMpvSubtitleFontSize(): Float =
     (fontSizeSp * 3f).coerceIn(18f, 120f)
 
 private fun Int.toHexByte(): String {

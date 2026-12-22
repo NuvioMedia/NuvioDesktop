@@ -1,5 +1,17 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.features.addons.httpGetTextWithHeaders
+import com.nuvio.app.features.autosync.AutomaticSubtitleSync
+import com.nuvio.app.isDesktop
+
+// Use the same byte-level charset detection as mpv playback before parsing or saving the text.
+internal suspend fun downloadPlayerSubtitle(url: String, headers: Map<String, String>, language: String?): String =
+    if (isDesktop && (url.startsWith("http://", true) || url.startsWith("https://", true))) {
+        AutomaticSubtitleSync.downloadSubtitleBody(url, headers, language)
+    } else {
+        httpGetTextWithHeaders(url, headers)
+    }
+
 /**
  * Platform-specific subtitle caching for external players.
  *

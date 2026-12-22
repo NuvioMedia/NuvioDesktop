@@ -5,8 +5,8 @@ import kotlin.math.max
 
 /**
  * AutoSync's subtitle cue parser (SRT, WebVTT, ASS/SSA and TTML), with cooperative cancellation
- * for long files. Nuvio TV's own [com.nuvio.tv.ui.screens.player.PlayerSubtitleCueParser] only
- * reads SRT and WebVTT, so AutoSync keeps this one to itself and leaves Nuvio's untouched.
+ * for long files. The player also uses the SRT parser so a missing blank line between
+ * cues does not merge their timestamps in the subtitle sync preview.
  */
 internal object AutoSyncSubtitleCueParser {
     private const val CANCELLATION_CHECK_INTERVAL = 64
@@ -123,7 +123,7 @@ internal object AutoSyncSubtitleCueParser {
     private fun lineEndAt(text: String, pos: Int, len: Int): Int =
         text.indexOf('\n', pos).let { if (it < 0) len else it }
 
-    private fun parseSrt(
+    internal fun parseSrt(
         text: String,
         cancellationCheck: (() -> Unit)? = null,
     ): List<SubtitleSyncCue> {
@@ -674,7 +674,7 @@ internal object AutoSyncSubtitleCueParser {
         return -1
     }
 
-    private fun parseStartEndTimeMsRange(text: String, start: Int, end: Int): Pair<Long, Long>? {
+    internal fun parseStartEndTimeMsRange(text: String, start: Int, end: Int): Pair<Long, Long>? {
         val arrow = indexOfArrow(text, start, end)
         if (arrow < 0) return null
         // Preserve `split("-->").size == 2`: reject lines with multiple arrows.

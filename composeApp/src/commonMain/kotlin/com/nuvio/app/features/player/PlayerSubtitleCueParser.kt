@@ -1,5 +1,6 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.features.autosync.AutoSyncSubtitleCueParser
 import kotlin.math.max
 
 object PlayerSubtitleCueParser {
@@ -11,7 +12,7 @@ object PlayerSubtitleCueParser {
             SubtitleFormatHint.WebVtt -> parseVtt(cleanedText)
             SubtitleFormatHint.Ass -> parseAss(cleanedText)
             SubtitleFormatHint.Ttml -> parseTtml(cleanedText)
-            SubtitleFormatHint.Srt -> parseSrt(cleanedText)
+            SubtitleFormatHint.Srt -> AutoSyncSubtitleCueParser.parseSrt(cleanedText)
         }
     }
 
@@ -19,7 +20,7 @@ object PlayerSubtitleCueParser {
         val cleanedText = cleanText(rawText)
         return when (detectSubtitleFormat(sourceUrl, cleanedText)) {
             SubtitleFormatHint.WebVtt -> parseVtt(cleanedText)
-            SubtitleFormatHint.Srt -> parseSrt(cleanedText)
+            SubtitleFormatHint.Srt -> AutoSyncSubtitleCueParser.parseSrt(cleanedText)
             SubtitleFormatHint.Ass, SubtitleFormatHint.Ttml -> emptyList()
         }
     }
@@ -64,32 +65,6 @@ object PlayerSubtitleCueParser {
                 SubtitleFormatHint.Ttml
             else -> SubtitleFormatHint.Srt
         }
-    }
-
-    private fun parseSrt(text: String): List<SubtitleSyncCue> {
-        val blocks = text.split(Regex("""\n\s*\n"""))
-        val cues = mutableListOf<SubtitleSyncCue>()
-        for (block in blocks) {
-            val lines = block
-                .lines()
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-            if (lines.isEmpty()) continue
-
-            var index = 0
-            if (lines[index].all { it.isDigit() } && index + 1 < lines.size) {
-                index++
-            }
-            val timing = lines.getOrNull(index) ?: continue
-            if (!timing.contains("-->")) continue
-            val (startTimeMs, endTimeMs) = parseStartEndTimeMs(timing) ?: continue
-            if (endTimeMs - startTimeMs <= 0) continue
-            val textLines = lines.drop(index + 1)
-            val cueText = normalizeCueText(textLines.joinToString("\n"))
-            if (cueText.isBlank()) continue
-            cues += SubtitleSyncCue(startTimeMs = startTimeMs, endTimeMs = endTimeMs, text = cueText)
-        }
-        return cues
     }
 
     private fun parseVtt(text: String): List<SubtitleSyncCue> {

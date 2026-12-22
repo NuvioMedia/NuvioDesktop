@@ -125,6 +125,7 @@ internal object NativePlayerBridge {
     external fun macosVideoApplications(): Array<String>
     external fun setMacosWindowFullscreen(windowViewPtr: Long, fullscreen: Boolean)
 
+    external fun updateRtlSubtitle(handle: Long, text: String, visible: Boolean)
     external fun setSubtitleVisible(handle: Long, visible: Boolean)
     external fun setSubtitleDelayMs(handle: Long, delayMs: Int)
     external fun applySubtitleStyle(

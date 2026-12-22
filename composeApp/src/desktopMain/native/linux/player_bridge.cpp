@@ -48,6 +48,8 @@ static bool nuvioDebug() {
 #define NUVIO_ERR(...) do { fprintf(stderr, "[nuvio-bridge %8ld] ", (long)(g_get_monotonic_time() / 1000)); fprintf(stderr, __VA_ARGS__); fputc('\n', stderr); fflush(stderr); } while (0)
 #define NUVIO_LOG(...) do { if (nuvioDebug()) { NUVIO_ERR(__VA_ARGS__); } } while (0)
 
+#include "../rtl_subtitles.h"
+
 namespace {
 
 JavaVM *gVm = nullptr;
@@ -1820,6 +1822,11 @@ void runEventLoop(Player *player) {
         mpv_event *event = mpv_wait_event(player->mpv, 0.05);
         if (!event || event->event_id == MPV_EVENT_NONE) continue;
         switch (event->event_id) {
+            case MPV_EVENT_PROPERTY_CHANGE:
+                if (event->reply_userdata == kSubtitleTextChanged || event->reply_userdata == kSubtitleTrackChanged) {
+                    sendPlayerEvent(env, player, "mpvSubtitleChanged", 0);
+                }
+                break;
             case MPV_EVENT_COMMAND_REPLY:
                 if ((event->reply_userdata >> 32) == kOverlayReplyTag) {
                     // Rebuild the full sequence number from its low 32 bits.
@@ -2162,6 +2169,7 @@ JNIEXPORT jlong JNICALL NP(create)(
     }
 
     player->running.store(true);
+    observeSubtitleText(player->mpv, mpv_observe_property);
     player->eventThread = std::thread(runEventLoop, player);
 
     player->audioErrorSeen.store(false);
@@ -2396,6 +2404,11 @@ JNIEXPORT void JNICALL NP(clearExternalSubtitlesAndSelect)(JNIEnv *, jobject, jl
     int64_t id = trackId;
     if (trackId < 0) mpv_set_property_string(p->mpv, "sid", "no");
     else mpv_set_property(p->mpv, "sid", MPV_FORMAT_INT64, &id);
+}
+
+JNIEXPORT void JNICALL NP(updateRtlSubtitle)(JNIEnv *env, jobject, jlong handle, jstring text, jboolean visible) {
+    Player *p = asPlayer(handle);
+    if (p) setRtlSubtitle(p->mpv, mpv_command, mpv_set_property_string, jstringToUtf8(env, text).c_str(), visible == JNI_TRUE);
 }
 
 JNIEXPORT void JNICALL NP(setSubtitleVisible)(JNIEnv *, jobject, jlong handle, jboolean visible) {

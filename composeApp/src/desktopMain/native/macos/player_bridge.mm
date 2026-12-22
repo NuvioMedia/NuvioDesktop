@@ -11,6 +11,7 @@
 
 #include <jni.h>
 #include <mpv/client.h>
+#include "../rtl_subtitles.h"
 #include <mpv/render.h>
 #include <mpv/render_gl.h>
 
@@ -169,6 +170,7 @@ static jstring javaStringFromNSString(JNIEnv *env, NSString *value) {
 - (void)removeExternalSubtitles;
 - (void)removeExternalSubtitlesAndSelect:(int)trackId;
 - (void)setSubtitleDelayMs:(int)delayMs;
+- (void)updateRtlSubtitle:(NSString *)text visible:(BOOL)visible;
 - (void)setSubtitleVisible:(BOOL)visible;
 - (void)applySubtitleStyleWithTextColor:(NSString *)textColor
                         backgroundColor:(NSString *)backgroundColor
@@ -2268,6 +2270,7 @@ static void nuvioMpvWakeup(void *ctx) {
     mpv_handle *mpv = _mpv;
     if (!mpv) return;
     _mpvDrainStopped.store(false);
+    observeSubtitleText(mpv, mpv_observe_property);
     mpv_observe_property(mpv, 2, "current-ao", MPV_FORMAT_STRING);
     mpv_observe_property(mpv, 3, "current-tracks/sub/codec", MPV_FORMAT_STRING);
     mpv_set_wakeup_callback(mpv, nuvioMpvWakeup, (__bridge void *)self);
@@ -2328,6 +2331,8 @@ static void nuvioMpvWakeup(void *ctx) {
                     }
                 } else if (event->reply_userdata == 3) {
                     [self syncSubtitleTrackOverride];
+                } else if (event->reply_userdata == kSubtitleTextChanged || event->reply_userdata == kSubtitleTrackChanged) {
+                    [self sendPlayerEvent:@"mpvSubtitleChanged" value:0];
                 }
                 break;
             }
@@ -2618,6 +2623,10 @@ static void nuvioMpvWakeup(void *ctx) {
     } else {
         [self setStringProperty:"sid" value:@"no"];
     }
+}
+
+- (void)updateRtlSubtitle:(NSString *)text visible:(BOOL)visible {
+    setRtlSubtitle(_mpv, mpv_command, mpv_set_property_string, text.UTF8String, visible);
 }
 
 - (void)setSubtitleVisible:(BOOL)visible {
@@ -3822,7 +3831,7 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_stringProperty(
     const char *chars = env->GetStringUTFChars(name, nullptr);
     NSString *value = [player stringProperty:chars fallback:@""];
     env->ReleaseStringUTFChars(name, chars);
-    return env->NewStringUTF(value.UTF8String);
+    return javaStringFromNSString(env, value);
 }
 
 extern "C" JNIEXPORT jstring JNICALL
@@ -3919,6 +3928,18 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_clearExternalSubti
     MpvWebPlayer *player = (__bridge MpvWebPlayer *)(void *)(intptr_t)handle;
     runOnMainAsync(^{
         [player removeExternalSubtitlesAndSelect:(int)trackId];
+    });
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_updateRtlSubtitle(
+    JNIEnv *env, jobject, jlong handle, jstring text, jboolean visible
+) {
+    if (handle == 0) return;
+    NSString *cue = [NSString stringWithUTF8String:jstringToString(env, text).c_str()];
+    MpvWebPlayer *player = (__bridge MpvWebPlayer *)(void *)(intptr_t)handle;
+    runOnMainAsync(^{
+        [player updateRtlSubtitle:cue visible:visible == JNI_TRUE];
     });
 }
 

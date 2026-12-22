@@ -2,6 +2,7 @@ package com.nuvio.app.features.player
 
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.features.addons.desktopHttpClient
+import com.nuvio.app.features.autosync.SubtitleCharsetDetector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -27,14 +28,15 @@ actual object SubtitleCacheProvider {
             val text = client.newCall(request).execute().use { response ->
                 val body = response.body ?: return null
                 if (!response.isSuccessful || body.source().request(4L * 1024 * 1024)) return null
-                body.string()
+                SubtitleCharsetDetector.decode(body.bytes(), languageHint = subtitle.lang)
             }
             if (PlayerSubtitleCueParser.parse(text, subtitle.url).isEmpty()) return null
             val extension = PlayerSubtitleCueParser.fileExtension(text, subtitle.url)
             val directory = Files.createDirectories(DesktopStorage.cacheDir.resolve("external-subtitles"))
             val file = Files.createTempFile(directory, "track-", ".$extension")
             file.toFile().deleteOnExit()
-            Files.writeString(file, text)
+            val body = if (extension == "srt" || extension == "vtt") DesktopSubtitleRtlFix.repair(text) else text
+            Files.writeString(file, body)
             subtitle.copy(url = file.toUri().toASCIIString())
         }.getOrNull()
     }

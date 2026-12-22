@@ -40,6 +40,7 @@ import com.nuvio.app.features.player.desktop.desktopFullscreenChanges
 import com.nuvio.app.features.audiosync.createDesktopAudioSyncFallback
 import com.nuvio.app.features.autosync.AutoSyncMpvCoordinator
 import com.nuvio.app.features.autosync.DesktopAutoSyncMpvPlatform
+import com.nuvio.app.features.streams.StreamSubtitle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
@@ -139,12 +140,20 @@ private fun NativePlayerSurface(
 ) {
     val platformDensity = LocalNuvioPlatformDensity.current
     val host = remember { NativePlayerHost() }
-    val controller = remember(host) { NativePlayerController(host) }
+    val latestExternalSubtitles = rememberUpdatedState(externalSubtitles)
+    val autoSyncScope = rememberCoroutineScope()
+    val controller = remember(host, autoSyncScope) {
+        val subtitles = DesktopSubtitleLoader(autoSyncScope) { url ->
+            latestExternalSubtitles.value.firstOrNull { it.url == url }
+                ?: SubtitleRepository.addonSubtitles.value.firstOrNull { it.url == url }?.let {
+                    StreamSubtitle(url, it.language)
+                }
+        }
+        NativePlayerController(host, subtitleLoader = subtitles)
+    }
     val hostFirstPaintComplete = remember { mutableStateOf(false) }
     val hostFirstFullSizePaintComplete = remember { mutableStateOf(false) }
     val playbackHeaders = remember(sourceHeaders) { sanitizePlaybackHeaders(sourceHeaders) }
-    val latestExternalSubtitles = rememberUpdatedState(externalSubtitles)
-    val autoSyncScope = rememberCoroutineScope()
     val autoSyncCoordinator = remember(sourceUrl, playbackHeaders, autoSyncScope) {
         val subtitleHeaders: (String) -> Map<String, String> = { subtitleUrl ->
             latestExternalSubtitles.value
