@@ -102,6 +102,8 @@ import nuvio.composeapp.generated.resources.hero_mark_unwatched
 import nuvio.composeapp.generated.resources.hero_mark_watched
 import nuvio.composeapp.generated.resources.hero_remove_from_library
 import nuvio.composeapp.generated.resources.home_view_details
+import nuvio.composeapp.generated.resources.media_movie
+import nuvio.composeapp.generated.resources.media_series
 import nuvio.composeapp.generated.resources.poster_logo_content_description
 import nuvio.composeapp.generated.resources.tracking_lists_update_failed
 import org.jetbrains.compose.resources.stringResource
@@ -624,9 +626,14 @@ private fun HomePosterPreviewCard(
     }
 }
 
+@Composable
 private fun MetaPreview.previewMetadataLine(): String =
     buildList {
-        add(type.replaceFirstChar(Char::uppercase))
+        when (type.trim().lowercase()) {
+            "movie" -> add(stringResource(Res.string.media_movie))
+            "series" -> add(stringResource(Res.string.media_series))
+            else -> add(type.replaceFirstChar(Char::uppercase))
+        }
         releaseInfo
             ?.takeIf { it.isNotBlank() }
             ?.let(::formatReleaseDateForDisplay)
