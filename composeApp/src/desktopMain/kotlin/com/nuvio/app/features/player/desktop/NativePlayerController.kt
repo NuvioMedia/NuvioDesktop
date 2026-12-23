@@ -2,6 +2,8 @@ package com.nuvio.app.features.player.desktop
 
 import androidx.compose.ui.graphics.Color
 import co.touchlab.kermit.Logger
+import com.nuvio.app.features.player.AUDIO_DELAY_MAX_MS
+import com.nuvio.app.features.player.AUDIO_DELAY_MIN_MS
 import com.nuvio.app.features.player.PlayerControlAddonSubtitleItem
 import com.nuvio.app.features.player.PlayerControlEpisodeItem
 import com.nuvio.app.features.player.PlayerControlFilterItem
@@ -127,6 +129,7 @@ internal class NativePlayerController(
     @Volatile
     private var currentVolumeLevel = rememberedVolumeLevel.coerceDesktopPlayerVolumeLevel()
     private var pendingSubtitleDelayMs: Int? = null
+    private var pendingAudioDelayMs = 0
     private var pendingSubtitleStyle: SubtitleStyleState? = null
     private var pendingUseLibass: Boolean = false
     private var lastSentControlsStructureKey: NativeControlsStructureKey? = null
@@ -455,6 +458,7 @@ internal class NativePlayerController(
                         if (currentNowPlayingTitle.isNotEmpty() || currentArtworkUrl.isNotEmpty()) {
                             setNowPlayingMetadata(currentNowPlayingTitle, currentNowPlayingSubtitle, currentArtworkUrl)
                         }
+                        setAudioDelayMs(pendingAudioDelayMs)
                         applyPendingSubtitleSettings()
                     }
                 }.onFailure { error ->
@@ -1291,6 +1295,14 @@ internal class NativePlayerController(
         pendingSubtitleDelayMs = clamped
         handle.takeIf { it != 0L }?.let { current ->
             NativePlayerBridge.setSubtitleDelayMs(current, clamped)
+        }
+    }
+
+    // Only the stream's own delay reaches this: supportsAudioDelay stays false, so there is no manual control.
+    override fun setAudioDelayMs(delayMs: Int) {
+        pendingAudioDelayMs = delayMs.coerceIn(AUDIO_DELAY_MIN_MS, AUDIO_DELAY_MAX_MS)
+        handle.takeIf { it != 0L }?.let { current ->
+            NativePlayerBridge.setAudioDelayMs(current, pendingAudioDelayMs)
         }
     }
 

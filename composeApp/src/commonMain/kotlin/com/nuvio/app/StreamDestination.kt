@@ -216,6 +216,8 @@ internal fun StreamDestination(
                 contentLanguage = resolveLaunchContentLanguage(),
                 addonLogo = stream.addonLogo,
                 streamDescription = stream.streamSubtitle,
+                audioDelayMs = stream.behaviorHints.audioDelayMs,
+                audioDelayLanguage = stream.behaviorHints.audioDelayLanguage,
             )
         }
         val playerLaunch = PlayerLaunch(
@@ -408,6 +410,8 @@ internal fun StreamDestination(
                         filename = cached.filename,
                         videoSize = cached.videoSize,
                         bingeGroup = cached.bingeGroup,
+                        audioDelayMs = cached.audioDelayMs,
+                        audioDelayLanguage = cached.audioDelayLanguage,
                     ),
                 )
                 requestOrOpenP2pStream(
@@ -468,6 +472,8 @@ internal fun StreamDestination(
                         videoSize = cached.videoSize,
                         bingeGroup = cached.bingeGroup,
                         clearKeys = cached.clearKeys,
+                        audioDelayMs = cached.audioDelayMs,
+                        audioDelayLanguage = cached.audioDelayLanguage,
                     ),
                 ),
                 sourceFromLinkCache = true,
@@ -660,6 +666,8 @@ internal fun StreamDestination(
                 addonLogo = stream.addonLogo,
                 streamDescription = stream.streamSubtitle,
                 clearKeys = stream.behaviorHints.clearKeys,
+                audioDelayMs = stream.behaviorHints.audioDelayMs,
+                audioDelayLanguage = stream.behaviorHints.audioDelayLanguage,
             )
         }
         val playerLaunch = PlayerLaunch(
@@ -909,6 +917,8 @@ internal fun StreamDestination(
                 addonLogo = stream.addonLogo,
                 streamDescription = stream.streamSubtitle,
                 clearKeys = stream.behaviorHints.clearKeys,
+                audioDelayMs = stream.behaviorHints.audioDelayMs,
+                audioDelayLanguage = stream.behaviorHints.audioDelayLanguage,
             )
         }
         val playerLaunch = PlayerLaunch(

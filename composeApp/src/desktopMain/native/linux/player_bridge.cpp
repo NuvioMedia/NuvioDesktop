@@ -2408,6 +2408,11 @@ JNIEXPORT void JNICALL NP(setSubtitleDelayMs)(JNIEnv *, jobject, jlong handle, j
     if (p) mpvSetDouble(p->mpv, "sub-delay", delayMs / 1000.0);
 }
 
+JNIEXPORT void JNICALL NP(setAudioDelayMs)(JNIEnv *, jobject, jlong handle, jint delayMs) {
+    Player *p = asPlayer(handle);
+    if (p) mpvSetDouble(p->mpv, "audio-delay", delayMs / 1000.0);
+}
+
 JNIEXPORT void JNICALL NP(applySubtitleStyle)(
     JNIEnv *env, jobject, jlong handle, jstring textColor, jstring backgroundColor,
     jstring outlineColor, jfloat outlineSize, jboolean bold, jfloat fontSize, jint subPos,

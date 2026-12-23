@@ -169,6 +169,7 @@ static jstring javaStringFromNSString(JNIEnv *env, NSString *value) {
 - (void)removeExternalSubtitles;
 - (void)removeExternalSubtitlesAndSelect:(int)trackId;
 - (void)setSubtitleDelayMs:(int)delayMs;
+- (void)setAudioDelayMs:(int)delayMs;
 - (void)setSubtitleVisible:(BOOL)visible;
 - (void)applySubtitleStyleWithTextColor:(NSString *)textColor
                         backgroundColor:(NSString *)backgroundColor
@@ -2632,6 +2633,13 @@ static void nuvioMpvWakeup(void *ctx) {
     mpv_set_property(_mpv, "sub-delay", MPV_FORMAT_DOUBLE, &delaySeconds);
 }
 
+- (void)setAudioDelayMs:(int)delayMs {
+    if (!_mpv) return;
+    int clamped = MAX(-60000, MIN(60000, delayMs));
+    double delaySeconds = (double)clamped / 1000.0;
+    mpv_set_property(_mpv, "audio-delay", MPV_FORMAT_DOUBLE, &delaySeconds);
+}
+
 - (void)applySubtitleAppearanceWithFont:(NSString *)font
                               fontsDir:(NSString *)fontsDir
                            shadowColor:(NSString *)shadowColor
@@ -3947,6 +3955,20 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setSubtitleDelayMs
     MpvWebPlayer *player = (__bridge MpvWebPlayer *)(void *)(intptr_t)handle;
     runOnMainAsync(^{
         [player setSubtitleDelayMs:(int)delayMs];
+    });
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setAudioDelayMs(
+    JNIEnv * /* env */,
+    jobject /* bridge */,
+    jlong handle,
+    jint delayMs
+) {
+    if (handle == 0) return;
+    MpvWebPlayer *player = (__bridge MpvWebPlayer *)(void *)(intptr_t)handle;
+    runOnMainAsync(^{
+        [player setAudioDelayMs:(int)delayMs];
     });
 }
 

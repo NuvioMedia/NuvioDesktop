@@ -379,7 +379,10 @@ internal class PlayerScreenRuntime(
     var subtitleFontImportToken by mutableStateOf(0)
     var subtitleFontsRevision by mutableStateOf(0)
     var subtitleFontImportFailed by mutableStateOf(false)
-    var audioDelayMs by mutableStateOf(0)
+    var audioDelayParts by mutableStateOf(AudioDelayParts())
+    val audioDelayMs: Int get() = audioDelayParts.totalMs
+    /** Offset of the selected embedded subtitle, kept apart from the user's delay, which is saved per video. */
+    var streamSubtitleOffsetMs by mutableStateOf(0)
     var audioOutputKey: String? = null
     var audioAmplificationDb by mutableStateOf(0)
     var centerMixLevelDb by mutableStateOf(0)
