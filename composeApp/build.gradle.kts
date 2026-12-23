@@ -850,6 +850,10 @@ val windowsPlayerBridgeCommand = if (missingWindowsPlayerBridgeInputs.isNotEmpty
         "Shell32.lib",
         "D3d11.lib",
     ).joinToString(" ")
+    windowsCompilerCommand(compileCommand, windowsPlayerBridgeScript.get().asFile)
+}
+
+fun windowsCompilerCommand(compileCommand: String, script: File): List<String> {
     val powershellCompileCommand = compileCommand.replace("\"", "__DQ__")
     val powershellCommand = """
         ${'$'}ErrorActionPreference = 'Stop'
@@ -866,7 +870,7 @@ val windowsPlayerBridgeCommand = if (missingWindowsPlayerBridgeInputs.isNotEmpty
           exit 1
         }
         ${'$'}vcvars = ([string]${'$'}vcvars).Trim()
-        ${'$'}bat = ${psSingleQuote(windowsPlayerBridgeScript.get().asFile.absolutePath)}
+        ${'$'}bat = ${psSingleQuote(script.absolutePath)}
         ${'$'}compile = ${psSingleQuote(powershellCompileCommand)}.Replace('__DQ__', ${'$'}dq)
         ${'$'}lines = @(
           '@echo off',
@@ -881,7 +885,7 @@ val windowsPlayerBridgeCommand = if (missingWindowsPlayerBridgeInputs.isNotEmpty
         ${'$'}code = ${'$'}LASTEXITCODE
         if (${'$'}code -ne 0) { exit ${'$'}code }
     """.trimIndent()
-    listOf(
+    return listOf(
         "powershell",
         "-NoProfile",
         "-ExecutionPolicy",
@@ -1668,6 +1672,25 @@ fun publishMacosDmgArtifact(dmg: File) {
     logger.lifecycle("Published macOS DMG artifact: ${publishedDmg.absolutePath}")
 }
 
+val windowsInstallerDir = layout.projectDirectory.dir("src/desktopMain/native/windows/installer")
+val windowsUpgradeDll = layout.buildDirectory.file("native/windows/installer/upgrade.dll")
+val buildWindowsUpgradeAction = tasks.register<Exec>("buildWindowsUpgradeAction") {
+    enabled = isWindowsHost
+    val source = windowsInstallerDir.file("upgrade.cpp").asFile
+    val dll = windowsUpgradeDll.get().asFile
+    inputs.file(source)
+    outputs.file(dll)
+    workingDir(dll.parentFile)
+    doFirst { dll.parentFile.mkdirs() }
+    commandLine(
+        windowsCompilerCommand(
+            "cl /nologo /LD /MT /O2 /EHsc /W4 /WX /std:c++17 /DUNICODE /D_UNICODE " +
+                "${cmdQuote(source.absolutePath)} /Feupgrade.dll /link /INCREMENTAL:NO Msi.lib Advapi32.lib",
+            dll.parentFile.resolve("build.bat"),
+        )
+    )
+}
+
 fun publishWindowsMsiOutput(release: Boolean) {
     if (!isWindowsHost) return
 
@@ -1675,12 +1698,19 @@ fun publishWindowsMsiOutput(release: Boolean) {
     val outputDir = layout.buildDirectory.dir("compose/binaries/$distributionName/msi").get().asFile
     val finalMsi = outputDir.resolve("Nuvio-Windows-$windowsPlayerBridgeArch-$desktopReleaseVersionName.msi")
     val defaultMsi = outputDir.resolve("Nuvio-$desktopReleasePackageVersion.msi")
-    val sourceMsi = defaultMsi.takeIf { it.exists() }
-        ?: finalMsi.takeIf { it.exists() }
-        ?: error("Expected Windows MSI output in ${outputDir.absolutePath}")
+    check(defaultMsi.isFile) { "Missing Windows MSI: $defaultMsi" }
 
-    if (sourceMsi.canonicalFile != finalMsi.canonicalFile) {
-        sourceMsi.copyTo(finalMsi, overwrite = true)
+    try {
+        val result = ProcessBuilder(
+            "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+            "-File", windowsInstallerDir.file("prepare-msi.ps1").asFile.absolutePath,
+            "-Msi", defaultMsi.absolutePath,
+            "-UpgradeDll", windowsUpgradeDll.get().asFile.absolutePath,
+        ).inheritIO().start().waitFor()
+        check(result == 0) { "Windows installer safety checks failed" }
+        Files.move(defaultMsi.toPath(), finalMsi.toPath(), StandardCopyOption.REPLACE_EXISTING)
+    } finally {
+        Files.deleteIfExists(defaultMsi.toPath())
     }
 
     logger.lifecycle("Windows MSI artifact: ${finalMsi.absolutePath}")
@@ -1744,17 +1774,13 @@ tasks.matching { it.name == "notarizeReleaseDmg" }.configureEach {
     }
 }
 
-tasks.matching { it.name == "packageMsi" }.configureEach {
+tasks.matching { it.name == "packageMsi" || it.name == "packageReleaseMsi" }.configureEach {
     notCompatibleWithConfigurationCache("Windows MSI artifact publication uses script file operations.")
+    inputs.file(windowsInstallerDir.file("prepare-msi.ps1"))
+    dependsOn(buildWindowsUpgradeAction)
+    inputs.file(windowsUpgradeDll)
     doLast {
-        publishWindowsMsiOutput(release = false)
-    }
-}
-
-tasks.matching { it.name == "packageReleaseMsi" }.configureEach {
-    notCompatibleWithConfigurationCache("Windows MSI artifact publication uses script file operations.")
-    doLast {
-        publishWindowsMsiOutput(release = true)
+        publishWindowsMsiOutput(release = name == "packageReleaseMsi")
     }
 }
 
