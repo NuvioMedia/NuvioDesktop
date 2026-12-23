@@ -8,21 +8,26 @@ $installer = New-Object -ComObject WindowsInstaller.Installer
 $database = $installer.OpenDatabase($Msi, 1)
 
 function Invoke-Query($Sql, $Parameters = $null) {
-    $view = $database.OpenView($Sql)
+    $view = $null
     try {
-        if ($null -eq $Parameters) { $view.Execute() } else { $view.Execute($Parameters) }
+        $view = $database.OpenView($Sql)
+        if ($null -eq $Parameters) { [void]$view.Execute() } else { [void]$view.Execute($Parameters) }
         if ($Sql.StartsWith('SELECT')) {
-            while ($row = $view.Fetch()) { $row.StringData(1) }
+            while ($row = $view.Fetch()) {
+                $row.GetType().InvokeMember('StringData', 'GetProperty', $null, $row, @(1))
+            }
         }
+    } catch {
+        throw "MSI query failed for $Sql. $($_.Exception.Message)"
     } finally {
-        $view.Close()
+        if ($null -ne $view) { [void]$view.Close() }
     }
 }
 
 function Assert-Value($Sql, $Expected) {
     $values = @(Invoke-Query $Sql)
     if ($values.Count -ne 1 -or $values[0] -cne $Expected) {
-        throw "Unexpected MSI layout for $Sql"
+        throw "Unexpected MSI layout for $Sql. Expected $Expected, got $values"
     }
 }
 
@@ -46,9 +51,10 @@ Invoke-Query ('DELETE FROM `Registry` WHERE `Component_` = ''{0}''' -f $componen
 Invoke-Query ('DELETE FROM `FeatureComponents` WHERE `Component_` = ''{0}''' -f $component)
 Invoke-Query ('DELETE FROM `Component` WHERE `Component` = ''{0}''' -f $component)
 
-$binary = $installer.CreateRecord(1)
-$binary.SetStream(1, $UpgradeDll)
-Invoke-Query 'INSERT INTO `Binary` (`Name`, `Data`) VALUES (''UpgradeGuard'', ?)' $binary
+$binary = $installer.CreateRecord(2)
+$binary.GetType().InvokeMember('StringData', 'SetProperty', $null, $binary, @(1, 'UpgradeGuard'))
+$binary.SetStream(2, $UpgradeDll)
+Invoke-Query 'INSERT INTO `Binary` (`Name`, `Data`) VALUES (?, ?)' $binary
 Invoke-Query 'INSERT INTO `CustomAction` (`Action`, `Type`, `Source`, `Target`) VALUES (''DisableLegacyCleanup'', 3073, ''UpgradeGuard'', ''DisableLegacyCleanup'')'
 Invoke-Query 'INSERT INTO `InstallExecuteSequence` (`Action`, `Condition`, `Sequence`) VALUES (''DisableLegacyCleanup'', ''NOT Installed'', 1510)'
 Invoke-Query 'INSERT INTO `InstallExecuteSequence` (`Action`, `Condition`, `Sequence`) VALUES (''InstallExecute'', ''NOT Installed'', 1520)'

@@ -1701,13 +1701,15 @@ fun publishWindowsMsiOutput(release: Boolean) {
     check(defaultMsi.isFile) { "Missing Windows MSI: $defaultMsi" }
 
     try {
-        val result = ProcessBuilder(
+        val process = ProcessBuilder(
             "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
             "-File", windowsInstallerDir.file("prepare-msi.ps1").asFile.absolutePath,
             "-Msi", defaultMsi.absolutePath,
             "-UpgradeDll", windowsUpgradeDll.get().asFile.absolutePath,
-        ).inheritIO().start().waitFor()
-        check(result == 0) { "Windows installer safety checks failed" }
+        ).redirectErrorStream(true).start()
+        process.inputStream.bufferedReader().useLines { lines -> lines.forEach { logger.lifecycle(it) } }
+        val exitCode = process.waitFor()
+        check(exitCode == 0) { "Windows installer safety checks failed with exit code $exitCode" }
         Files.move(defaultMsi.toPath(), finalMsi.toPath(), StandardCopyOption.REPLACE_EXISTING)
     } finally {
         Files.deleteIfExists(defaultMsi.toPath())

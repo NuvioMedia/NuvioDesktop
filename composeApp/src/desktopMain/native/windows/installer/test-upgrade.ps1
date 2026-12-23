@@ -21,6 +21,7 @@ function Invoke-Installer($Operation, $Package, $Name, $Destination = '', $Expec
         Get-Content -LiteralPath $log -Tail 100
         throw "$Name returned $($process.ExitCode), expected $Expected"
     }
+    Write-Host "$Name returned the expected exit code $Expected"
 }
 
 function Assert-Preserved($Files) {
@@ -90,4 +91,5 @@ foreach ($version in '1.1.1', '1.1.44') {
     Invoke-Installer /x $Msi "remove-$version"
     Assert-Preserved ($files + $extra)
     if (Test-Path "$target\Nuvio.exe") { throw 'Uninstall left the application installed' }
+    Write-Host "Upgrade and uninstall from $version preserved all unrelated files"
 }
