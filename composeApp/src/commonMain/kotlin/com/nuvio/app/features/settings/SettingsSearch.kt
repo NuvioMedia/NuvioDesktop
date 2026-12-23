@@ -829,8 +829,13 @@ internal fun settingsSearchEntries(
     )
 
     val posterSection = stringResource(Res.string.settings_poster_card_style)
-    listOf(
+    listOfNotNull(
         PlaybackSearchRow("poster-width", stringResource(Res.string.settings_poster_card_width)),
+        if (isDesktop) PlaybackSearchRow(
+            "resolution",
+            stringResource(Res.string.settings_poster_resolution),
+            stringResource(Res.string.settings_poster_resolution_description),
+        ) else null,
         PlaybackSearchRow("poster-radius", stringResource(Res.string.settings_poster_card_radius)),
         PlaybackSearchRow("poster-landscape", stringResource(Res.string.settings_poster_landscape_mode)),
         PlaybackSearchRow("poster-hide-labels", stringResource(Res.string.settings_poster_hide_labels)),
