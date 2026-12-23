@@ -4,10 +4,12 @@
  */
 package com.nuvio.app.controller
 
+import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateTo
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.MutatePriority
@@ -33,6 +35,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
@@ -1153,14 +1156,14 @@ object ControllerFocusEngine {
 
         return rows.map { list ->
             val sortedList = list.sortedBy { it.boundsInRoot.left }
-            val minTop = sortedList.minOf { it.boundsInRoot.top }
-            val maxBottom = sortedList.maxOf { it.boundsInRoot.bottom }
-            val avgCenterY = sortedList.map { it.boundsInRoot.center.y }.average().toFloat()
             val sample = sortedList.first()
+            val bounds = sortedList.map {
+                if (isHomeTabActive && it.rowLazyListState != null) it.unclippedBoundsInRoot else it.boundsInRoot
+            }
             FocusContentRow(
-                top = minTop,
-                bottom = maxBottom,
-                centerY = avgCenterY,
+                top = bounds.minOf { it.top },
+                bottom = bounds.maxOf { it.bottom },
+                centerY = bounds.map { it.center.y }.average().toFloat(),
                 nodes = sortedList,
                 groupKey = sample.groupKey,
                 rowLazyListState = sample.rowLazyListState,
@@ -1231,9 +1234,11 @@ object ControllerFocusEngine {
             _isTopBarVisibleByScroll.value = false
         }
 
-        val wasScrolling = activeVerticalScrollJob?.isActive == true
+        val enteringNavigation = isHomeTabActive && !ControllerManager.isNavigationActive.value
+        val animateScroll = isHomeTabActive || activeVerticalScrollJob?.isActive != true
         activeVerticalScrollJob?.cancel()
         activeVerticalScrollJob = scope.launch {
+            if (enteringNavigation) withFrameNanos { }
             val vh = listState?.layoutInfo?.viewportSize?.height?.toFloat()
                 ?: gridState?.layoutInfo?.viewportSize?.height?.toFloat()
                 ?: 900f
@@ -1345,7 +1350,7 @@ object ControllerFocusEngine {
 
             if (abs(delta) > 4f) {
                 val container: ScrollableState? = listState ?: gridState ?: scrollState
-                container?.let { runCatching { it.focusScrollBy(delta, animated = !wasScrolling) } }
+                container?.let { runCatching { it.focusScrollBy(delta, animated = animateScroll) } }
             }
         }
     }
@@ -1611,6 +1616,37 @@ object ControllerFocusEngine {
         return false
     }
 
+    private suspend fun revealHomeRow(
+        listState: LazyListState,
+        current: ControllerFocusNode,
+        direction: ControllerDirection,
+        distance: Float,
+    ) {
+        val step = if (direction == ControllerDirection.Down) 1 else -1
+        var target: ControllerFocusNode? = null
+        listState.scroll(MutatePriority.UserInput) {
+            var moved = 0f
+            AnimationState(0f).animateTo(step * distance, tween(200, easing = FastOutSlowInEasing)) {
+                moved += scrollBy(value - moved)
+                val rows = getComposedContentRows()
+                val index = rows.indexOfFirst { row -> row.nodes.any { it.id == current.id } }
+                val next = when {
+                    index >= 0 -> rows.getOrNull(index + step)
+                    step > 0 -> rows.firstOrNull()
+                    else -> rows.lastOrNull()
+                }
+                target = next?.let { selectBestTargetNodeInRow(current, it) }
+                if (target != null) cancelAnimation()
+            }
+        }
+        val node = target
+        if (node != null) {
+            focusNodeInternal(node, triggerScroll = true, direction = direction)
+        } else {
+            ensureValidFocus()
+        }
+    }
+
     private fun handleContentVerticalNavigation(
         current: ControllerFocusNode,
         direction: ControllerDirection,
@@ -1723,6 +1759,9 @@ object ControllerFocusEngine {
         val gridState = activeScroll?.lazyGridState
         val scrollState = activeScroll?.scrollState
         val scope = activeScroll?.scope ?: activeCoroutineScope ?: current.coroutineScope
+        val homeList = listState?.takeIf { isHomeTabActive }
+        val waitForScroll = activeVerticalScrollJob?.isActive == true &&
+            (homeList == null || current.boundsInRoot.height + 1f < current.unclippedBoundsInRoot.height)
 
         if (direction == ControllerDirection.Down) {
             if (isHomeTabActive) {
@@ -1742,10 +1781,7 @@ object ControllerFocusEngine {
                 (scrollState != null && scrollState.canScrollForward)
 
             if (canScrollDown && scope != null) {
-                // A held direction must not restart an in-flight scroll: cancelling the animation
-                // on every key repeat kept focus on a row that was about to be recycled, so the
-                // selection vanished and navigation crawled.
-                if (activeVerticalScrollJob?.isActive == true) return true
+                if (waitForScroll) return true
                 val vh = listState?.layoutInfo?.viewportSize?.height?.toFloat()
                     ?: gridState?.layoutInfo?.viewportSize?.height?.toFloat()
                     ?: 900f
@@ -1754,6 +1790,7 @@ object ControllerFocusEngine {
 
                 activeVerticalScrollJob?.cancel()
                 activeVerticalScrollJob = scope.launch {
+                    if (homeList != null) return@launch revealHomeRow(homeList, current, direction, scrollDistance)
                     val fallbackSpec = tween<Float>(200, easing = FastOutSlowInEasing)
                     if (listState != null) {
                         runCatching { listState.animateScrollBy(scrollDistance, fallbackSpec) }
@@ -1812,7 +1849,7 @@ object ControllerFocusEngine {
                 (scrollState != null && scrollState.canScrollBackward)
 
             if (canScrollUp && scope != null) {
-                if (activeVerticalScrollJob?.isActive == true) return true
+                if (waitForScroll) return true
                 val vh = listState?.layoutInfo?.viewportSize?.height?.toFloat()
                     ?: gridState?.layoutInfo?.viewportSize?.height?.toFloat()
                     ?: 900f
@@ -1825,6 +1862,7 @@ object ControllerFocusEngine {
 
                 activeVerticalScrollJob?.cancel()
                 activeVerticalScrollJob = scope.launch {
+                    if (homeList != null) return@launch revealHomeRow(homeList, current, direction, scrollDistance)
                     if (isAtTopBoundary) {
                         if (listState != null) runCatching { listState.animateScrollToItem(0, 0) }
                         else if (gridState != null) runCatching { gridState.animateScrollToItem(0, 0) }

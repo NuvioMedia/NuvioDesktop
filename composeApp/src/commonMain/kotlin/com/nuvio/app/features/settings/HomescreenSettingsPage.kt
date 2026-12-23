@@ -37,11 +37,14 @@ import com.nuvio.app.core.ui.NuvioReorderableItem
 import com.nuvio.app.core.ui.NuvioActionLabel
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioToastController
+import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.home.HomeCatalogSettingsItem
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
+import com.nuvio.app.isDesktop
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.action_reset
@@ -52,6 +55,7 @@ import nuvio.composeapp.generated.resources.layout_catalog_type_sub
 import nuvio.composeapp.generated.resources.settings_homescreen_empty_message
 import nuvio.composeapp.generated.resources.settings_homescreen_empty_title
 import nuvio.composeapp.generated.resources.settings_homescreen_addon_catalog_count
+import nuvio.composeapp.generated.resources.settings_homescreen_background_mode_description
 import nuvio.composeapp.generated.resources.settings_homescreen_follow_addons_order
 import nuvio.composeapp.generated.resources.settings_homescreen_follow_addons_order_description
 import nuvio.composeapp.generated.resources.settings_homescreen_keep_home_focused
@@ -94,6 +98,15 @@ internal fun LazyListScope.homescreenSettingsContent(
                     isTablet = isTablet,
                     onCheckedChange = HomeCatalogSettingsRepository::setHeroEnabled,
                 )
+                if (isDesktop && heroEnabled) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                    BackgroundModeRow(
+                        isTablet = isTablet,
+                        description = stringResource(Res.string.settings_homescreen_background_mode_description),
+                        selectedMode = rememberPosterCardStyleUiState().homeBackgroundMode,
+                        onModeSelected = PosterCardStyleRepository::setHomeBackgroundMode,
+                    )
+                }
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
                     title = stringResource(Res.string.layout_catalog_type),

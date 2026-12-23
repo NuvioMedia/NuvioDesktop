@@ -436,6 +436,17 @@ internal fun settingsSearchEntries(
         section = stringResource(Res.string.settings_advanced_section_startup),
         category = advancedCategory,
     )
+    if (DesktopTraySettings.isSupported) {
+        addRow(
+            page = SettingsPage.Advanced,
+            key = "desktop-close-to-tray",
+            title = stringResource(Res.string.settings_advanced_close_to_tray),
+            description = stringResource(Res.string.settings_advanced_close_to_tray_description),
+            pageLabel = advancedPage,
+            section = stringResource(Res.string.settings_advanced_section_window_behavior),
+            category = advancedCategory,
+        )
+    }
     if (DesktopRendererSettings.isSupported) {
         addRow(
             page = SettingsPage.Advanced,
@@ -638,10 +649,16 @@ internal fun settingsSearchEntries(
             if (externalPlayerSupported) PlaybackSearchRow(
                 "external-player",
                 stringResource(Res.string.settings_playback_external_player),
-                stringResource(Res.string.settings_playback_external_player_description_android),
+                stringResource(
+                    when {
+                        isDesktop -> Res.string.settings_playback_external_player_description_desktop
+                        isIos -> Res.string.settings_playback_external_player_description_ios
+                        else -> Res.string.settings_playback_external_player_description_android
+                    },
+                ),
                 page = SettingsPage.PlaybackPlayer,
             ) else null,
-            if (externalPlayerSupported && isIos) PlaybackSearchRow(
+            if (externalPlayerSupported && (isIos || isDesktop)) PlaybackSearchRow(
                 "external-player-app",
                 stringResource(Res.string.settings_playback_external_player_app),
                 page = SettingsPage.PlaybackPlayer,
@@ -655,6 +672,11 @@ internal fun settingsSearchEntries(
                 "touch-gestures",
                 stringResource(Res.string.settings_playback_touch_gestures),
                 stringResource(Res.string.settings_playback_touch_gestures_description),
+            ) else null,
+            if (!isDesktop) PlaybackSearchRow(
+                "remember-brightness",
+                stringResource(Res.string.settings_playback_remember_brightness),
+                stringResource(Res.string.settings_playback_remember_brightness_description),
             ) else null,
             if (!isDesktop) PlaybackSearchRow("hold-speed", stringResource(Res.string.settings_playback_hold_speed)) else null,
             PlaybackSearchRow("exo-chapters", stringResource(Res.string.settings_playback_exo_chapters), stringResource(if (isDesktop) Res.string.settings_playback_chapters_description else Res.string.settings_playback_exo_chapters_description)),
@@ -840,8 +862,17 @@ internal fun settingsSearchEntries(
     }
 
     val homeLayoutSection = stringResource(Res.string.settings_homescreen_section_hero)
-    listOf(
+    listOfNotNull(
         PlaybackSearchRow("home-hero", stringResource(Res.string.settings_homescreen_show_hero), stringResource(Res.string.settings_homescreen_show_hero_description)),
+        if (isDesktop) PlaybackSearchRow(
+            "home-background-mode",
+            stringResource(Res.string.settings_meta_background_mode),
+            listOf(
+                stringResource(Res.string.settings_meta_background_mode_normal),
+                stringResource(Res.string.settings_meta_background_mode_cinematic),
+                stringResource(Res.string.settings_meta_background_mode_dominant),
+            ).joinToString(" · "),
+        ) else null,
         PlaybackSearchRow("home-catalog-type", stringResource(Res.string.layout_catalog_type), stringResource(Res.string.layout_catalog_type_sub)),
         PlaybackSearchRow("home-hide-unreleased", stringResource(Res.string.layout_hide_unreleased), stringResource(Res.string.layout_hide_unreleased_sub)),
         PlaybackSearchRow("home-hero-sources", stringResource(Res.string.settings_homescreen_section_hero_sources)),

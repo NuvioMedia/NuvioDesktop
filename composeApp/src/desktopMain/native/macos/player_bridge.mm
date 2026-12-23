@@ -7,6 +7,7 @@
 #import <OpenGL/gl3.h>
 #import <QuartzCore/QuartzCore.h>
 #import <WebKit/WebKit.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #include <jni.h>
 #include <mpv/client.h>
@@ -3384,6 +3385,37 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setMacosWindowFull
             [window toggleFullScreen:nil];
         }
     });
+}
+
+extern "C" JNIEXPORT jobjectArray JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_macosVideoApplications(JNIEnv *env, jobject) {
+    @autoreleasepool {
+        NSMutableOrderedSet<NSURL *> *urls = [NSMutableOrderedSet orderedSet];
+        for (NSString *extension in @[@"mp4", @"mkv", @"avi"]) {
+            UTType *type = [UTType typeWithFilenameExtension:extension];
+            if (type) [urls addObjectsFromArray:[NSWorkspace.sharedWorkspace URLsForApplicationsToOpenContentType:type]];
+        }
+        NSMutableArray<NSString *> *paths = [NSMutableArray array];
+        for (NSURL *url in urls) {
+            NSBundle *bundle = [NSBundle bundleWithURL:url];
+            NSString *category = bundle.infoDictionary[@"LSApplicationCategoryType"];
+            if (category.length && ![category isEqualToString:@"public.app-category.video"]) continue;
+            if (![NSFileManager.defaultManager isExecutableFileAtPath:bundle.executablePath]) continue;
+            for (NSDictionary *type in bundle.infoDictionary[@"CFBundleDocumentTypes"]) {
+                if ([type[@"CFBundleTypeRole"] isEqualToString:@"Viewer"]) {
+                    [paths addObject:url.path];
+                    break;
+                }
+            }
+        }
+        jobjectArray result = env->NewObjectArray((jsize)paths.count, env->FindClass("java/lang/String"), nullptr);
+        for (NSUInteger i = 0; i < paths.count; ++i) {
+            jstring path = javaStringFromNSString(env, paths[i]);
+            env->SetObjectArrayElement(result, (jsize)i, path);
+            env->DeleteLocalRef(path);
+        }
+        return result;
+    }
 }
 
 extern "C" JNIEXPORT jlong JNICALL

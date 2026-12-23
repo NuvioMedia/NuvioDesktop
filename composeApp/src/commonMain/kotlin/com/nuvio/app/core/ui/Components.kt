@@ -83,6 +83,8 @@ fun NuvioScreen(
     topPadding: Dp? = null,
     listState: LazyListState = rememberLazyListState(),
     onReorder: ((fromKey: Any, toKey: Any) -> Boolean)? = null,
+    startPadding: Dp = horizontalPadding,
+    backdrop: (@Composable () -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
@@ -97,6 +99,7 @@ fun NuvioScreen(
             .fillMaxSize()
             .background(tokens.colors.background),
     ) {
+        backdrop?.invoke()
         NuvioReorderableLazyColumn(
             state = listState,
             onReorder = onReorder,
@@ -106,7 +109,7 @@ fun NuvioScreen(
                 .then(scrollViewportModifier)
                 .nuvioDesktopDragScroll(listState, Orientation.Vertical),
             contentPadding = PaddingValues(
-                start = horizontalPadding,
+                start = startPadding,
                 top = topPadding ?: tokens.spacing.screenTop + statusBarTop + nuvioPlatformExtraTopPadding,
                 end = horizontalPadding,
                 bottom = nuvioSafeBottomPadding(tokens.spacing.screenBottom),

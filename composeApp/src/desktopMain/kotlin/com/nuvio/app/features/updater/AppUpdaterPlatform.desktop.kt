@@ -12,16 +12,17 @@ import nuvio.composeapp.generated.resources.updates_downloaded_file_missing
 import nuvio.composeapp.generated.resources.updates_empty_download_body
 import org.jetbrains.compose.resources.getString
 import java.io.File
-import java.io.FileOutputStream
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.StandardOpenOption.WRITE
 import java.time.Duration
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
-import kotlin.io.path.createDirectories
 import kotlin.system.exitProcess
 
 private const val desktopUpdaterPreferencesName = "nuvio_updater"
@@ -80,7 +81,12 @@ actual object AppUpdaterPlatform {
     }
 
     actual fun deleteDownloadedUpdate(path: String) {
-        File(path).delete()
+        runCatching {
+            val file = File(path).toPath()
+            if (file.parent == updateDirectory(DesktopStorage.rootDir) && Files.isRegularFile(file, NOFOLLOW_LINKS)) {
+                Files.deleteIfExists(file)
+            }
+        }
     }
 
     actual suspend fun downloadUpdateAsset(
@@ -89,10 +95,8 @@ actual object AppUpdaterPlatform {
         onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            clearDir(updatesDir())
             val safeName = assetName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-            val destination = File(updatesDir(), safeName)
-            val tempFile = File(updatesDir(), "$safeName.part")
+            require(safeName.isNotEmpty() && safeName != "." && safeName != "..")
 
             val request = HttpRequest.newBuilder()
                 .uri(URI(assetUrl))
@@ -107,9 +111,12 @@ actual object AppUpdaterPlatform {
                 ?.toLongOrNull()
                 ?.takeIf { it > 0L }
             var downloadedBytes = 0L
-            try {
-                response.body()?.use { input ->
-                    FileOutputStream(tempFile).use { output ->
+            response.body()?.use { input ->
+                val directory = updateDirectory(DesktopStorage.rootDir)
+                val destination = directory.resolve(safeName)
+                val tempFile = Files.createTempFile(directory, "Nuvio-update-", ".part")
+                try {
+                    Files.newOutputStream(tempFile, WRITE, NOFOLLOW_LINKS).use { output ->
                         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
                         while (true) {
                             val read = input.read(buffer)
@@ -118,23 +125,16 @@ actual object AppUpdaterPlatform {
                             downloadedBytes += read.toLong()
                             onProgress(downloadedBytes, totalBytes)
                         }
-                        output.flush()
                     }
-                } ?: error(runBlocking { getString(Res.string.updates_empty_download_body) })
-
-                if (totalBytes != null && downloadedBytes != totalBytes) {
-                    error(runBlocking { getString(Res.string.updates_download_failed) })
+                    if (totalBytes != null && downloadedBytes != totalBytes) {
+                        error(runBlocking { getString(Res.string.updates_download_failed) })
+                    }
+                    clearOldUpdates(directory, assetSelector.fileExtensions, tempFile)
+                    Files.move(tempFile, destination).toAbsolutePath().toString()
+                } finally {
+                    Files.deleteIfExists(tempFile)
                 }
-
-                if (!tempFile.renameTo(destination)) {
-                    tempFile.copyTo(destination, overwrite = true)
-                    tempFile.delete()
-                }
-                destination.absolutePath
-            } catch (t: Throwable) {
-                if (tempFile.exists()) tempFile.delete()
-                throw t
-            }
+            } ?: error(runBlocking { getString(Res.string.updates_empty_download_body) })
         }
     }
 
@@ -148,17 +148,6 @@ actual object AppUpdaterPlatform {
 
         launchInstaller(updateFile)
         scheduleAppExit()
-    }
-
-    private fun updatesDir(): File =
-        File(DesktopStorage.rootDir.resolve("updates").also { it.createDirectories() }.toUri())
-
-    private fun clearDir(dirPath: File) {
-        if (dirPath.exists() and dirPath.isDirectory) {
-            dirPath.listFiles()?.forEach { file ->
-                file.deleteRecursively()
-            }
-        }
     }
 
     private fun launchInstaller(updateFile: File) {

@@ -5,7 +5,18 @@ import com.nuvio.app.features.watchprogress.WatchProgressPlaybackSession
 data class ExternalPlayerApp(
     val id: String,
     val name: String,
-)
+    val supportedHeaders: Set<String>? = null,
+) {
+    val supportsPlaybackOptions: Boolean get() = supportedHeaders?.isNotEmpty() != false
+
+    internal fun acceptsHeaders(headers: Map<String, String>?): Boolean {
+        if (supportedHeaders == null || headers.isNullOrEmpty()) return true
+        return sanitizePlaybackHeaders(headers).all { (key, value) ->
+            key.lowercase() in supportedHeaders && value.none(Char::isISOControl) &&
+                !(key.equals("Origin", ignoreCase = true) && ',' in value)
+        }
+    }
+}
 
 data class SubtitleInput(
     val url: String,
@@ -25,6 +36,7 @@ data class ExternalPlayerPlaybackRequest(
     val episodeTitle: String? = null,
     // JSON array of episode/movie skip segments, passed to players that support segment skipping.
     val skipSegmentsJson: String? = null,
+    val contentEndSeconds: Double? = null,
     val durationMs: Long? = null,
     val playbackSession: WatchProgressPlaybackSession? = null,
 ) {
@@ -59,7 +71,8 @@ sealed interface ExternalPlayerIntentResult {
 
 internal expect object ExternalPlayerPlatform {
     fun defaultPlayerId(): String?
-    fun availablePlayers(): List<ExternalPlayerApp>
+    fun availablePlayers(refresh: Boolean = false): List<ExternalPlayerApp>
+    fun chooseCustomPlayer(title: String): ExternalPlayerApp?
     fun open(
         request: ExternalPlayerPlaybackRequest,
         playerId: String?,

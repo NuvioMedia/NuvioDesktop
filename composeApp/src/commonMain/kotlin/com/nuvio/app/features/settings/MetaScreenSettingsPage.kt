@@ -137,20 +137,12 @@ internal fun LazyListScope.metaScreenSettingsContent(
             isTablet = isTablet,
         ) {
             SettingsGroup(isTablet = isTablet) {
-                SettingsChipRow(
-                    title = stringResource(Res.string.settings_meta_background_mode),
-                    description = stringResource(Res.string.settings_meta_background_mode_description),
+                BackgroundModeRow(
                     isTablet = isTablet,
-                    footer = stringResource(uiState.backgroundMode.descriptionRes),
-                ) {
-                    MetaScreenBackgroundMode.entries.forEach { mode ->
-                        Chip(
-                            label = stringResource(mode.labelRes),
-                            selected = uiState.backgroundMode == mode,
-                            onClick = { MetaScreenSettingsRepository.setBackgroundMode(mode) },
-                        )
-                    }
-                }
+                    description = stringResource(Res.string.settings_meta_background_mode_description),
+                    selectedMode = uiState.backgroundMode,
+                    onModeSelected = MetaScreenSettingsRepository::setBackgroundMode,
+                )
                 if (supportsPosterNavigationMotion) {
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
@@ -441,6 +433,29 @@ private fun List<MetaScreenSectionItem>.visibleMetaSectionSettingsItems(): List<
     } else {
         filterNot { it.key in desktopHeroOwnedMetaSectionKeys }
     }
+
+@Composable
+internal fun BackgroundModeRow(
+    isTablet: Boolean,
+    description: String,
+    selectedMode: MetaScreenBackgroundMode,
+    onModeSelected: (MetaScreenBackgroundMode) -> Unit,
+) {
+    SettingsChipRow(
+        title = stringResource(Res.string.settings_meta_background_mode),
+        description = description,
+        isTablet = isTablet,
+        footer = stringResource(selectedMode.descriptionRes),
+    ) {
+        MetaScreenBackgroundMode.entries.forEach { mode ->
+            Chip(
+                label = stringResource(mode.labelRes),
+                selected = selectedMode == mode,
+                onClick = { onModeSelected(mode) },
+            )
+        }
+    }
+}
 
 private val MetaScreenBackgroundMode.labelRes: StringResource
     get() = when (this) {

@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListDefaults
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material3.Icon
@@ -38,6 +40,8 @@ import sh.calvin.reorderable.rememberReorderableLazyListState
 val LocalNuvioReorderableListState = staticCompositionLocalOf<ReorderableLazyListState?> { null }
 
 val LocalNuvioListItemSpacing = staticCompositionLocalOf<Dp?> { null }
+
+internal val LocalListCacheWindow = staticCompositionLocalOf<LazyLayoutCacheWindow?> { null }
 
 val LocalNuvioReorderSession = staticCompositionLocalOf<NuvioReorderSession?> { null }
 
@@ -168,6 +172,7 @@ fun NuvioReorderableLazyColumn(
         val density = LocalDensity.current
         LazyColumn(
             state = state,
+            cacheWindow = LocalListCacheWindow.current ?: LazyListDefaults.cacheWindow(state),
             modifier = modifier,
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(itemSpacing),
@@ -187,6 +192,7 @@ fun NuvioReorderableLazyColumn(
 fun LazyItemScope.NuvioReorderableItem(
     key: Any,
     enabled: Boolean = true,
+    compactOnDrag: Boolean = true,
     content: @Composable (dragHandleScope: ReorderableCollectionItemScope?, isDragging: Boolean) -> Unit,
 ) {
     val reorderableState = LocalNuvioReorderableListState.current
@@ -196,7 +202,7 @@ fun LazyItemScope.NuvioReorderableItem(
         return
     }
     ReorderableItem(reorderableState, key = key, enabled = enabled) { isDragging ->
-        if (isDragging && session != null) {
+        if (isDragging && compactOnDrag && session != null) {
             LaunchedEffect(Unit) {
                 if (reorderableState.isAnyItemDragging) session.start(key)
             }
