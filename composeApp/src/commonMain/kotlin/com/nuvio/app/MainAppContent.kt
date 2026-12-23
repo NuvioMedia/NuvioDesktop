@@ -1658,6 +1658,16 @@ internal fun MainAppContent(
                                 },
                                 onDownloadsClick = { navController.navigate(DownloadsRoute(downloadsTitle)) },
                                 onCalendarClick = { navController.navigate(CalendarRoute(calendarTitle)) },
+                                onFollowedPersonClick = { person ->
+                                    navController.navigate(
+                                        PersonDetailRoute(
+                                            personId = person.tmdbId,
+                                            personName = person.name,
+                                            personPhoto = person.photo,
+                                            preferCrew = person.prefersCrewCredits,
+                                        ),
+                                    )
+                                },
                                 onContinueWatchingClick = onContinueWatchingClick,
                                 onContinueWatchingLongPress = onContinueWatchingLongPress,
                                 onSwitchProfile = onSwitchProfile,

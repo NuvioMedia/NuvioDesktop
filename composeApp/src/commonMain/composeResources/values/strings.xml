@@ -1815,6 +1815,13 @@
     <string name="person_born">Born %1$s%2$s</string>
     <string name="person_died">Died %1$s</string>
     <string name="person_known_for">Known for: %1$s</string>
+    <string name="following_follow">Follow</string>
+    <string name="following_following">Following</string>
+    <string name="following_unfollow">Stop following %1$s</string>
+    <string name="following_home_title">New from people you follow</string>
+    <string name="following_library_title">Following</string>
+    <string name="following_empty_title">No one followed yet</string>
+    <string name="following_empty_message">Open an actor's or director's page from a title's cast and press Follow. Their new titles show up on Home.</string>
     <string name="person_latest">Latest</string>
     <string name="person_load_failed">Could not load details for %1$s</string>
     <string name="person_popular">Popular</string>

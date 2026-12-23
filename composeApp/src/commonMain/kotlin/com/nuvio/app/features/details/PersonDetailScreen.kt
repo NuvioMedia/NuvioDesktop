@@ -75,6 +75,7 @@ import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.core.ui.skeleton
 import com.nuvio.app.features.details.components.DetailPosterRailSection
 import com.nuvio.app.features.details.components.ExpandableDescription
+import com.nuvio.app.features.following.FollowPersonButton
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.tmdb.TmdbMetadataService
 import com.nuvio.app.core.poster.withCustomPosterUrls
@@ -597,6 +598,7 @@ private fun PersonIdentitySidebar(
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
+                FollowPersonButton(person = person)
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(15.dp)) {
@@ -765,7 +767,9 @@ private fun HeroSection(
             overflow = TextOverflow.Ellipsis,
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(10.dp))
+        FollowPersonButton(person = person)
+        Spacer(modifier = Modifier.height(10.dp))
 
         // Personal info
         val infoItems = buildList {

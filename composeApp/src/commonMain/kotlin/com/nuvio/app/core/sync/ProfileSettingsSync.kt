@@ -28,6 +28,8 @@ import com.nuvio.app.features.settings.ThemeSettingsStorage
 import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.StreamBadgeSettingsStorage
+import com.nuvio.app.features.following.FollowedPerson
+import com.nuvio.app.features.following.FollowingRepository
 import com.nuvio.app.features.tmdb.TmdbSettingsStorage
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.trakt.TraktCommentsStorage
@@ -152,6 +154,11 @@ object ProfileSettingsSync {
                     if (ProfileRepository.activeProfileId != profileId) return@withLock false
                     applyRemoteBlob(remoteBlob)
                     skipNextPushSignature = currentObservedStateSignature()
+                    // Saved by an app version without Following People, which drops follows from the server's copy:
+                    // put this device's follows back.
+                    if (remoteBlob.features.following == null && FollowingRepository.follows.value.isNotEmpty()) {
+                        pushToRemoteLocked(profileId, exportSettingsBlob())
+                    }
                 } finally {
                     isApplyingRemoteBlob = false
                 }
@@ -207,6 +214,7 @@ object ProfileSettingsSync {
             TrackingSettingsRepository.uiState.map { "trakt_settings" },
             TraktCommentsSettings.enabled.map { "trakt_comments" },
             EpisodeReleaseNotificationsRepository.uiState.map { "episode_release_alerts" },
+            FollowingRepository.follows.map { "following" },
         )
 
         observeJob = scope.launch {
@@ -276,6 +284,7 @@ object ProfileSettingsSync {
                 notificationsSettings = NotificationsSettingsPayload(
                     episodeReleaseAlertsEnabled = EpisodeReleaseNotificationsRepository.uiState.value.isEnabled,
                 ),
+                following = FollowingRepository.follows.value,
             ),
         )
     }
@@ -358,6 +367,9 @@ object ProfileSettingsSync {
         TraktCommentsSettings.onProfileChanged()
 
         EpisodeReleaseNotificationsRepository.applyFromSyncEnabled(blob.features.notificationsSettings.episodeReleaseAlertsEnabled)
+
+        // Absent (null) when the settings came from an app version without Following People: keep this device's.
+        FollowingRepository.applySynced(blob.features.following)
     }
 
     private fun ensureRepositoriesLoaded() {
@@ -376,6 +388,7 @@ object ProfileSettingsSync {
         TrackingSettingsRepository.ensureLoaded()
         TraktCommentsSettings.ensureLoaded()
         EpisodeReleaseNotificationsRepository.ensureLoaded()
+        FollowingRepository.ensureLoaded()
     }
 
     private fun buildSignature(blob: MobileProfileSettingsBlob): String =
@@ -403,6 +416,7 @@ object ProfileSettingsSync {
         "trakt_settings=${TrackingSettingsRepository.uiState.value}",
         "trakt_comments=${TraktCommentsSettings.enabled.value}",
         "episode_release_alerts=${EpisodeReleaseNotificationsRepository.uiState.value.isEnabled}",
+        "following=${FollowingRepository.follows.value}",
     ).joinToString(separator = "||")
 
 }
@@ -431,6 +445,7 @@ private data class MobileProfileSettingsFeatures(
     @SerialName("trakt_settings_payload") val traktSettingsPayload: String = "",
     @SerialName("trakt_comments_settings") val traktCommentsSettings: JsonObject = JsonObject(emptyMap()),
     @SerialName("notifications_settings") val notificationsSettings: NotificationsSettingsPayload = NotificationsSettingsPayload(),
+    @SerialName("following") val following: List<FollowedPerson>? = null,
 )
 
 @Serializable

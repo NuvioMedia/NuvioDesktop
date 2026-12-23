@@ -103,6 +103,9 @@ import com.nuvio.app.core.poster.withCustomPosterUrl
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
+import com.nuvio.app.features.following.FollowedPerson
+import com.nuvio.app.features.following.FollowingRepository
+import com.nuvio.app.features.following.FollowingPeopleGrid
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -121,8 +124,13 @@ fun LibraryScreen(
     onPreviewLongClick: ((MetaPreview) -> Unit)? = null,
     onDownloadsClick: (() -> Unit)? = null,
     onCalendarClick: (() -> Unit)? = null,
+    onFollowedPersonClick: ((FollowedPerson) -> Unit)? = null,
     disintegrationRequest: DisintegrationRequest<String>? = null,
 ) {
+    val follows by remember {
+        FollowingRepository.ensureLoaded()
+        FollowingRepository.follows
+    }.collectAsStateWithLifecycle()
     val uiState by remember {
         LibraryRepository.ensureLoaded()
         LibraryRepository.uiState
@@ -468,6 +476,22 @@ fun LibraryScreen(
                     onPosterLongClick = onPreviewLongClick,
                     onRetry = { serverShelvesRequest++ },
                 )
+            } else if (sourceMode == LibraryViewMode.Following) {
+                item(key = "library-following", contentType = "following") {
+                    if (follows.isEmpty()) {
+                        HomeEmptyStateCard(
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                            title = stringResource(Res.string.following_empty_title),
+                            message = stringResource(Res.string.following_empty_message),
+                        )
+                    } else {
+                        FollowingPeopleGrid(
+                            follows = follows,
+                            onPersonClick = onFollowedPersonClick,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                }
             } else {
                 when {
                     !uiState.isLoaded || (uiState.isLoading && uiState.sections.isEmpty()) -> {
@@ -796,6 +820,11 @@ private fun LibrarySourceSwitch(
             label = stringResource(Res.string.library_source_cloud),
             selected = selectedMode == LibraryViewMode.Cloud,
             onClick = { onModeSelected(LibraryViewMode.Cloud) },
+        )
+        LibraryChip(
+            label = stringResource(Res.string.following_library_title),
+            selected = selectedMode == LibraryViewMode.Following,
+            onClick = { onModeSelected(LibraryViewMode.Following) },
         )
         if (showServers) {
             LibraryChip(
@@ -1269,6 +1298,7 @@ private fun CloudLibrarySkeletonRow(
 private enum class LibraryViewMode {
     Saved,
     Cloud,
+    Following,
     Servers,
 }
 

@@ -178,6 +178,7 @@ internal data class AppTabActions(
     val onConnectCloudClick: (() -> Unit)? = null,
     val onDownloadsClick: () -> Unit = {},
     val onCalendarClick: () -> Unit = {},
+    val onFollowedPersonClick: ((com.nuvio.app.features.following.FollowedPerson) -> Unit)? = null,
     val onContinueWatchingClick: ((ContinueWatchingItem) -> Unit)? = null,
     val onContinueWatchingLongPress: ((ContinueWatchingItem) -> Unit)? = null,
     val onSwitchProfile: (() -> Unit)? = null,
@@ -293,6 +294,7 @@ internal fun AppTabHost(
                     onPreviewLongClick = actions.onPosterLongClick,
                     onDownloadsClick = actions.onDownloadsClick,
                     onCalendarClick = actions.onCalendarClick,
+                    onFollowedPersonClick = actions.onFollowedPersonClick,
                     disintegrationRequest = state.libraryDisintegrationRequest,
                 )
             }
