@@ -1,7 +1,8 @@
 param([Parameter(Mandatory)][string]$Msi)
 
 $ErrorActionPreference = 'Stop'
-$registry = 'HKLM:\SOFTWARE\Nuvio Media\Nuvio'
+$subkey = 'SOFTWARE\Nuvio Media\Nuvio'
+$registry = "HKLM:\$subkey"
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or (Test-Path -LiteralPath $registry)) {
     throw 'This test requires a clean GitHub-hosted Windows runner.'
 }
@@ -27,6 +28,33 @@ function Invoke-Installer($Operation, $Package, $Name, $Destination = '', $Expec
 function Assert-Preserved($Files) {
     foreach ($file in $Files) {
         if ([IO.File]::ReadAllText($file) -cne 'keep') { throw "Changed unrelated file $file" }
+    }
+}
+
+function Test-BlockedUpgrade($Version) {
+    $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey(
+        "$subkey\$Version",
+        [Microsoft.Win32.RegistryKeyPermissionCheck]::ReadWriteSubTree,
+        [Security.AccessControl.RegistryRights]'ReadKey, ChangePermissions'
+    )
+    if (!$key) { throw "Missing legacy registry key for $Version" }
+    try {
+        $acl = $key.GetAccessControl()
+        $original = $acl.GetSecurityDescriptorBinaryForm()
+        $everyone = [Security.Principal.SecurityIdentifier]::new('S-1-1-0')
+        $acl.AddAccessRule([Security.AccessControl.RegistryAccessRule]::new($everyone, 'SetValue', 'Deny'))
+        $key.SetAccessControl($acl)
+        try {
+            Invoke-Installer /i $Msi "blocked-$Version" $target 1603
+            if (!(Select-String -LiteralPath "$root\blocked-$Version.log" -SimpleMatch 'Setup stopped to protect your files' -Quiet)) {
+                throw 'Upgrade failed without reporting the cleanup guard error'
+            }
+        } finally {
+            $acl.SetSecurityDescriptorBinaryForm($original, [Security.AccessControl.AccessControlSections]::Access)
+            $key.SetAccessControl($acl)
+        }
+    } finally {
+        $key.Dispose()
     }
 }
 
@@ -59,17 +87,7 @@ foreach ($version in '1.1.1', '1.1.44') {
     Assert-Preserved $files
     if (!(Test-Path "$previous\app\legacy.jar")) { throw 'Rejected upgrade removed the old installation' }
 
-    $key = "$registry\$version"
-    $original = Get-Acl -LiteralPath $key
-    $restricted = Get-Acl -LiteralPath $key
-    $system = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
-    $restricted.AddAccessRule([Security.AccessControl.RegistryAccessRule]::new($system, 'SetValue', 'Deny'))
-    try {
-        Set-Acl -LiteralPath $key -AclObject $restricted
-        Invoke-Installer /i $Msi "blocked-$version" $target 1603
-    } finally {
-        Set-Acl -LiteralPath $key -AclObject $original
-    }
+    Test-BlockedUpgrade $version
     Assert-Preserved $files
     if (!(Test-Path "$previous\app\legacy.jar")) { throw 'Failed guard removed the old installation' }
 
