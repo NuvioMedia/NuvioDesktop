@@ -4,6 +4,7 @@ import com.nuvio.app.core.i18n.localizedNoSubtitleLinesFound
 import com.nuvio.app.core.i18n.localizedSubtitleLinesLoadError
 import com.nuvio.app.features.addons.httpGetTextWithHeaders
 import com.nuvio.app.features.autosync.AutoSyncPlayerController
+import com.nuvio.app.features.downloads.DownloadSubtitles
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import kotlinx.coroutines.launch
 
@@ -71,15 +72,20 @@ internal fun PlayerScreenRuntime.setSubtitleDelay(delayMs: Int) {
 internal fun PlayerScreenRuntime.loadSubtitleAutoSyncCues(force: Boolean = false) {
     val subtitle = selectedAddonSubtitle ?: return
     if (!force && subtitleAutoSyncState.cues.isNotEmpty()) return
+    val isSavedFile = subtitle.url.startsWith("file:")
     // Offline: the cue download would only hang, so skip it and leave the state as is.
-    if (isNetworkOffline()) return
+    if (!isSavedFile && isNetworkOffline()) return
     subtitleAutoSyncState = subtitleAutoSyncState.copy(isLoading = true, errorMessage = null)
     scope.launch {
         val result = runCatching {
-            val body = httpGetTextWithHeaders(
-                url = subtitle.url,
-                headers = sanitizePlaybackHeaders(activeSourceHeaders),
-            )
+            val body = if (isSavedFile) {
+                DownloadSubtitles.readText(activeSourceUrl, subtitle.url).orEmpty()
+            } else {
+                httpGetTextWithHeaders(
+                    url = subtitle.url,
+                    headers = sanitizePlaybackHeaders(activeSourceHeaders),
+                )
+            }
             fixSubtitleSyncCuesForDisplay(PlayerSubtitleCueParser.parse(body, subtitle.url))
         }
         result.fold(
