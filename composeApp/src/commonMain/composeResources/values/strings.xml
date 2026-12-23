@@ -527,6 +527,7 @@
     <string name="compose_settings_page_continue_watching">Continue Watching</string>
     <string name="compose_settings_page_debrid">Connected Services</string>
     <string name="compose_settings_page_homescreen">Home Layout</string>
+    <string name="compose_settings_page_pages">Pages</string>
     <string name="compose_settings_page_hover_preview">Hover Preview</string>
     <string name="compose_settings_page_catalogs">Catalogs</string>
     <string name="compose_settings_page_integrations">Integrations</string>
@@ -964,6 +965,7 @@
     <string name="settings_content_discovery_addons_description_appstore">Add and manage the addons you use with Nuvio.</string>
     <string name="settings_content_discovery_plugins_description">Install JavaScript scraper repositories and test providers internally.</string>
     <string name="settings_content_discovery_homescreen_description">Adjust home layout, content visibility, and poster behavior</string>
+    <string name="settings_content_discovery_pages_description">Movies, TV Shows, Anime and your own pages: the menu, which addons fill each page, and their rows</string>
     <string name="settings_content_discovery_meta_screen_description">Settings for the detail and episode screens.</string>
     <string name="settings_content_discovery_collections_description">Create custom catalog groupings with folders shown on Home.</string>
     <string name="settings_content_discovery_catalogs_description">Choose, rename, and reorder the catalogs and collections shown on Home.</string>

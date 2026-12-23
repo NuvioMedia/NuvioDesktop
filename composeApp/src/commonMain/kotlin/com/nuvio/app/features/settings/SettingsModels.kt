@@ -45,6 +45,7 @@ import nuvio.composeapp.generated.resources.compose_settings_page_content_discov
 import nuvio.composeapp.generated.resources.compose_settings_page_debrid
 import nuvio.composeapp.generated.resources.compose_settings_page_continue_watching
 import nuvio.composeapp.generated.resources.compose_settings_page_homescreen
+import nuvio.composeapp.generated.resources.compose_settings_page_pages
 import nuvio.composeapp.generated.resources.compose_settings_page_hover_preview
 import nuvio.composeapp.generated.resources.compose_settings_page_integrations
 import nuvio.composeapp.generated.resources.compose_settings_page_licenses_attributions
@@ -237,6 +238,11 @@ internal enum class SettingsPage(
         category = SettingsCategory.Look,
         parentPage = Layout,
     ),
+    Pages(
+        titleRes = Res.string.compose_settings_page_pages,
+        category = SettingsCategory.Look,
+        parentPage = Layout,
+    ),
     MetaScreen(
         titleRes = Res.string.compose_settings_page_meta_screen,
         category = SettingsCategory.Look,
@@ -328,6 +334,7 @@ internal val SettingsPage.icon: ImageVector
         SettingsPage.UsenetDiagnostics -> Icons.Default.Dns
         SettingsPage.UsenetStats -> Icons.Default.Dns
         SettingsPage.Homescreen -> Icons.Default.Dashboard
+        SettingsPage.Pages -> Icons.Default.Dashboard
         SettingsPage.MetaScreen -> Icons.Default.Description
         SettingsPage.Integrations -> Icons.Default.Link
         SettingsPage.TmdbEnrichment -> Icons.Default.Link

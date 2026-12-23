@@ -41,6 +41,8 @@ fun HomeCatalogRowSection(
     onViewAllClick: (() -> Unit)? = null,
     onPosterClick: ((MetaPreview) -> Unit)? = null,
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
+    title: String = section.title,
+    landscapeOverride: Boolean? = null,
 ) {
     if (sectionPadding != null) {
         HomeCatalogRowSectionContent(
@@ -53,6 +55,8 @@ fun HomeCatalogRowSection(
             onViewAllClick = onViewAllClick,
             onPosterClick = onPosterClick,
             onPosterLongClick = onPosterLongClick,
+            title = title,
+            landscapeOverride = landscapeOverride,
         )
     } else {
         BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
@@ -66,6 +70,8 @@ fun HomeCatalogRowSection(
                 onViewAllClick = onViewAllClick,
                 onPosterClick = onPosterClick,
                 onPosterLongClick = onPosterLongClick,
+                title = title,
+                landscapeOverride = landscapeOverride,
             )
         }
     }
@@ -82,12 +88,14 @@ private fun HomeCatalogRowSectionContent(
     onViewAllClick: (() -> Unit)?,
     onPosterClick: ((MetaPreview) -> Unit)?,
     onPosterLongClick: ((MetaPreview) -> Unit)?,
+    title: String,
+    landscapeOverride: Boolean?,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
     val rowState = rememberLazyListState()
     if (isDesktop && entries.isNotEmpty()) {
         val platformContext = LocalPlatformContext.current
-        val isLandscapeMode = posterCardStyle.catalogLandscapeModeEnabled
+        val isLandscapeMode = landscapeOverride ?: posterCardStyle.catalogLandscapeModeEnabled
         val alwaysShowLandscapeClearlogo = posterCardStyle.alwaysShowLandscapeClearlogo
         val animatedPrefetch = posterCardStyle.animatedArtworkMode != AnimatedArtworkMode.Off
         LaunchedEffect(rowState, section.key, entries, isLandscapeMode, alwaysShowLandscapeClearlogo, animatedPrefetch) {
@@ -113,7 +121,7 @@ private fun HomeCatalogRowSectionContent(
     }
 
     NuvioShelfSection(
-        title = section.title,
+        title = title,
         entries = entries,
         modifier = modifier,
         headerHorizontalPadding = sectionPadding,
@@ -129,6 +137,7 @@ private fun HomeCatalogRowSectionContent(
         HomePosterCard(
             item = item,
             useLandscapeBackdropMode = posterCardStyle.catalogLandscapeModeEnabled,
+            landscapeOverride = landscapeOverride,
             isWatched = WatchingState.isPosterWatched(
                 watchedKeys = watchedKeys,
                 item = item,

@@ -45,6 +45,7 @@ import nuvio.composeapp.generated.resources.settings_appearance_top_bar_style_sh
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_settings_page_continue_watching
 import nuvio.composeapp.generated.resources.compose_settings_page_homescreen
+import nuvio.composeapp.generated.resources.compose_settings_page_pages
 import nuvio.composeapp.generated.resources.compose_settings_page_meta_screen
 import nuvio.composeapp.generated.resources.compose_settings_page_poster_customization
 import nuvio.composeapp.generated.resources.compose_settings_page_streams
@@ -58,6 +59,7 @@ import nuvio.composeapp.generated.resources.settings_appearance_section_detail_p
 import nuvio.composeapp.generated.resources.settings_appearance_section_home
 import nuvio.composeapp.generated.resources.settings_appearance_section_streams
 import nuvio.composeapp.generated.resources.settings_content_discovery_homescreen_description
+import nuvio.composeapp.generated.resources.settings_content_discovery_pages_description
 import nuvio.composeapp.generated.resources.settings_content_discovery_meta_screen_description
 import nuvio.composeapp.generated.resources.settings_nav_bar_glow_off
 import nuvio.composeapp.generated.resources.settings_nav_bar_glow_on
@@ -68,6 +70,7 @@ internal fun LazyListScope.layoutSettingsContent(
     isTablet: Boolean,
     liquidGlassNativeTabBarSupported: Boolean,
     onHomescreenClick: () -> Unit,
+    onPagesClick: () -> Unit,
     onMetaScreenClick: () -> Unit,
     onStreamsClick: () -> Unit,
     onContinueWatchingClick: () -> Unit,
@@ -85,6 +88,13 @@ internal fun LazyListScope.layoutSettingsContent(
                     description = stringResource(Res.string.settings_content_discovery_homescreen_description),
                     isTablet = isTablet,
                     onClick = onHomescreenClick,
+                )
+                SettingsGroupDivider(isTablet = isTablet)
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.compose_settings_page_pages),
+                    description = stringResource(Res.string.settings_content_discovery_pages_description),
+                    isTablet = isTablet,
+                    onClick = onPagesClick,
                 )
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(

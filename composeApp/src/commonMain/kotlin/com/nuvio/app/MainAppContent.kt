@@ -212,6 +212,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import com.nuvio.app.features.pages.BuiltInPages
+import com.nuvio.app.features.pages.PagesRepository
+import com.nuvio.app.features.pages.showsOnPage
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
@@ -437,11 +441,15 @@ internal fun MainAppContent(
 
     LaunchedEffect(appContentGeneration, serversRevision) {
         if (!ownsAppRuntime) return@LaunchedEffect
-        AddonRepository.uiState
-            .map { state -> buildAddonCatalogRefreshSignature(state.addons) }
+        PagesRepository.ensureLoaded()
+        // Home leaves out addons the user has taken off it in Settings › Pages, so their assignment is part of the signature.
+        combine(AddonRepository.uiState, PagesRepository.settings) { state, pages ->
+            buildAddonCatalogRefreshSignature(state.addons) to pages.addonPages
+        }
             .distinctUntilChanged()
-            .collectLatest {
+            .collectLatest { (_, addonPages) ->
                 val enabledAddons = AddonRepository.uiState.value.addons.enabledAddons()
+                    .filter { addon -> addon.manifest?.id?.let { showsOnPage(addonPages, it, BuiltInPages.HOME) } ?: true }
                 if (enabledAddons.isWaitingForFirstEnabledManifest()) return@collectLatest
                 val definitions = withContext(Dispatchers.Default) {
                     buildHomeCatalogDefinitions(enabledAddons)

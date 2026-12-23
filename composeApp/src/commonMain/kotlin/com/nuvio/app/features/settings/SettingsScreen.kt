@@ -773,6 +773,7 @@ private fun MobileSettingsScreen(
                     isTablet = isTabletLayout,
                     liquidGlassNativeTabBarSupported = liquidGlassNativeTabBarSupported,
                     onHomescreenClick = onHomescreenClick,
+                    onPagesClick = { onPageChange(SettingsPage.Pages) },
                     onMetaScreenClick = onMetaScreenClick,
                     onStreamsClick = { onPageChange(SettingsPage.Streams) },
                     onContinueWatchingClick = onContinueWatchingClick,
@@ -844,6 +845,10 @@ private fun MobileSettingsScreen(
                     onBack = onNavigateBack,
                 )
                 SettingsPage.Plugins -> if (AppFeaturePolicy.pluginsEnabled) pluginsSettingsContent() else addonsSettingsContent(addonListRows)
+                SettingsPage.Pages -> pagesSettingsContent(
+                    isTablet = false,
+                    onHomescreenClick = { onPageChange(SettingsPage.Homescreen) },
+                )
                 SettingsPage.Homescreen -> homescreenSettingsContent(
                     isTablet = false,
                     heroEnabled = homescreenHeroEnabled,
@@ -1227,6 +1232,7 @@ private fun TabletSettingsScreen(
                             isTablet = true,
                             liquidGlassNativeTabBarSupported = liquidGlassNativeTabBarSupported,
                             onHomescreenClick = { openInlinePage(SettingsPage.Homescreen) },
+                            onPagesClick = { openInlinePage(SettingsPage.Pages) },
                             onMetaScreenClick = { openInlinePage(SettingsPage.MetaScreen) },
                             onStreamsClick = { openInlinePage(SettingsPage.Streams) },
                             onContinueWatchingClick = { openInlinePage(SettingsPage.ContinueWatching) },
@@ -1298,6 +1304,10 @@ private fun TabletSettingsScreen(
                             onBack = onNavigateBack,
                         )
                         SettingsPage.Plugins -> if (AppFeaturePolicy.pluginsEnabled) pluginsSettingsContent() else addonsSettingsContent(addonListRows)
+                        SettingsPage.Pages -> pagesSettingsContent(
+                            isTablet = true,
+                            onHomescreenClick = { openInlinePage(SettingsPage.Homescreen) },
+                        )
                         SettingsPage.Homescreen -> homescreenSettingsContent(
                             isTablet = true,
                             heroEnabled = homescreenHeroEnabled,

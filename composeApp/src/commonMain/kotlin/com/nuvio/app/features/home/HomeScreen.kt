@@ -153,6 +153,7 @@ fun HomeScreen(
     continueWatchingDisintegrationRequest: DisintegrationRequest<String>? = null,
     onFolderClick: ((collectionId: String, folderId: String) -> Unit)? = null,
     onInitialContentRendered: (() -> Unit)? = null,
+    showPageChips: Boolean = false,
 ) {
     LaunchedEffect(Unit) {
         withContext(Dispatchers.Default) {
@@ -1228,6 +1229,15 @@ fun HomeScreen(
                             )
                         }
                     }
+                }
+            }
+
+            if (showPageChips) {
+                item(key = "home_page_chips", contentType = "page_chips") {
+                    com.nuvio.app.features.pages.PageChips(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = homeSectionPadding),
+                    )
                 }
             }
 

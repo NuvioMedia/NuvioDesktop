@@ -243,6 +243,7 @@ internal fun MainTabsDestination(
                         state = state.copy(
                             tabsRouteActiveState = tabsRouteActiveState,
                             topChromePadding = topChromePadding,
+                            showPageChips = !useDesktopSidebar,
                         ),
                         actions = tabActions,
                         modifier = Modifier

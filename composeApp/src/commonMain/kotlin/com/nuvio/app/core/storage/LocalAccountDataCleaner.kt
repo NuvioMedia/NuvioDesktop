@@ -65,6 +65,7 @@ internal object LocalAccountDataCleaner {
         }
         HomeRepository.clear()
         HomeCatalogSettingsRepository.clearLocalState()
+        com.nuvio.app.features.pages.PagesRepository.clearLocalState()
         MetaScreenSettingsRepository.clearLocalState()
         com.nuvio.app.features.shuffle.EpisodeShuffleRepository.clearLocalState()
         LibraryRepository.clearLocalState()

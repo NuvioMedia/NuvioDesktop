@@ -63,6 +63,7 @@ import com.nuvio.app.core.ui.NuvioSurfaceCard
 import com.nuvio.app.core.ui.nuvio
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
+import com.nuvio.app.features.pages.AddonShowInField
 import com.nuvio.app.features.usenet.UsenetNoticeDialog
 import com.nuvio.app.features.usenet.UsenetRepository
 import com.nuvio.app.features.usenet.UsenetSourceConfiguration
@@ -629,6 +630,11 @@ private fun InstalledAddonCard(
                         NuvioInfoBadge(text = stringResource(Res.string.addons_badge_configurable))
                     }
                 }
+            }
+
+            if (addon.enabled && manifest != null && manifest.catalogs.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                AddonShowInField(addonId = manifest.id)
             }
 
             when {
