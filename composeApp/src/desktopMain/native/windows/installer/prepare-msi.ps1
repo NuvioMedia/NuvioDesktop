@@ -63,6 +63,23 @@ Invoke-Query 'UPDATE `InstallExecuteSequence` SET `Sequence` = 1530, `Condition`
 Invoke-Query 'INSERT INTO `CustomAction` (`Action`, `Type`, `Target`) VALUES (''RejectSharedFolder'', 19, ''Choose a dedicated folder named Nuvio, for example C:\Program Files\Nuvio.'')'
 Invoke-Query 'INSERT INTO `InstallExecuteSequence` (`Action`, `Condition`, `Sequence`) VALUES (''RejectSharedFolder'', ''NOT Installed AND NOT (INSTALLDIR ~>> "\Nuvio\")'', 1390)'
 
+# jpackage has no option for URL schemes. These rows belong to the component of Nuvio.exe, so uninstalling removes them.
+Assert-Value 'SELECT `FileName` FROM `File` WHERE `FileName` = ''Nuvio.exe''' 'Nuvio.exe'
+$exe = Invoke-Query 'SELECT `File` FROM `File` WHERE `FileName` = ''Nuvio.exe'''
+$exeComponent = Invoke-Query 'SELECT `Component_` FROM `File` WHERE `FileName` = ''Nuvio.exe'''
+foreach ($scheme in 'nuvio', 'stremio') {
+    $key = "Software\Classes\$scheme"
+    foreach ($row in @(
+        @('Url', $key, '', "URL:$scheme"),
+        @('UrlProtocol', $key, 'URL Protocol', ''),
+        @('UrlIcon', "$key\DefaultIcon", '', "`"[#$exe]`",0"),
+        @('UrlCommand', "$key\shell\open\command", '', "`"[#$exe]`" `"%1`"")
+    )) {
+        Invoke-Query ('INSERT INTO `Registry` (`Registry`, `Root`, `Key`, `Name`, `Value`, `Component_`) VALUES (''{0}'', 2, ''{1}'', ''{2}'', ''{3}'', ''{4}'')' -f
+            ($scheme + $row[0]), $row[1], $row[2], $row[3], $exeComponent)
+    }
+}
+
 Assert-Value 'SELECT `Sequence` FROM `InstallExecuteSequence` WHERE `Action` = ''RemoveExistingProducts''' '1530'
 if ((Invoke-Query 'SELECT `Action` FROM `InstallExecuteSequence`' | Where-Object { $_ -match 'RemoveFoldersEx' }) -or
     (Invoke-Query 'SELECT `Name` FROM `Registry`' | Where-Object { $_ -like 'RM_RF*' }) -or
