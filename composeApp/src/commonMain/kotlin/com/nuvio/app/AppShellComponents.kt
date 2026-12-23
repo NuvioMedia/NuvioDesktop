@@ -78,6 +78,13 @@ import com.nuvio.app.features.cloud.CloudLibraryContentType
 import com.nuvio.app.features.cloud.CloudLibraryFile
 import com.nuvio.app.features.cloud.CloudLibraryItem
 import com.nuvio.app.features.home.HomeCatalogSection
+import com.nuvio.app.features.pages.BuiltInPages
+import com.nuvio.app.features.pages.PageScreen
+import com.nuvio.app.features.pages.PagesRepository
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bookmarks
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Tv
 import com.nuvio.app.features.home.HomeScreen
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.ProvideHomePrefetch
@@ -158,6 +165,8 @@ internal data class AppTabState(
     val libraryDisintegrationRequest: DisintegrationRequest<String>? = null,
     val continueWatchingDisintegrationRequest: DisintegrationRequest<String>? = null,
     val requestedSettingsPageName: String? = null,
+    /** Pages as chips above Home and page content, where the sidebar can't list them. */
+    val showPageChips: Boolean = false,
 )
 
 internal data class AppTabRequests(
@@ -246,7 +255,22 @@ internal fun AppTabHost(
         val contentModifier = Modifier.fillMaxSize()
         when (tab) {
             AppScreenTab.Home -> {
-                key(state.homeContentGeneration) {
+                val currentPage by PagesRepository.currentPage.collectAsStateWithLifecycle()
+                if (currentPage != BuiltInPages.HOME) {
+                    key(currentPage) {
+                        PageScreen(
+                            pageId = currentPage,
+                            modifier = contentModifier,
+                            topChromePadding = state.topChromePadding,
+                            onCatalogClick = actions.onCatalogClick,
+                            onPosterClick = actions.onPosterClick,
+                            onPosterLongClick = actions.onPosterLongClick,
+                            showPageChips = state.showPageChips,
+                            onEditPage = actions.onSettingsPageClick?.let { open -> { open("Pages", "Pages") } },
+                            onBrowseAddons = actions.onAddonsSettingsClick,
+                        )
+                    }
+                } else key(state.homeContentGeneration) {
                     ProvideHomePrefetch {
                         HomeScreen(
                             modifier = contentModifier,
@@ -261,6 +285,7 @@ internal fun AppTabHost(
                             continueWatchingDisintegrationRequest = state.continueWatchingDisintegrationRequest,
                             onFolderClick = actions.onFolderClick,
                             onInitialContentRendered = actions.onInitialHomeContentRendered,
+                            showPageChips = state.showPageChips,
                         )
                     }
                 }
@@ -732,6 +757,9 @@ internal fun DesktopHoverSidebar(
     val profiles = profileState.profiles
     val activeProfileName = activeProfile?.name ?: stringResource(Res.string.compose_nav_profile)
     val profileTopPadding = statusBarPadding + 18.dp
+    val pagesSettings by remember { PagesRepository.ensureLoaded(); PagesRepository.settings }.collectAsStateWithLifecycle()
+    val currentPage by PagesRepository.currentPage.collectAsStateWithLifecycle()
+    val menuPages = pagesSettings.menuPages()
     fun selectTab(tab: AppScreenTab) {
         onProfileStackVisibleChange(false)
         onTabSelected(tab)
@@ -762,7 +790,7 @@ internal fun DesktopHoverSidebar(
             } else {
                 0.dp
             }
-            val navColumnHeight = DesktopSidebarItemHeight * AppScreenTab.entries.size
+            val navColumnHeight = DesktopSidebarItemHeight * (AppScreenTab.entries.size - 1 + menuPages.size)
             val centeredNavTop = ((maxHeight - navColumnHeight) / 2).coerceAtLeast(0.dp)
             val availableNavOffset = (maxHeight - navColumnHeight - centeredNavTop).coerceAtLeast(0.dp)
             val navColumnOffset = (minNavTop - centeredNavTop)
@@ -823,19 +851,34 @@ internal fun DesktopHoverSidebar(
                     .fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                DesktopSidebarItem(
-                    id = "sidebar_home",
-                    label = stringResource(Res.string.compose_nav_home),
-                    selected = selectedTab == AppScreenTab.Home,
-                    expanded = sidebarExpanded,
-                    onClick = { selectTab(AppScreenTab.Home) },
-                ) { color ->
-                    Icon(
-                        imageVector = Icons.Filled.Home,
-                        contentDescription = stringResource(Res.string.compose_nav_home),
-                        modifier = Modifier.size(DesktopSidebarIconSize),
-                        tint = color,
-                    )
+                val homeLabel = stringResource(Res.string.compose_nav_home)
+                menuPages.forEach { pageId ->
+                    val label = if (pageId == BuiltInPages.HOME) homeLabel else pagesSettings.pageName(pageId)
+                    key(pageId) {
+                        DesktopSidebarItem(
+                            id = if (pageId == BuiltInPages.HOME) "sidebar_home" else "sidebar_page_$pageId",
+                            label = label,
+                            selected = selectedTab == AppScreenTab.Home && currentPage == pageId,
+                            expanded = sidebarExpanded,
+                            onClick = {
+                                PagesRepository.openPage(pageId)
+                                selectTab(AppScreenTab.Home)
+                            },
+                        ) { color ->
+                            Icon(
+                                imageVector = when (pageId) {
+                                    BuiltInPages.HOME -> Icons.Filled.Home
+                                    BuiltInPages.MOVIE -> Icons.Rounded.Movie
+                                    BuiltInPages.SERIES -> Icons.Rounded.Tv
+                                    BuiltInPages.ANIME -> Icons.Rounded.AutoAwesome
+                                    else -> Icons.Rounded.Bookmarks
+                                },
+                                contentDescription = label,
+                                modifier = Modifier.size(DesktopSidebarIconSize),
+                                tint = color,
+                            )
+                        }
+                    }
                 }
                 DesktopSidebarItem(
                     id = "sidebar_search",

@@ -24,7 +24,10 @@ data class HomeCatalogDefinition(
     val supportsPagination: Boolean,
     val descriptorSignature: String,
     val serverConnectionId: String? = null,
-    /** Genre sent with Home requests, from the manifest default of a required `genre` extra. */
+    /**
+     * Genre sent with the row's requests: the manifest default of a required `genre` extra on Home, or Animation on
+     * the Anime page's Animation rows. Null fetches the catalog unfiltered.
+     */
     val genre: String? = null,
 ) {
     val cacheKey: String
