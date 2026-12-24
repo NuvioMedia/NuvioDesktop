@@ -284,6 +284,9 @@ internal fun PlayerScreenRuntime.prepareSeekByForNativeFallback(
     offsetMs: Long,
     revealControls: Boolean = true,
 ) {
+    // Desktop shortcuts seek directly in the native player, without a timeline scrub event.
+    val fromMs = currentPlaybackPositionMs()
+    lastManualSkipSeekPositions = fromMs to (fromMs + offsetMs).coerceAtLeast(0L)
     applySeekByControlFeedback(offsetMs, revealControls)
 }
 
