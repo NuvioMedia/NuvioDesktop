@@ -6,8 +6,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.platform.Font
 import com.nuvio.app.core.storage.DesktopStorage
+import com.nuvio.app.features.player.desktop.DesktopHostOs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.withContext
 import java.awt.FileDialog
 import javax.swing.SwingUtilities
@@ -47,21 +49,41 @@ internal actual object SubtitleFontStorage {
         file(id).takeIf(Files::isRegularFile)?.let { FontFamily(Font(id, Files.readAllBytes(it))) }
 }
 
+private val subtitleFontFileFilters = listOf(
+    PortalFileFilter("Fonts", listOf("*.[tT][tT][fF]", "*.[oO][tT][fF]")),
+)
+
+private fun chooseSubtitleFontFileWithAwt(): Path? {
+    var picked: Path? = null
+    SwingUtilities.invokeAndWait {
+        val dialog = FileDialog(null as Frame?, "Import font", FileDialog.LOAD).apply {
+            setFilenameFilter { _, name -> name.lowercase().let { it.endsWith(".ttf") || it.endsWith(".otf") } }
+            isVisible = true
+        }
+        picked = dialog.file?.let { Path.of(dialog.directory, it) }
+    }
+    return picked
+}
+
 @Composable
 internal actual fun rememberSubtitleFontImporter(onResult: (Result<SubtitleFont>) -> Unit): () -> Unit {
     val scope = rememberCoroutineScope()
     val latestResult = rememberUpdatedState(onResult)
     return {
         scope.launch {
+            val parentWindow = if (DesktopHostOs.current == DesktopHostOs.LINUX) {
+                withContext(Dispatchers.Swing) { portalParentWindow() }
+            } else {
+                ""
+            }
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    var picked: Path? = null
-                    SwingUtilities.invokeAndWait {
-                        val dialog = FileDialog(null as Frame?, "Import font", FileDialog.LOAD).apply {
-                            setFilenameFilter { _, name -> name.lowercase().let { it.endsWith(".ttf") || it.endsWith(".otf") } }
-                            isVisible = true
-                        }
-                        picked = dialog.file?.let { Path.of(dialog.directory, it) }
+                    val picked = if (DesktopHostOs.current == DesktopHostOs.LINUX) {
+                        runCatching {
+                            LinuxFileChooser.openFile("Import font", parentWindow, subtitleFontFileFilters)
+                        }.getOrElse { chooseSubtitleFontFileWithAwt() }
+                    } else {
+                        chooseSubtitleFontFileWithAwt()
                     }
                     val path = picked ?: return@runCatching null
                     val name = path.fileName.toString()
