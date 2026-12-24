@@ -1512,6 +1512,9 @@ compose.desktop {
             // Keep AWT from loading its own GTK (Swing L&F/file dialogs): the
             // bridge owns the process's GTK via initGtkEarly (skoruppa's fix).
             "-Djdk.gtk.version=0",
+            // The option above does not turn off AWT's GTK file dialogs. Their callbacks run on
+            // the bridge's GTK thread, which is not attached to the JVM, and crash there.
+            "-Dsun.awt.disableGtkFileDialogs=true",
             "--add-opens=java.desktop/java.awt=ALL-UNNAMED",
             "--add-opens=java.desktop/java.awt.event=ALL-UNNAMED",
             "--add-opens=java.desktop/sun.lwawt=ALL-UNNAMED",
