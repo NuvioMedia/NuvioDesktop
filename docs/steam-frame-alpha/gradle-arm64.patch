@@ -1,0 +1,30 @@
+--- a/composeApp/build.gradle.kts
++++ b/composeApp/build.gradle.kts
+@@ -1066,8 +1066,12 @@
+         from(linuxPlayerBridgeOutput) {
+             into("native/linux")
+         }
+-        from(layout.projectDirectory.file("src/desktopMain/native/linux/engine/libnuvio_engine.so")) {
+-            into("native/linux")
++        // The upstream bundled torrent engine is x86-64 only.
++        // Keep the original architecture guard; do not ship a non-loadable ELF on ARM64.
++        if (isX64Host) {
++            from(layout.projectDirectory.file("src/desktopMain/native/linux/engine/libnuvio_engine.so")) {
++                into("native/linux")
++            }
+         }
+         if (usenetEngineTarget != null) {
+             from(downloadUsenetEngine) {
+@@ -1172,7 +1176,11 @@
+ val sherpaOnnxDesktopJars = buildMap {
+     put("sherpa-onnx-jvm-$sherpaOnnxVersion.jar", "77b7b047fade4eadada96b568eb92615049aaf1dc317c7244e46c1ea38b9a63b")
+     when {
+-        isLinuxHost -> put(
++        isLinuxHost && normalizedLinuxArch(System.getProperty("os.arch")) == "aarch64" -> put(
++            "sherpa-onnx-native-lib-linux-aarch64-$sherpaOnnxVersion.jar",
++            "5123d2e48ae1a7ce82ba89ce153906c651bf418a63db2f7dff82265e6d49c104",
++        )
++        isLinuxHost && isX64Host -> put(
+             "sherpa-onnx-native-lib-linux-x64-$sherpaOnnxVersion.jar",
+             "30c93b59381113f9c20aedbbf9fc1ad399158f6bc03dddc0f8934a6e28e069ba",
+         )
