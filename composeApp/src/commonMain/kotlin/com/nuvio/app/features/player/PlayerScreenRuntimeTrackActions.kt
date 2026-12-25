@@ -144,10 +144,12 @@ internal fun PlayerScreenRuntime.restorePersistedTrackPreferenceIfNeeded(): Bool
             if (!isUserExplicitSubtitleSelection) {
                 val storedItemId = preference.addonSubtitleItemId?.trim()
                 val belongsToCurrentItem = storedItemId.isNullOrBlank() || storedItemId == subtitlePreferenceItemId
+                val usesSavedSubtitles = activeSourceUrl.startsWith("file:") && externalSubtitles.isNotEmpty()
+                // Match saved files against the list below: a web address fails offline, a file may be gone.
                 val persistedUrl = persistedAddonSubtitleUrlForItem(
                     preference = preference,
                     itemId = subtitlePreferenceItemId,
-                )
+                )?.takeUnless { usesSavedSubtitles || it.isLocalSubtitleUri() }
                 if (belongsToCurrentItem && persistedUrl != null) {
                     selectedAddonSubtitleId = preference.addonSubtitleId ?: persistedUrl
                     selectedSubtitleIndex = -1
@@ -158,9 +160,7 @@ internal fun PlayerScreenRuntime.restorePersistedTrackPreferenceIfNeeded(): Bool
                     preferredSubtitleSelectionApplied = true
                     isUserExplicitSubtitleSelection = true
                 } else if (belongsToCurrentItem) {
-                    val fetchKey = addonSubtitleFetchKey.takeUnless {
-                        activeSourceUrl.startsWith("file:") && externalSubtitles.isNotEmpty()
-                    }
+                    val fetchKey = addonSubtitleFetchKey.takeUnless { usesSavedSubtitles }
                     if (fetchKey != null && autoFetchedAddonSubtitlesForKey != fetchKey) return false
 
                     val subtitle = findPersistedAddonSubtitle(addonSubtitles, preference)

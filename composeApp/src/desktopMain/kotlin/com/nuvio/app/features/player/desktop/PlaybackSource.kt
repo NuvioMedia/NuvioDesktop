@@ -13,7 +13,8 @@ internal fun mpvPlaybackSource(videoUrl: String, audioUrl: String?): String {
 
 private fun String.edlEntry() = "!no_clip;%${encodeToByteArray().size}%$this"
 
-private fun String.toMpvPath(): String {
+/** mpv does not open the `file:/C:/...` form that [File.toURI] produces. */
+internal fun String.toMpvPath(): String {
     if (!startsWith("file:", ignoreCase = true)) return this
     return runCatching { File(URI(this)).absolutePath }.getOrElse {
         val stripped = replaceFirst(Regex("^file:/{1,3}", RegexOption.IGNORE_CASE), "")
