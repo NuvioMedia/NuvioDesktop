@@ -52,6 +52,7 @@ typedef enum mpv_event_id {
     MPV_EVENT_LOG_MESSAGE = 2,
     MPV_EVENT_END_FILE = 7,
     MPV_EVENT_VIDEO_RECONFIG = 17,
+    MPV_EVENT_PROPERTY_CHANGE = 22,
 } mpv_event_id;
 
 typedef enum mpv_end_file_reason {
@@ -77,6 +78,8 @@ typedef struct mpv_event {
     void *data;
 } mpv_event;
 }
+
+#include "../rtl_subtitles.h"
 
 namespace {
 
@@ -546,6 +549,7 @@ struct MpvApi {
     using mpv_command_fn = int (*)(mpv_handle *, const char **);
     using mpv_error_string_fn = const char *(*)(int);
     using mpv_free_fn = void (*)(void *);
+    using mpv_observe_property_fn = int (*)(mpv_handle *, uint64_t, const char *, mpv_format);
     using mpv_wait_event_fn = mpv_event *(*)(mpv_handle *, double);
     using mpv_wakeup_fn = void (*)(mpv_handle *);
     using mpv_request_log_messages_fn = int (*)(mpv_handle *, const char *);
@@ -565,6 +569,7 @@ struct MpvApi {
     mpv_command_fn command = nullptr;
     mpv_error_string_fn errorString = nullptr;
     mpv_free_fn freeValue = nullptr;
+    mpv_observe_property_fn observeProperty = nullptr;
     mpv_wait_event_fn waitEvent = nullptr;
     mpv_wakeup_fn wakeup = nullptr;
     mpv_request_log_messages_fn requestLogMessages = nullptr;
@@ -625,6 +630,7 @@ struct MpvApi {
         command = loadSymbol<mpv_command_fn>("mpv_command");
         errorString = loadSymbol<mpv_error_string_fn>("mpv_error_string");
         freeValue = loadSymbol<mpv_free_fn>("mpv_free");
+        observeProperty = loadSymbol<mpv_observe_property_fn>("mpv_observe_property");
         waitEvent = loadSymbol<mpv_wait_event_fn>("mpv_wait_event");
         wakeup = loadSymbol<mpv_wakeup_fn>("mpv_wakeup");
         requestLogMessages = loadSymbol<mpv_request_log_messages_fn>("mpv_request_log_messages");
@@ -1304,6 +1310,11 @@ public:
         }
     }
 
+    void updateRtlSubtitle(const std::string &text, bool visible) {
+        std::lock_guard<std::mutex> lock(mpvMutex);
+        setRtlSubtitle(mpv, mpvApi().command, mpvApi().setPropertyString, text.c_str(), visible);
+    }
+
     void setSubtitleVisible(bool visible) {
         std::lock_guard<std::mutex> lock(mpvMutex);
         if (!mpv) return;
@@ -1923,6 +1934,7 @@ private:
                 throw std::runtime_error(std::string("mpv_initialize failed: ") + api.errorText(initResult));
             }
 
+            observeSubtitleText(mpv, api.observeProperty);
             audioErrorSeen = false;
             std::vector<const char *> loadCommand = {"loadfile", sourceUrl.c_str()};
             std::string loadOptions;
@@ -2196,6 +2208,10 @@ private:
                     }
                     sendPlayerLog(message->prefix, message->log_level, message->text);
                 }
+            }
+            if (event->event_id == MPV_EVENT_PROPERTY_CHANGE &&
+                (event->reply_userdata == kSubtitleTextChanged || event->reply_userdata == kSubtitleTrackChanged)) {
+                sendPlayerEvent("mpvSubtitleChanged", 0);
             }
             if (event->event_id == MPV_EVENT_VIDEO_RECONFIG) {
                 updateRtxVideoFilter();
@@ -3128,6 +3144,13 @@ extern "C" JNIEXPORT void JNICALL
 Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_selectSubtitleTrack(JNIEnv *, jobject, jlong handle, jint trackId) {
     auto player = playerFromHandle(handle);
     if (player) player->selectSubtitleTrackId(trackId);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_updateRtlSubtitle(
+    JNIEnv *env, jobject, jlong handle, jstring text, jboolean visible) {
+    auto player = playerFromHandle(handle);
+    if (player) player->updateRtlSubtitle(jstringToUtf8(env, text), visible == JNI_TRUE);
 }
 
 extern "C" JNIEXPORT void JNICALL
