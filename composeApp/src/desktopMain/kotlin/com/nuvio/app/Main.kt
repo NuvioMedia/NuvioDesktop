@@ -55,6 +55,10 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.settings.AppIconRepository
 import com.nuvio.app.features.settings.DesktopTraySettings
 import com.nuvio.app.features.settings.LocalAppIconPreview
+import com.nuvio.app.features.settings.LocalDesktopNetworkPage
+import com.nuvio.app.features.settings.LocalWindowsPlaybackBufferPage
+import com.nuvio.app.features.settings.windowsNetworkPage
+import com.nuvio.app.features.settings.windowsPlaybackBufferPage
 import com.nuvio.app.features.settings.WindowsAppShortcutIconUpdater
 import com.nuvio.app.features.settings.applyDesktopRendererPreference
 import com.nuvio.app.features.settings.transparentPreviewResource
@@ -306,6 +310,12 @@ fun main(args: Array<String>) {
                         CompositionLocalProvider(
                             LocalLaunchIcon provides appIconState.selected,
                             LocalAppIconPreview provides ::windowsIconPreview,
+                            LocalDesktopNetworkPage provides if (DesktopHostOs.current == DesktopHostOs.WINDOWS) {
+                                windowsNetworkPage
+                            } else null,
+                            LocalWindowsPlaybackBufferPage provides if (DesktopHostOs.current == DesktopHostOs.WINDOWS) {
+                                windowsPlaybackBufferPage
+                            } else null,
                         ) {
                             MiddleClickAutoscroll { App() }
                         }

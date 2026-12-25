@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="settings_desktop_buffers_memory_snapshot">Bij openen: %1$s vrij van %2$s RAM</string>
+  <string name="settings_desktop_network_block_decimal_description">Dit zijn de gebruikelijke Nuvio-blokmaten. Het aantal gedownloade bytes per blok verandert niet.</string>
+</resources>

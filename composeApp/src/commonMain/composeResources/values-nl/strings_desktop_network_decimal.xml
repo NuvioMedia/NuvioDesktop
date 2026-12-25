@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_desktop_network_general_decimal_description">Meet de Cloudflare-responstijd op een bestaande verbinding en de downloadsnelheid. Maximaal 11,1 MB aan testgegevens.</string>
+    <string name="settings_desktop_network_last_decimal_description">Vergelijk een normale download met vier parallelle tests op dezelfde stream. Maximaal 5 × circa 67,1 MB aan testgegevens plus een korte controle vooraf.</string>
+</resources>
