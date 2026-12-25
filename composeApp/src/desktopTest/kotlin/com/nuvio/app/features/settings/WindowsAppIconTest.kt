@@ -53,6 +53,16 @@ class WindowsAppIconTest {
     }
 
     @Test
+    fun foldersOfAccountsWithNonAsciiNamesAreReadIntact() {
+        if (DesktopHostOs.current != DesktopHostOs.WINDOWS) return
+        for (folder in listOf("C:\\Users\\Müller Жук", "C:\\Users\\O\u2019Connor's")) {
+            val quoted = WindowsAppShortcutIconUpdater.powerShellQuoted(folder)
+            assertEquals(folder, WindowsAppShortcutIconUpdater.evaluatePowerShell(quoted))
+        }
+        assertEquals("", WindowsAppShortcutIconUpdater.evaluatePowerShell("''"))
+    }
+
+    @Test
     fun otherDesktopsKeepTheirExistingPng() {
         for (os in listOf(DesktopHostOs.MACOS, DesktopHostOs.LINUX)) {
             val frame = AppIconOption.ORIGINAL.windowIcons(os).single()

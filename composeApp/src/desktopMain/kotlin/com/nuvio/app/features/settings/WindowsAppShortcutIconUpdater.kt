@@ -5,6 +5,7 @@ import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.util.Base64
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -89,24 +90,36 @@ internal object WindowsAppShortcutIconUpdater {
         }
     }
 
-    private fun knownFolder(name: String): Path? {
-        val command = "[Environment]::GetFolderPath([Environment+SpecialFolder]::$name)"
+    private fun knownFolder(name: String): Path? =
+        runCatching { evaluatePowerShell("[Environment]::GetFolderPath([Environment+SpecialFolder]::$name)") }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?.let(Path::of)
+
+    // PowerShell writes redirected output in the OEM code page, which mangles folders of accounts
+    // named, for example, Müller. Base64 keeps the output ASCII whatever the code page is.
+    internal fun evaluatePowerShell(expression: String): String {
+        val command = "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($expression))"
         val process = ProcessBuilder(
             "powershell.exe", "-WindowStyle", "Hidden", "-NoProfile", "-NonInteractive",
             "-ExecutionPolicy", "Bypass", "-Command", command,
-        ).redirectErrorStream(true).start()
+        ).redirectError(ProcessBuilder.Redirect.DISCARD).start()
         val value = process.inputStream.bufferedReader().use { it.readText().trim() }
         if (!process.waitFor(3, TimeUnit.SECONDS)) process.destroyForcibly()
-        return value.takeIf { it.isNotBlank() }?.let(Path::of)
+        return Base64.getDecoder().decode(value).decodeToString()
     }
+
+    // PowerShell also ends a quoted string at a typographic quote, which a folder name may contain.
+    internal fun powerShellQuoted(text: String): String =
+        "'" + text.replace(Regex("['\u2018-\u201B]")) { it.value.repeat(2) } + "'"
 
     private fun setShortcutIconsElevated(shortcuts: List<Path>, iconFile: Path) {
         runCatching {
             val dollar = '$'
-            val iconPath = iconFile.toString().replace("'", "''")
-            val paths = shortcuts.joinToString(",") { "'${it.toString().replace("'", "''")}'" }
+            val iconPath = powerShellQuoted(iconFile.toString())
+            val paths = shortcuts.joinToString(",") { powerShellQuoted(it.toString()) }
             val script = listOf(
-                "${dollar}icon = '${iconPath}'",
+                "${dollar}icon = ${iconPath}",
                 "${dollar}shell = New-Object -ComObject WScript.Shell",
                 "${dollar}shortcuts = @(${paths})",
                 "${dollar}shortcuts | ForEach-Object {",
@@ -116,23 +129,25 @@ internal object WindowsAppShortcutIconUpdater {
                 "}",
             ).joinToString("\n")
             val scriptFile = Files.createTempFile("nuvio-icon-update-", ".ps1")
-            Files.writeString(scriptFile, script)
-            val escapedScriptPath = scriptFile.toString().replace("'", "''")
+            // Windows PowerShell reads a script without a byte order mark as ANSI.
+            Files.writeString(scriptFile, "\uFEFF$script")
+            // Start-Process joins its arguments without quoting the ones that contain spaces.
+            val scriptArg = "([char]34 + ${powerShellQuoted(scriptFile.toString())} + [char]34)"
             val launcher = "Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -Wait -ArgumentList " +
-                "@('-WindowStyle','Hidden','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File','${escapedScriptPath}')"
+                "@('-WindowStyle','Hidden','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',${scriptArg})"
             runPowerShell(ProcessBuilder("powershell.exe", "-WindowStyle", "Hidden", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", launcher).start(), 60)
             Files.deleteIfExists(scriptFile)
         }
     }
 
     private fun setShortcutIcon(shortcut: Path, iconFile: Path) {
-        val shortcutArg = shortcut.toString().replace("'", "''")
-        val iconArg = (iconFile.toString() + ",0").replace("'", "''")
+        val shortcutArg = powerShellQuoted(shortcut.toString())
+        val iconArg = powerShellQuoted("$iconFile,0")
         val dollar = '$'
         val script = listOf(
             "${dollar}shell = New-Object -ComObject WScript.Shell",
-            "${dollar}shortcut = ${dollar}shell.CreateShortcut('${shortcutArg}')",
-            "${dollar}shortcut.IconLocation = '${iconArg}'",
+            "${dollar}shortcut = ${dollar}shell.CreateShortcut(${shortcutArg})",
+            "${dollar}shortcut.IconLocation = ${iconArg}",
             "${dollar}shortcut.Save()",
         ).joinToString("\n")
         runCatching { runPowerShell(ProcessBuilder("powershell.exe", "-WindowStyle", "Hidden", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script).start()) }
