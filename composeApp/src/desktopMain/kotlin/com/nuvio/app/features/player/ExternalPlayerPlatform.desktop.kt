@@ -46,7 +46,8 @@ internal actual object ExternalPlayerPlatform {
                 dialog.setFilenameFilter { _, name -> name.endsWith(".exe", ignoreCase = true) }
             }
             dialog.isVisible = true
-            val file = dialog.files.firstOrNull() ?: return null
+            // AWT's own Linux dialog leaves `files` empty when the path was typed.
+            val file = dialog.file?.let { File(dialog.directory, it) } ?: return null
             return requireNotNull(selectCustomPlayer(file))
         } finally {
             dialog.dispose()
