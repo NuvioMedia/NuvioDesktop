@@ -35,13 +35,30 @@ class HighQualitySkiaImageDecoderTest {
     }
 
     @Test
-    fun veryWideImageKeepsAtLeastOneRow() {
+    fun veryWideImageIsAveragedAlongItsLongSide() {
+        // Two white columns in the middle of every 40, so 5% white.
         val decoded = decode(size = 16, png = png(width = 640, height = 4) { canvas, white ->
-            canvas.drawRect(Rect.makeWH(640f, 4f), white)
+            for (block in 0 until 16) canvas.drawRect(Rect.makeXYWH(block * 40f + 19f, 0f, 2f, 4f), white)
         })
 
         assertEquals(16 to 1, decoded.width to decoded.height)
-        assertEquals(0xFFFFFFFF.toInt(), decoded.getColor(8, 0))
+        for (x in 0 until 16) {
+            val red = decoded.getColor(x, 0) shr 16 and 0xFF
+            assertTrue(red in 4..30, "Column $x should be about 13 (5% white) but was $red")
+        }
+    }
+
+    @Test
+    fun veryTallImageIsAveragedAlongItsLongSide() {
+        val decoded = decode(size = 16, png = png(width = 4, height = 640) { canvas, white ->
+            for (block in 0 until 16) canvas.drawRect(Rect.makeXYWH(0f, block * 40f + 19f, 4f, 2f), white)
+        })
+
+        assertEquals(1 to 16, decoded.width to decoded.height)
+        for (y in 0 until 16) {
+            val red = decoded.getColor(0, y) shr 16 and 0xFF
+            assertTrue(red in 4..30, "Row $y should be about 13 (5% white) but was $red")
+        }
     }
 
     private fun decode(size: Int, png: ByteArray): Bitmap = runBlocking {

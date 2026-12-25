@@ -7,7 +7,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import coil3.PlatformContext
 import java.io.File
 import kotlin.test.AfterTest
@@ -37,20 +39,37 @@ class StreamBadgeChipTest {
         val badge = badge(width = 1280, height = 320)
         compose.setContent { Chip(badge, density = 1f) }
 
-        compose.waitUntil(5_000) { decodedSize(badge) != null }
-        assertEquals(64 to 16, decodedSize(badge))
+        compose.waitUntil(WAIT_MS) { decodedSizes(badge).isNotEmpty() }
+        assertEquals(setOf(IntSize(64, 16)), decodedSizes(badge))
     }
 
     @Test
-    fun badgeIsDecodedAgainWhenTheDisplayScaleChanges() {
+    fun badgeIsDecodedAgainForEveryDisplayScale() {
         val badge = badge(width = 1280, height = 320)
         var density by mutableStateOf(1f)
         compose.setContent { Chip(badge, density) }
-        compose.waitUntil(5_000) { decodedSize(badge) != null }
 
-        density = 2f
+        // Down as well as up: a larger decode left in the cache must not be reused and shrunk while drawing.
+        // At 125% the padding rounds up, which leaves the image one pixel less than its nominal height.
+        for ((scale, height) in listOf(2f to 32, 1f to 16, 1.25f to 19, 1.5f to 24)) {
+            density = scale
+            compose.waitUntil(WAIT_MS) { IntSize(height * 4, height) in decodedSizes(badge) }
+            compose.waitForIdle()
+            val drawn = compose.onNodeWithContentDescription(NAME).fetchSemanticsNode().size
+            assertEquals(IntSize(height * 4, height), drawn, "Drawn size at scale $scale")
+        }
+    }
 
-        compose.waitUntil(5_000) { decodedSize(badge) == 128 to 32 }
+    @Test
+    fun eachChipSizeGetsItsOwnDecode() {
+        val badge = badge(width = 1280, height = 320)
+        var size by mutableStateOf(StreamBadgeChipSize.PREVIEW)
+        compose.setContent { Chip(badge, density = 1f, size = size) }
+        compose.waitUntil(WAIT_MS) { decodedSizes(badge).isNotEmpty() }
+
+        size = StreamBadgeChipSize.STREAM
+
+        compose.waitUntil(WAIT_MS) { IntSize(64, 16) in decodedSizes(badge) }
     }
 
     @Test
@@ -58,28 +77,29 @@ class StreamBadgeChipTest {
         val badge = badge(width = 40, height = 10)
         compose.setContent { Chip(badge, density = 1f) }
 
-        compose.waitUntil(5_000) { decodedSize(badge) != null }
-        assertEquals(40 to 10, decodedSize(badge))
+        compose.waitUntil(WAIT_MS) { decodedSizes(badge).isNotEmpty() }
+        assertEquals(setOf(IntSize(40, 10)), decodedSizes(badge))
     }
 
     @Composable
-    private fun Chip(badge: File, density: Float) {
+    private fun Chip(badge: File, density: Float, size: StreamBadgeChipSize = StreamBadgeChipSize.STREAM) {
         CompositionLocalProvider(LocalDensity provides Density(density)) {
             StreamBadgeChip(
                 imageURL = "file:///${badge.invariantSeparatorsPath.removePrefix("/")}",
-                name = "badge",
+                name = NAME,
                 tagColor = "",
                 tagStyle = "",
                 borderColor = "",
-                size = StreamBadgeChipSize.STREAM,
+                size = size,
             )
         }
     }
 
-    private fun decodedSize(badge: File): Pair<Int, Int>? {
-        val cache = BadgeImageLoader.get(PlatformContext.INSTANCE).memoryCache ?: return null
-        val key = cache.keys.firstOrNull { badge.name in it.key } ?: return null
-        return cache[key]?.image?.let { it.width to it.height }
+    private fun decodedSizes(badge: File): Set<IntSize> {
+        val cache = BadgeImageLoader.get(PlatformContext.INSTANCE).memoryCache ?: return emptySet()
+        return cache.keys.filter { badge.name in it.key }
+            .mapNotNull { key -> cache[key]?.image?.let { IntSize(it.width, it.height) } }
+            .toSet()
     }
 
     private fun badge(width: Int, height: Int): File {
@@ -89,5 +109,10 @@ class StreamBadgeChipTest {
             it.writeBytes(png)
             files += it
         }
+    }
+
+    private companion object {
+        const val NAME = "badge"
+        const val WAIT_MS = 10_000L
     }
 }

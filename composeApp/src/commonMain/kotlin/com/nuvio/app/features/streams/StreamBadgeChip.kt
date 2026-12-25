@@ -129,15 +129,22 @@ internal fun StreamBadgeChip(
         val density = LocalDensity.current
         // Decoded at the size it is drawn: shrinking a full-size badge while drawing leaves its text jagged.
         val request = remember(platformContext, imageURL, size, density) {
-            ImageRequest.Builder(platformContext)
-                .data(imageURL)
-                .size(
-                    width = with(density) { size.maxImageWidth.roundToPx() },
-                    height = with(density) { size.imageHeight.roundToPx() },
+            with(density) {
+                val width = size.maxImageWidth.roundToPx()
+                // The rounded padding can leave less than the nominal height, for example at 125% scaling.
+                val height = minOf(
+                    size.imageHeight.roundToPx(),
+                    size.containerHeight.roundToPx() - 2 * size.verticalPadding.roundToPx(),
                 )
-                .scale(Scale.FIT)
-                .precision(Precision.INEXACT)
-                .build()
+                ImageRequest.Builder(platformContext)
+                    .data(imageURL)
+                    .size(width, height)
+                    .scale(Scale.FIT)
+                    .precision(Precision.INEXACT)
+                    // Coil would otherwise reuse a larger decode of the same badge from the memory cache.
+                    .memoryCacheKeyExtra("nuvio.badgeSize", "${width}x$height")
+                    .build()
+            }
         }
         NuvioAsyncImage(
             model = request,

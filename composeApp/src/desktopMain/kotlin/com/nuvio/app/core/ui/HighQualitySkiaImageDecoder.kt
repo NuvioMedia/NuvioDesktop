@@ -90,21 +90,30 @@ internal class HighQualitySkiaImageDecoder(
     }
 }
 
+/** Largest first step of [scaledTo], about 8 MB. Larger ones cost too much memory and time per decode. */
+private const val MaxHalvingPixels = 2_000_000L
+
 /**
- * Bilinear sampling reads at most 2x2 source pixels, so a larger downscale skips some. Skia only uses mipmaps
- * when the image already has them, and these never do. This resizes to a power-of-two multiple of the target
- * and then halves, where each 2x2 read covers every pixel.
+ * Bilinear sampling reads at most 2x2 source pixels, so shrinking by more than 2x in one draw skips some.
+ * This resizes to a power-of-two multiple of the target and then halves, where each 2x2 read covers every
+ * pixel. Skia's mipmaps would also average, but they come out softer and [Canvas.drawImageRect] ignores them
+ * when it is strict.
  */
 private fun SkiaImage.scaledTo(dstWidth: Int, dstHeight: Int): Bitmap {
-    var halvings = 0
-    while (width shr (halvings + 1) >= dstWidth && height shr (halvings + 1) >= dstHeight) halvings++
+    var halvingsX = halvingsBetween(width, dstWidth)
+    var halvingsY = halvingsBetween(height, dstHeight)
+    if ((dstWidth.toLong() shl halvingsX) * (dstHeight.toLong() shl halvingsY) > MaxHalvingPixels) {
+        halvingsX = 0
+        halvingsY = 0
+    }
 
-    var bitmap = drawnAt(dstWidth shl halvings, dstHeight shl halvings)
-    while (halvings > 0) {
-        halvings--
+    var bitmap = drawnAt(dstWidth shl halvingsX, dstHeight shl halvingsY)
+    while (halvingsX > 0 || halvingsY > 0) {
+        halvingsX = (halvingsX - 1).coerceAtLeast(0)
+        halvingsY = (halvingsY - 1).coerceAtLeast(0)
         val larger = bitmap
         bitmap = try {
-            SkiaImage.makeFromBitmap(larger).use { it.drawnAt(dstWidth shl halvings, dstHeight shl halvings) }
+            SkiaImage.makeFromBitmap(larger).use { it.drawnAt(dstWidth shl halvingsX, dstHeight shl halvingsY) }
         } finally {
             larger.close()
         }
@@ -112,10 +121,17 @@ private fun SkiaImage.scaledTo(dstWidth: Int, dstHeight: Int): Bitmap {
     return bitmap
 }
 
+/** How often [dst] can be doubled before it is within 2x of [src]. An exact 2x shrink needs no extra step. */
+private fun halvingsBetween(src: Int, dst: Int): Int {
+    var halvings = 0
+    while (dst.toLong() shl (halvings + 1) < src) halvings++
+    return halvings
+}
+
 private fun SkiaImage.drawnAt(dstWidth: Int, dstHeight: Int): Bitmap {
     val bitmap = Bitmap()
     try {
-        bitmap.allocN32Pixels(dstWidth, dstHeight)
+        check(bitmap.allocN32Pixels(dstWidth, dstHeight)) { "Could not allocate ${dstWidth}x$dstHeight pixels" }
         Canvas(bitmap).use { canvas ->
             canvas.drawImageRect(
                 image = this,
