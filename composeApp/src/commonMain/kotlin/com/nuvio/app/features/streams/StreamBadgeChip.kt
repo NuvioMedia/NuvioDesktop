@@ -17,13 +17,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.size.Precision
+import coil3.size.Scale
 import com.nuvio.app.core.ui.NuvioDesktopAnimation
 import com.nuvio.app.core.ui.NuvioAsyncImage
+import com.nuvio.app.core.ui.NuvioDesktopImageScaling
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.usenet.usenetBadgeText
@@ -121,8 +126,21 @@ internal fun StreamBadgeChip(
         contentAlignment = Alignment.Center,
     ) {
         val platformContext = LocalPlatformContext.current
+        val density = LocalDensity.current
+        // Decoded at the size it is drawn: shrinking a full-size badge while drawing leaves its text jagged.
+        val request = remember(platformContext, imageURL, size, density) {
+            ImageRequest.Builder(platformContext)
+                .data(imageURL)
+                .size(
+                    width = with(density) { size.maxImageWidth.roundToPx() },
+                    height = with(density) { size.imageHeight.roundToPx() },
+                )
+                .scale(Scale.FIT)
+                .precision(Precision.INEXACT)
+                .build()
+        }
         NuvioAsyncImage(
-            model = imageURL,
+            model = request,
             imageLoader = BadgeImageLoader.get(platformContext),
             contentDescription = name,
             modifier = Modifier
@@ -130,6 +148,7 @@ internal fun StreamBadgeChip(
                 .widthIn(min = size.minImageWidth, max = size.maxImageWidth)
                 .clip(shape),
             contentScale = ContentScale.Fit,
+            desktopImageScaling = NuvioDesktopImageScaling.Disabled,
             desktopAnimation = NuvioDesktopAnimation.Always,
         )
     }

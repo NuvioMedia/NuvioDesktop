@@ -15,20 +15,18 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Canvas
-import org.jetbrains.skia.FilterMipmap
-import org.jetbrains.skia.FilterMode
 import org.jetbrains.skia.Image as SkiaImage
-import org.jetbrains.skia.MipmapMode
 import org.jetbrains.skia.Rect as SkiaRect
+import org.jetbrains.skia.SamplingMode
 
-// Cap concurrent CPU raster decodes + mipmap builds while leaving 2 cores free for UI/GPU rendering.
+// Cap concurrent CPU raster decodes + downscales while leaving 2 cores free for UI/GPU rendering.
 @OptIn(ExperimentalCoroutinesApi::class)
 private val DesktopSkiaDecodeDispatcher = Dispatchers.IO.limitedParallelism(
     (Runtime.getRuntime().availableProcessors() - 2).coerceIn(2, 8),
 )
 
 /**
- * Background-thread Skia raster decoder that downscales with trilinear mipmap filtering
+ * Background-thread Skia raster decoder that averages source pixels when downscaling
  * instead of Coil's default [org.jetbrains.skia.SamplingMode.DEFAULT], keeping posters sharp
  * without doing synchronous CPU rescaling on the UI draw thread.
  */
@@ -71,31 +69,8 @@ internal class HighQualitySkiaImageDecoder(
             val dstHeight = (multiplier * srcHeight).toInt().coerceAtLeast(1)
             val isDownscaled = dstWidth < srcWidth || dstHeight < srcHeight
 
-            val bitmap = Bitmap()
-            try {
-                bitmap.allocN32Pixels(dstWidth, dstHeight)
-                Canvas(bitmap).use { canvas ->
-                    canvas.drawImageRect(
-                        image = skiaImage,
-                        src = SkiaRect.makeWH(srcWidth.toFloat(), srcHeight.toFloat()),
-                        dst = SkiaRect.makeWH(dstWidth.toFloat(), dstHeight.toFloat()),
-                        samplingMode = if (isDownscaled) {
-                            FilterMipmap(FilterMode.LINEAR, MipmapMode.LINEAR)
-                        } else {
-                            FilterMipmap(FilterMode.LINEAR, MipmapMode.NONE)
-                        },
-                        paint = null,
-                        strict = true,
-                    )
-                }
-                bitmap.setImmutable()
-            } catch (t: Throwable) {
-                bitmap.close()
-                throw t
-            }
-
             DecodeResult(
-                image = bitmap.asImage(),
+                image = skiaImage.scaledTo(dstWidth, dstHeight).asImage(),
                 isSampled = isDownscaled,
             )
         } finally {
@@ -113,6 +88,50 @@ internal class HighQualitySkiaImageDecoder(
             return HighQualitySkiaImageDecoder(result.source, options)
         }
     }
+}
+
+/**
+ * Bilinear sampling reads at most 2x2 source pixels, so a larger downscale skips some. Skia only uses mipmaps
+ * when the image already has them, and these never do. This resizes to a power-of-two multiple of the target
+ * and then halves, where each 2x2 read covers every pixel.
+ */
+private fun SkiaImage.scaledTo(dstWidth: Int, dstHeight: Int): Bitmap {
+    var halvings = 0
+    while (width shr (halvings + 1) >= dstWidth && height shr (halvings + 1) >= dstHeight) halvings++
+
+    var bitmap = drawnAt(dstWidth shl halvings, dstHeight shl halvings)
+    while (halvings > 0) {
+        halvings--
+        val larger = bitmap
+        bitmap = try {
+            SkiaImage.makeFromBitmap(larger).use { it.drawnAt(dstWidth shl halvings, dstHeight shl halvings) }
+        } finally {
+            larger.close()
+        }
+    }
+    return bitmap
+}
+
+private fun SkiaImage.drawnAt(dstWidth: Int, dstHeight: Int): Bitmap {
+    val bitmap = Bitmap()
+    try {
+        bitmap.allocN32Pixels(dstWidth, dstHeight)
+        Canvas(bitmap).use { canvas ->
+            canvas.drawImageRect(
+                image = this,
+                src = SkiaRect.makeWH(width.toFloat(), height.toFloat()),
+                dst = SkiaRect.makeWH(dstWidth.toFloat(), dstHeight.toFloat()),
+                samplingMode = SamplingMode.LINEAR,
+                paint = null,
+                strict = true,
+            )
+        }
+        bitmap.setImmutable()
+    } catch (t: Throwable) {
+        bitmap.close()
+        throw t
+    }
+    return bitmap
 }
 
 private fun isSvgSource(result: SourceFetchResult): Boolean {
