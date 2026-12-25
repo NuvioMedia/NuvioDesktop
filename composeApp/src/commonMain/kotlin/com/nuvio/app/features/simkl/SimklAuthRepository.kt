@@ -391,7 +391,7 @@ object SimklAuthRepository : TrackingAuthProvider {
                 return
             }
 
-            when (val result = pollPinAuthorizationOnce(userCode)) {
+            when (val result = pollPinAuthorizationOnce(userCode) ?: continue) {
                 is SimklPinPollResult.Authorized -> {
                     completePinAuthorization(result.accessToken, generation)
                     return
@@ -411,7 +411,8 @@ object SimklAuthRepository : TrackingAuthProvider {
         }
     }
 
-    private suspend fun pollPinAuthorizationOnce(userCode: String): SimklPinPollResult {
+    /** Returns null when Simkl gave no response, which says nothing about the PIN. */
+    private suspend fun pollPinAuthorizationOnce(userCode: String): SimklPinPollResult? {
         val response = try {
             SimklApi.client.execute(
                 SimklApiRequest(
@@ -425,7 +426,8 @@ object SimklAuthRepository : TrackingAuthProvider {
             throw error
         } catch (error: Throwable) {
             log.w { "Failed to poll Simkl PIN authorization: ${error.message}" }
-            return SimklPinPollResult.Failed
+            val gotNoResponse = error is SimklApiException && error.status == null
+            return if (gotNoResponse) null else SimklPinPollResult.Failed
         }
         return runCatching { json.decodeFromString<SimklPinResponse>(response.body) }
             .getOrNull()
