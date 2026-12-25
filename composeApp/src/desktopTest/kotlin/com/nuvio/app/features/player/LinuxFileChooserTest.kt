@@ -2,6 +2,8 @@ package com.nuvio.app.features.player
 
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import org.freedesktop.dbus.DBusPath
 import org.freedesktop.dbus.connections.impl.DBusConnection
@@ -117,6 +119,22 @@ class LinuxFileChooserTest {
     }
 
     @Test
+    fun lostPortalServiceFailsPendingRequest() {
+        val opened = CountDownLatch(1)
+        exportPortal(UInt32(0), emptyList(), sendResponse = false) { opened.countDown() }
+        val pending = CompletableFuture.supplyAsync {
+            runCatching { LinuxFileChooser.selectFile(client, "Import font") }
+        }
+
+        assertTrue(opened.await(5, TimeUnit.SECONDS))
+        services.releaseBusName(LinuxFileChooser.PORTAL_SERVICE)
+
+        val result = pending.get(5, TimeUnit.SECONDS)
+        assertTrue(result.isFailure)
+        assertTrue(result.exceptionOrNull()?.message.orEmpty().contains("Portal file chooser service went away"))
+    }
+
+    @Test
     fun missingPortalServiceThrowsSoCallerCanFallBack() {
         assertFailsWith<Exception> {
             LinuxFileChooser.selectFile(client, "Import font")
@@ -132,6 +150,7 @@ class LinuxFileChooserTest {
     private fun exportPortal(
         response: UInt32,
         resultUris: List<String>,
+        sendResponse: Boolean = true,
         onCall: (PortalCall) -> Unit = {},
     ) {
         val sender = checkNotNull(client.uniqueName).removePrefix(":").replace('.', '_')
@@ -153,7 +172,9 @@ class LinuxFileChooserTest {
                     } else {
                         mapOf("uris" to Variant(resultUris, "as"))
                     }
-                    services.sendMessage(PortalRequest.Response(requestPath, response, results))
+                    if (sendResponse) {
+                        services.sendMessage(PortalRequest.Response(requestPath, response, results))
+                    }
                     return DBusPath(requestPath)
                 }
             },

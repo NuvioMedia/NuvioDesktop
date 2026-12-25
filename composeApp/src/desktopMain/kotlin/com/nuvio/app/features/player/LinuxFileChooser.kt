@@ -15,6 +15,7 @@ import org.freedesktop.dbus.annotations.DBusMemberName
 import org.freedesktop.dbus.connections.impl.DBusConnection
 import org.freedesktop.dbus.connections.impl.DBusConnectionBuilder
 import org.freedesktop.dbus.connections.transports.AbstractTransport
+import org.freedesktop.dbus.interfaces.DBus
 import org.freedesktop.dbus.interfaces.DBusInterface
 import org.freedesktop.dbus.interfaces.DBusSigHandler
 import org.freedesktop.dbus.matchrules.DBusMatchRuleBuilder
@@ -71,12 +72,23 @@ internal object LinuxFileChooser {
         val sender = checkNotNull(connection.uniqueName).removePrefix(":").replace('.', '_')
         val requestNamespace = "/org/freedesktop/portal/desktop/request/$sender"
         val response = CompletableFuture<PortalRequest.Response>()
-        val handler = connection.addSigHandler(
+        val responseHandler = connection.addSigHandler(
             DBusMatchRuleBuilder.create()
                 .withType(PortalRequest.Response::class.java)
                 .withPathNamespace(requestNamespace)
                 .build(),
             DBusSigHandler<PortalRequest.Response> { response.complete(it) },
+        )
+        val ownerHandler = connection.addSigHandler(
+            DBusMatchRuleBuilder.create()
+                .withType(DBus.NameOwnerChanged::class.java)
+                .withArg0123(0, PORTAL_SERVICE)
+                .build(),
+            DBusSigHandler<DBus.NameOwnerChanged> { change ->
+                if (change.name == PORTAL_SERVICE && change.oldOwner.isNotEmpty() && change.newOwner.isEmpty()) {
+                    response.completeExceptionally(IllegalStateException("Portal file chooser service went away"))
+                }
+            },
         )
         try {
             val portal = connection.getRemoteObject(
@@ -95,7 +107,8 @@ internal object LinuxFileChooser {
                 ?: error("Portal file chooser did not return a file")
             return fileUriToPath(uri)
         } finally {
-            handler.close()
+            ownerHandler.close()
+            responseHandler.close()
         }
     }
 
