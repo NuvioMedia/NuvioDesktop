@@ -13,7 +13,9 @@ import org.gradle.api.tasks.TaskAction
 import org.gradle.jvm.tasks.Jar
 import org.gradle.language.jvm.tasks.ProcessResources
 import org.gradle.process.ExecOperations
+import org.jetbrains.compose.desktop.application.dsl.AotMode
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import org.jetbrains.compose.desktop.application.tasks.AbstractJLinkTask
 import org.jetbrains.compose.desktop.application.tasks.AbstractJPackageTask
 import org.gradle.process.CommandLineArgumentProvider
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -28,6 +30,10 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.Properties
+import java.util.jar.Manifest
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 import javax.inject.Inject
 
 abstract class GenerateRuntimeConfigsTask : DefaultTask() {
@@ -1612,6 +1618,15 @@ compose.desktop {
         buildTypes.release.proguard {
             isEnabled.set(false)
         }
+
+        // Windows and Linux releases start from a class archive (AppCDS) that the JVM records when
+        // the app closes for the first time. This also puts the JDK's own archive, which it builds
+        // on, in the runtime. See ReleaseImage for where the app's archive goes.
+        if (isWindowsHost || isLinuxHost) {
+            buildTypes.release.aot {
+                mode = AotMode.AppCdsAuto
+            }
+        }
     }
 }
 
@@ -1620,6 +1635,114 @@ tasks.withType<AbstractJPackageTask>()
     .configureEach {
         freeArgs.add("--win-shortcut-prompt")
     }
+
+// The Compose plugin points the archive at the app folder, which a normal user cannot write to
+// once installed. The launcher expands environment variables, so keep it with the user's other
+// Nuvio cache files, one per version. See DesktopClassArchive for its upkeep.
+if (isWindowsHost || isLinuxHost) {
+    val userClassArchive = if (isWindowsHost) {
+        "\$LOCALAPPDATA\\Nuvio\\ClassArchive\\$desktopReleaseVersionName.jsa"
+    } else {
+        "\$HOME/.cache/nuvio/ClassArchive/$desktopReleaseVersionName.jsa"
+    }
+    val appFolder = if (isWindowsHost) "app" else "lib/app"
+    val launcherConfig = layout.buildDirectory.file("compose/binaries/main-release/app/Nuvio/$appFolder/Nuvio.cfg")
+    val appImageTask = "packageReleaseAppImage"
+    tasks.matching { it.name == "createReleaseDistributable" || it.name == appImageTask }.configureEach {
+        doLast {
+            ReleaseImage.prepare(launcherConfig.get().asFile, userClassArchive)
+        }
+    }
+    // The AppImage task makes the app folder again, by default with a runtime of its own that has
+    // no JDK class archive to build on.
+    tasks.withType<AbstractJPackageTask>().matching { it.name == appImageTask }.configureEach {
+        runtimeImage.set(tasks.named<AbstractJLinkTask>("createReleaseRuntimeImage").flatMap { it.destinationDir })
+    }
+}
+
+object ReleaseImage {
+    private val CLASS_PATH = "app.classpath=\$APPDIR${File.separator}"
+    private const val ARCHIVE = "java-options=-XX:SharedArchiveFile="
+    private const val MERGED_JAR = "Nuvio-app.jar"
+
+    fun prepare(config: File, classArchive: String) {
+        val lines = config.readLines()
+        val jars = lines.filter { it.startsWith(CLASS_PATH) }.map { config.resolveSibling(it.removePrefix(CLASS_PATH)) }
+        check(jars.size > 1 && jars.all(File::isFile)) { "Unexpected class path in ${config.absolutePath}" }
+        check(lines.any { it.startsWith(ARCHIVE) }) { "No class archive option in ${config.absolutePath}" }
+
+        // While it records an archive the JVM looks each class up in every class path entry, which
+        // made the first start several times slower with one jar per library.
+        mergeJars(jars, config.resolveSibling(MERGED_JAR))
+        jars.forEach(File::delete)
+
+        var classPathWritten = false
+        config.writeText(
+            lines.flatMap { line ->
+                when {
+                    line.startsWith(CLASS_PATH) -> if (classPathWritten) {
+                        emptyList()
+                    } else {
+                        classPathWritten = true
+                        listOf(CLASS_PATH + MERGED_JAR)
+                    }
+                    line.startsWith(ARCHIVE) -> listOf(
+                        "java-options=-Dnuvio.desktop.classArchive=$classArchive",
+                        ARCHIVE + classArchive,
+                        // A damaged archive, for example after a power cut, would crash the JVM on
+                        // every start; with the check it is refused and the app starts without it.
+                        "java-options=-XX:+VerifySharedSpaces",
+                    )
+                    else -> listOf(line)
+                }
+            }.joinToString("\n", postfix = "\n"),
+        )
+    }
+
+    /** The first jar that has an entry wins, as on the class path; service files are joined. */
+    private fun mergeJars(jars: List<File>, output: File) {
+        val manifestName = "META-INF/MANIFEST.MF"
+        val signature = Regex("META-INF/[^/]+\\.(SF|RSA|DSA|EC)")
+        val sources = jars.map { ZipFile(it) }
+        try {
+            ZipOutputStream(output.outputStream().buffered()).use { merged ->
+                val written = HashSet<String>()
+                val services = LinkedHashMap<String, MutableList<String>>()
+
+                fun write(name: String, bytes: ByteArray) {
+                    // A fixed time keeps the jar reproducible.
+                    merged.putNextEntry(ZipEntry(name).apply { time = 1_767_225_600_000L })
+                    merged.write(bytes)
+                    merged.closeEntry()
+                }
+
+                val multiRelease = sources.any { jar ->
+                    jar.getEntry(manifestName)?.let { entry ->
+                        jar.getInputStream(entry).use { Manifest(it) }
+                            .mainAttributes.getValue("Multi-Release").toBoolean()
+                    } == true
+                }
+                write(manifestName, "Manifest-Version: 1.0\r\nMulti-Release: $multiRelease\r\n\r\n".toByteArray())
+
+                sources.forEach { jar ->
+                    jar.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
+                        val name = entry.name
+                        when {
+                            name == manifestName || name.endsWith("module-info.class") || signature.matches(name) -> Unit
+                            name.startsWith("META-INF/services/") ->
+                                services.getOrPut(name) { mutableListOf() } +=
+                                    jar.getInputStream(entry).use { it.readBytes() }.decodeToString().trim()
+                            written.add(name) -> write(name, jar.getInputStream(entry).use { it.readBytes() })
+                        }
+                    }
+                }
+                services.forEach { (name, providers) -> write(name, providers.joinToString("\n", postfix = "\n").toByteArray()) }
+            }
+        } finally {
+            sources.forEach { it.close() }
+        }
+    }
+}
 
 val prepareLinuxJpackageResources = tasks.register<Sync>("prepareLinuxJpackageResources") {
     from("src/desktopMain/resources/icons/nuvio-app-icon-transparent.png")

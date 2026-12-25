@@ -510,7 +510,7 @@ jobs:
 
           $appJar = Get-ChildItem $extractDir `
             -Recurse `
-            -Filter "composeApp-desktop-*.jar" `
+            -Filter "Nuvio-app.jar" `
             | Select-Object -First 1
           if ($null -eq $appJar) {
             throw "The extracted MSI does not contain the desktop application JAR."
