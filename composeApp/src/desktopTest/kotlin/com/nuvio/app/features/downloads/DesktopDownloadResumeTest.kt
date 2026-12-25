@@ -235,6 +235,56 @@ class DesktopDownloadResumeTest {
         }
     }
 
+    @Test
+    fun addonHeadersAndLooselyEncodedLinksDoNotFailTheDownload() {
+        val payload = "complete video".encodeToByteArray()
+        var requestedPath: String? = null
+        var referer: String? = null
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            requestedPath = exchange.requestURI.path
+            referer = exchange.requestHeaders.getFirst("Referer")
+            exchange.sendResponseHeaders(200, payload.size.toLong())
+            exchange.responseBody.use { it.write(payload) }
+        }
+        server.start()
+
+        val fileName = "nuvio-loose-link-test-${System.nanoTime()}.mkv"
+        val destination = File(DesktopStorage.rootDir.resolve("downloads").toFile(), fileName)
+        val completed = CountDownLatch(1)
+        var failureMessage: String? = null
+        try {
+            DownloadsPlatformDownloader.start(
+                request = DownloadPlatformRequest(
+                    testItem("http://127.0.0.1:${server.address.port}/[Group] Show|01%20x.mkv", fileName).copy(
+                        sourceHeaders = mapOf(
+                            "Host" to "127.0.0.1",
+                            "Connection" to "keep-alive",
+                            "Referer" to "https://example.com/",
+                        ),
+                    ),
+                ),
+                onProgress = { _, _ -> },
+                onSuccess = { _, _ -> completed.countDown() },
+                onFailure = { message ->
+                    failureMessage = message
+                    completed.countDown()
+                },
+                onPaused = { completed.countDown() },
+            )
+
+            assertTrue(completed.await(10, TimeUnit.SECONDS), "download did not finish")
+            assertNull(failureMessage)
+            assertContentEquals(payload, destination.readBytes())
+            assertEquals("/[Group] Show|01 x.mkv", requestedPath)
+            assertEquals("https://example.com/", referer)
+        } finally {
+            server.stop(0)
+            destination.delete()
+            File(destination.path + ".part").delete()
+        }
+    }
+
     private fun testItem(sourceUrl: String, fileName: String) = DownloadItem(
         id = "resume-test",
         contentType = "movie",

@@ -11,6 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.awt.Desktop
 import java.io.File
 import java.io.FileOutputStream
@@ -230,11 +231,11 @@ internal actual object DownloadsPlatformDownloader {
         rangeStart: Long?,
     ): HttpResponse<java.io.InputStream> {
         val builder = HttpRequest.newBuilder()
-            .uri(URI(request.sourceUrl))
+            .uri(downloadUri(request.sourceUrl))
             .timeout(Duration.ofSeconds(60))
             .GET()
         request.sourceHeaders.forEach { (key, value) ->
-            if (key.isNotBlank() && value.isNotBlank()) {
+            if (key.isNotBlank() && value.isNotBlank() && key.lowercase() !in ClientManagedHeaders) {
                 builder.header(key, value)
             }
         }
@@ -270,6 +271,13 @@ private const val MaxRetryDelayMs = 30_000L
 /** 2s, 4s, 8s, 16s, then capped at 30s. */
 private fun retryDelayMs(failedAttempts: Int): Long =
     (1_000L shl failedAttempts.coerceIn(1, 5)).coerceAtMost(MaxRetryDelayMs)
+
+// Set by java.net.http itself, which throws for a request that names any of them.
+private val ClientManagedHeaders = setOf("connection", "content-length", "expect", "host", "upgrade")
+
+/** Stream links may hold characters such as spaces or brackets that players accept but [URI] rejects. */
+private fun downloadUri(url: String): URI =
+    runCatching { URI(url) }.getOrElse { error -> url.toHttpUrlOrNull()?.toUri() ?: throw error }
 
 private fun File.partialLength(): Long =
     takeIf { it.exists() }?.length()?.coerceAtLeast(0L) ?: 0L
