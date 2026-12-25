@@ -17,13 +17,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.size.Precision
+import coil3.size.Scale
 import com.nuvio.app.core.ui.NuvioDesktopAnimation
 import com.nuvio.app.core.ui.NuvioAsyncImage
+import com.nuvio.app.core.ui.NuvioDesktopImageScaling
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.usenet.usenetBadgeText
@@ -121,8 +126,28 @@ internal fun StreamBadgeChip(
         contentAlignment = Alignment.Center,
     ) {
         val platformContext = LocalPlatformContext.current
+        val density = LocalDensity.current
+        // Decoded at the size it is drawn: shrinking a full-size badge while drawing leaves its text jagged.
+        val request = remember(platformContext, imageURL, size, density) {
+            with(density) {
+                val width = size.maxImageWidth.roundToPx()
+                // The rounded padding can leave less than the nominal height, for example at 125% scaling.
+                val height = minOf(
+                    size.imageHeight.roundToPx(),
+                    size.containerHeight.roundToPx() - 2 * size.verticalPadding.roundToPx(),
+                )
+                ImageRequest.Builder(platformContext)
+                    .data(imageURL)
+                    .size(width, height)
+                    .scale(Scale.FIT)
+                    .precision(Precision.INEXACT)
+                    // Coil would otherwise reuse a larger decode of the same badge from the memory cache.
+                    .memoryCacheKeyExtra("nuvio.badgeSize", "${width}x$height")
+                    .build()
+            }
+        }
         NuvioAsyncImage(
-            model = imageURL,
+            model = request,
             imageLoader = BadgeImageLoader.get(platformContext),
             contentDescription = name,
             modifier = Modifier
@@ -130,6 +155,7 @@ internal fun StreamBadgeChip(
                 .widthIn(min = size.minImageWidth, max = size.maxImageWidth)
                 .clip(shape),
             contentScale = ContentScale.Fit,
+            desktopImageScaling = NuvioDesktopImageScaling.Disabled,
             desktopAnimation = NuvioDesktopAnimation.Always,
         )
     }
