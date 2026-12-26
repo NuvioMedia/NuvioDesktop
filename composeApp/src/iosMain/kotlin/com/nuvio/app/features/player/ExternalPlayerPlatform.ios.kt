@@ -58,7 +58,7 @@ private val iosExternalPlayerSpecs = listOf(
 internal actual object ExternalPlayerPlatform {
     actual fun defaultPlayerId(): String? = null
 
-    actual fun chooseCustomPlayer(title: String): ExternalPlayerApp? = null
+    actual suspend fun chooseCustomPlayer(title: String): ExternalPlayerApp? = null
 
     actual fun availablePlayers(refresh: Boolean): List<ExternalPlayerApp> =
         iosExternalPlayerSpecs

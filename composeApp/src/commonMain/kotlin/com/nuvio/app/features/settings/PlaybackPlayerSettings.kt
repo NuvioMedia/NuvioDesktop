@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -28,6 +29,7 @@ import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.isDesktop
 import com.nuvio.app.isIos
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -248,6 +250,8 @@ private fun ExternalPlayerSelectionDialog(
     onDismiss: () -> Unit,
 ) {
     var invalidPlayer by remember { mutableStateOf(false) }
+    var choosingCustomPlayer by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     DialogSurface(
         onDismissRequest = onDismiss,
         title = stringResource(Res.string.settings_playback_external_player_app),
@@ -290,11 +294,16 @@ private fun ExternalPlayerSelectionDialog(
                 val title = stringResource(Res.string.settings_playback_external_player_custom)
                 DialogButton(
                     text = title,
+                    loading = choosingCustomPlayer,
                     onClick = {
                         invalidPlayer = false
-                        runCatching { ExternalPlayerPlatform.chooseCustomPlayer(title) }
-                            .onSuccess { player -> player?.let { onPlayerSelected(it.id) } }
-                            .onFailure { invalidPlayer = true }
+                        choosingCustomPlayer = true
+                        scope.launch {
+                            runCatching { ExternalPlayerPlatform.chooseCustomPlayer(title) }
+                                .onSuccess { player -> player?.let { onPlayerSelected(it.id) } }
+                                .onFailure { invalidPlayer = true }
+                            choosingCustomPlayer = false
+                        }
                     },
                 )
             }
