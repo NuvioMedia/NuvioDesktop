@@ -3761,6 +3761,7 @@ window.playerUpdate = update => {
   const volumeLevel = Number.isFinite(reportedVolumeLevel)
     ? clampVolumeLevel(reportedVolumeLevel)
     : state.volumeLevel;
+  const volumeChanged = state.volumeLevel !== volumeLevel;
   const audioTracks = normalizeTracks(update.audioTracks);
   const subtitleTracks = normalizeTracks(update.subtitleTracks);
   const audioTracksChanged = trackListSignature(audioTracks) !== trackListSignature(state.audioTracks);
@@ -3779,7 +3780,7 @@ window.playerUpdate = update => {
     Math.floor(state.bufferedPositionMs / 1000) === Math.floor(bufferedPositionMs / 1000) &&
     state.isPlaying === nextIsPlaying &&
     state.isLoading === nextIsLoading &&
-    state.volumeLevel === volumeLevel &&
+    !volumeChanged &&
     !audioTracksChanged &&
     !subtitleTracksChanged;
   state = {
@@ -3793,7 +3794,7 @@ window.playerUpdate = update => {
     audioTracks,
     subtitleTracks,
   };
-  if (!appliedRememberedVolume) {
+  if (!appliedRememberedVolume || volumeChanged) {
     appliedRememberedVolume = true;
     syncVolumeControl();
   }
