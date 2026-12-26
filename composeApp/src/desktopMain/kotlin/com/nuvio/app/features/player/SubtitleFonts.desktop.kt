@@ -85,14 +85,16 @@ internal object SubtitleFontResolver {
         else -> activate(id) ?: "sans-serif"
     }
 
-    fun fontsDir(): String = activeDir.takeIf(Files::isDirectory)?.toString().orEmpty()
+    fun fontsDir(id: String): String = activeDir.resolve(id).takeIf(Files::isDirectory)?.toString().orEmpty()
 
     private fun activate(id: String): String? {
         val bytes = SubtitleFontStorage.read(id) ?: return null
         val family = subtitleFontFamilyName(bytes) ?: return null
-        Files.createDirectories(activeDir)
-        Files.list(activeDir).use { it.forEach(Files::deleteIfExists) }
-        Files.write(activeDir.resolve("$id.ttf"), bytes)
+        val font = activeDir.resolve(id).resolve("$id.ttf")
+        if (Files.isRegularFile(font) && Files.size(font) == bytes.size.toLong()) return family
+        activeDir.toFile().deleteRecursively()
+        Files.createDirectories(font.parent)
+        Files.write(font, bytes)
         return family
     }
 }

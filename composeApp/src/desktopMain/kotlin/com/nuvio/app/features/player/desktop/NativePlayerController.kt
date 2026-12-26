@@ -1333,7 +1333,7 @@ internal class NativePlayerController(
         NativePlayerBridge.setSubtitleAppearance(
             handle = handle,
             font = SubtitleFontResolver.mpvFontName(style.appearance.fontId),
-            fontsDir = SubtitleFontResolver.fontsDir(),
+            fontsDir = SubtitleFontResolver.fontsDir(style.appearance.fontId),
             shadowColor = shadow.color,
             shadowOffset = shadow.offset,
             shadowBlur = shadow.blur,
