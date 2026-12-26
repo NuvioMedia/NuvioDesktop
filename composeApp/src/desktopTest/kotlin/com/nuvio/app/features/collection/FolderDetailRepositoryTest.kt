@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.util.concurrent.ConcurrentHashMap
@@ -25,6 +26,8 @@ import kotlin.test.assertTrue
 class FolderDetailRepositoryTest {
     private val requests = ConcurrentHashMap<String, AtomicInteger>()
     private val held = ConcurrentHashMap<String, CountDownLatch>()
+    private val bodies = ConcurrentHashMap<String, String>()
+    private val sent = ConcurrentHashMap<String, CountDownLatch>()
     private val executor = Executors.newCachedThreadPool()
     private lateinit var server: HttpServer
     private lateinit var manifestUrl: String
@@ -40,12 +43,13 @@ class FolderDetailRepositoryTest {
             } else {
                 requests.getOrPut(catalogId) { AtomicInteger() }.incrementAndGet()
                 held[catalogId]?.await(10, TimeUnit.SECONDS)
-                """{"metas":[{"id":"tt-$catalogId","type":"movie","name":"$catalogId"}]}"""
+                bodies.remove(catalogId) ?: """{"metas":[{"id":"tt-$catalogId","type":"movie","name":"$catalogId"}]}"""
             }.toByteArray()
             runCatching {
                 exchange.sendResponseHeaders(200, body.size.toLong())
                 exchange.responseBody.use { it.write(body) }
             }
+            sent[catalogId]?.countDown()
         }
         server.start()
         manifestUrl = "http://127.0.0.1:${server.address.port}/manifest.json"
@@ -138,6 +142,33 @@ class FolderDetailRepositoryTest {
         assertEquals(listOf("tt-two"), FolderDetailRepository.uiState.value.tabs.single().items.map { it.id })
     }
 
+    @Test
+    fun `a load from an earlier visit does not fill the reopened folder`() = runBlocking {
+        // Parsing this takes long enough that the first load is past its last cancellation check
+        // when the folder is closed, so it still runs to completion.
+        bodies["one"] = (1..LARGE_CATALOG_SIZE).joinToString(",", """{"metas":[""", "]}") {
+            """{"id":"old-$it","type":"movie","name":"Old $it"}"""
+        }
+        val firstSent = CountDownLatch(1).also { sent["one"] = it }
+        open("first")
+        assertTrue(firstSent.await(10, TimeUnit.SECONDS))
+        delay(100)
+        FolderDetailRepository.clear()
+        val gate = hold("one")
+
+        open("first")
+        awaitRequest("one", 2)
+        // The second response is still held, so only the first load could finish the tab.
+        val overwritten = withTimeoutOrNull(3_000) {
+            FolderDetailRepository.uiState.first { state -> state.tabs.none { it.isLoading } }
+        }
+        assertNull(overwritten?.tabs?.single()?.items?.size)
+
+        gate.countDown()
+        awaitLoaded("first")
+        assertEquals(listOf("tt-one"), FolderDetailRepository.uiState.value.tabs.single().items.map { it.id })
+    }
+
     private fun open(folderId: String) = FolderDetailRepository.initialize(COLLECTION_ID, folderId)
 
     private fun hold(catalogId: String) = CountDownLatch(1).also { held[catalogId] = it }
@@ -169,6 +200,7 @@ class FolderDetailRepositoryTest {
 
     private companion object {
         const val COLLECTION_ID = "collection"
+        const val LARGE_CATALOG_SIZE = 200_000
         const val ADDON_ID = "test.folders"
         const val MANIFEST = """{"id":"test.folders","version":"1.0.0","name":"Folders","description":"",
             "resources":["catalog"],"types":["movie"],

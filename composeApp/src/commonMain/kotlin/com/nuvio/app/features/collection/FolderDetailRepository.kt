@@ -74,6 +74,8 @@ data class FolderDetailUiState(
     val selectedTabIndex: Int = 0,
     val isLoading: Boolean = true,
     val showAllTab: Boolean = true,
+    /** Changes every time a folder is opened, so a load can tell its own visit from a later one. */
+    val visitId: Int = 0,
 ) {
     val selectedTab: FolderTab?
         get() = tabs.getOrNull(selectedTabIndex)
@@ -134,6 +136,7 @@ object FolderDetailRepository {
     private var activeShowCatalogType: Boolean? = null
     private var activeCacheKey: FolderCacheKey? = null
     private var activeLoadedAt: TimeMark? = null
+    private var lastVisitId = 0
     private val cachedFolders = ArrayDeque<CachedFolder>()
 
     fun initialize(collectionId: String, folderId: String) {
@@ -265,10 +268,11 @@ object FolderDetailRepository {
             tmdbSettings = TmdbSettingsRepository.snapshot(),
         )
         activeCacheKey = cacheKey
+        val visitId = ++lastVisitId
         cachedFolders.removeAll { it.loadedAt.elapsedNow() > cachedFolderLifetime }
         cachedFolders.firstOrNull { it.key == cacheKey }?.let { cached ->
             activeLoadedAt = cached.loadedAt
-            _uiState.value = cached.state
+            _uiState.value = cached.state.copy(visitId = visitId)
             return
         }
         activeLoadedAt = TimeSource.Monotonic.markNow()
@@ -281,6 +285,7 @@ object FolderDetailRepository {
             selectedTabIndex = 0,
             isLoading = true,
             showAllTab = showAll,
+            visitId = visitId,
         )
 
         // Load catalog data for each source
@@ -356,12 +361,13 @@ object FolderDetailRepository {
 
     private fun updateTab(
         index: Int,
-        folder: CollectionFolder? = _uiState.value.folder,
+        visitId: Int = _uiState.value.visitId,
         transform: (FolderTab) -> FolderTab,
     ) {
         _uiState.update { current ->
-            // A load that outlived its folder must not write into the one opened after it.
-            if (current.folder !== folder) return@update current
+            // A load that outlived its visit must not write into the folder opened after it, even if
+            // that is the same folder again.
+            if (current.visitId != visitId) return@update current
             val updatedTabs = current.tabs.toMutableList()
             if (index !in updatedTabs.indices) return@update current
             updatedTabs[index] = transform(updatedTabs[index])
@@ -376,7 +382,7 @@ object FolderDetailRepository {
 
     private fun loadTabPage(index: Int, reset: Boolean) {
         val currentState = _uiState.value
-        val folder = currentState.folder
+        val visitId = currentState.visitId
         val currentTab = currentState.tabs.getOrNull(index) ?: return
         val requestedSkip = if (reset) 0 else currentTab.nextSkip ?: return
         val currentSource = currentTab.source
@@ -386,7 +392,7 @@ object FolderDetailRepository {
             currentTab.manifestUrl == null
         ) return
 
-        updateTab(index, folder) { tab ->
+        updateTab(index, visitId) { tab ->
             if (reset) {
                 tab.copy(
                     items = emptyList(),
@@ -432,7 +438,7 @@ object FolderDetailRepository {
                     repo.ensureLoaded()
                     repo.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.COLLECTIONS)
                 }
-                updateTab(index, folder) { tab ->
+                updateTab(index, visitId) { tab ->
                     val mergedItems = if (reset) {
                         page.items
                     } else {
@@ -461,7 +467,7 @@ object FolderDetailRepository {
             }.onFailure { error ->
                 ensureActive()
                 log.e(error) { "Failed to load source ${currentTab.catalogId}" }
-                updateTab(index, folder) { tab ->
+                updateTab(index, visitId) { tab ->
                     tab.copy(
                         isLoading = false,
                         isLoadingMore = false,
