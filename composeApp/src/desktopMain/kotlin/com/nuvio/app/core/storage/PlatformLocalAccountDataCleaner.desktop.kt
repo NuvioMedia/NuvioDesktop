@@ -1,7 +1,57 @@
 package com.nuvio.app.core.storage
 
 internal actual object PlatformLocalAccountDataCleaner {
+    internal val accountStoreNames = listOf(
+        "episode_shuffle",
+        "nuvio_addons",
+        "nuvio_auth",
+        "nuvio_autosync_settings",
+        "nuvio_avatars",
+        "nuvio_binge_group_cache",
+        "nuvio_calendar",
+        "nuvio_card_depth_style",
+        "nuvio_collection_mobile_settings",
+        "nuvio_collections",
+        "nuvio_continue_watching_enrichment",
+        "nuvio_continue_watching_preferences",
+        "nuvio_custom_poster_url",
+        "nuvio_debrid_settings",
+        "nuvio_discover_selection",
+        "nuvio_episode_release_notifications",
+        "nuvio_home_catalog_settings",
+        "nuvio_library",
+        "nuvio_library_display_settings",
+        "nuvio_mdblist_auth",
+        "nuvio_mdblist_settings",
+        "nuvio_mdblist_sync",
+        "nuvio_member_access",
+        "nuvio_meta_screen_settings",
+        "nuvio_player_settings",
+        "nuvio_player_track_preferences",
+        "nuvio_plugins",
+        "nuvio_poster_card_style",
+        "nuvio_profile_pin_cache",
+        "nuvio_profiles",
+        "nuvio_resume_prompt",
+        "nuvio_search_history",
+        "nuvio_season_view_mode",
+        "nuvio_simkl_auth",
+        "nuvio_simkl_sync",
+        "nuvio_stream_badge_settings",
+        "nuvio_stream_link_cache",
+        "nuvio_theme_settings",
+        "nuvio_tmdb_settings",
+        "nuvio_trakt_auth",
+        "nuvio_trakt_comments",
+        "nuvio_trakt_library",
+        "nuvio_trakt_settings",
+        "nuvio_watch_progress",
+        "nuvio_watched",
+        "server_credentials",
+        "torrent_settings",
+    )
+
     actual fun wipe() {
-        DesktopStorage.wipe()
+        DesktopStorage.clearStores(accountStoreNames)
     }
 }
