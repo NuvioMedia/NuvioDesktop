@@ -328,6 +328,7 @@ internal object NativePlayerBridge {
             "party.css" to readResourceBytes("/player-ui/party.css"),
             "party.js" to readResourceBytes("/player-ui/party.js"),
             "loading-indicator.js" to readResourceBytes("/player-ui/loading-indicator.js"),
+            "fonts/TwemojiCountryFlags.ttf" to readResourceBytes("/fonts/TwemojiCountryFlags.ttf"),
             "fonts/jetbrains_sans_regular.ttf" to readResourceBytes(
                 "/composeResources/nuvio.composeapp.generated.resources/font/jetbrains_sans_regular.ttf",
             ),
@@ -346,6 +347,12 @@ internal object NativePlayerBridge {
 
     private fun nativePlayerFontFaces(): String =
         """
+            @font-face {
+              font-family: "Nuvio Flags";
+              src: url("fonts/TwemojiCountryFlags.ttf") format("truetype");
+              unicode-range: U+1F1E6-1F1FF, U+1F3F4, U+E0062-E007F;
+              font-display: block;
+            }
             @font-face {
               font-family: "Nuvio JetBrains Sans";
               src: url("fonts/jetbrains_sans_regular.ttf") format("truetype");

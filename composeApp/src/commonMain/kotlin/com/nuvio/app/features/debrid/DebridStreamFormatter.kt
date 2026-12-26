@@ -174,17 +174,17 @@ class DebridStreamFormatter(
 
     internal fun languageEmoji(language: String): String =
         when (language.lowercase()) {
-            "en", "eng", "english" -> "GB"
-            "hi", "hin", "hindi" -> "IN"
-            "ml", "mal", "malayalam" -> "IN"
-            "ta", "tam", "tamil" -> "IN"
-            "te", "tel", "telugu" -> "IN"
-            "ja", "jpn", "japanese" -> "JP"
-            "ko", "kor", "korean" -> "KR"
-            "fr", "fre", "fra", "french" -> "FR"
-            "es", "spa", "spanish" -> "ES"
-            "de", "ger", "deu", "german" -> "DE"
-            "it", "ita", "italian" -> "IT"
+            "en", "eng", "english" -> "🇬🇧"
+            "hi", "hin", "hindi" -> "🇮🇳"
+            "ml", "mal", "malayalam" -> "🇮🇳"
+            "ta", "tam", "tamil" -> "🇮🇳"
+            "te", "tel", "telugu" -> "🇮🇳"
+            "ja", "jpn", "japanese" -> "🇯🇵"
+            "ko", "kor", "korean" -> "🇰🇷"
+            "fr", "fre", "fra", "french" -> "🇫🇷"
+            "es", "spa", "spanish" -> "🇪🇸"
+            "de", "ger", "deu", "german" -> "🇩🇪"
+            "it", "ita", "italian" -> "🇮🇹"
             "multi" -> "Multi"
             else -> language
         }
