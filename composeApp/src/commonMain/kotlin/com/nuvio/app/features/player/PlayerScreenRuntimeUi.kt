@@ -196,7 +196,11 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
             (bufferedSeconds / 10f).coerceIn(0f, 1f)
         }
     }
-    val playerSurfaceSourceUrl = if (isP2pPlaybackActive) p2pResolvedSourceUrl else activeSourceUrl
+    val playerSurfaceSourceUrl = if (isP2pPlaybackActive) {
+        p2pResolvedSourceUrl
+    } else {
+        rememberExpiringLinkUrl(activeSourceUrl, activeSourceHeaders, onFailed = ::showErrorUnlessSourceFallback)
+    }
     val initialPositionRequestKey = currentInitialPositionRequestKey()
     val currentPlayerSurfaceSource = playerSurfaceSourceUrl?.let { sourceUrl ->
         PlayerSurfaceSource(
