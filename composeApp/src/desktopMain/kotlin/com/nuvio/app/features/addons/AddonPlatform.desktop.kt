@@ -11,6 +11,7 @@ import kotlinx.serialization.json.Json
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.network_empty_response_body
 import nuvio.composeapp.generated.resources.network_request_failed_http
+import okhttp3.Cache
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -19,6 +20,8 @@ import okhttp3.ResponseBody
 import org.jetbrains.compose.resources.getString
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 
 internal actual object AddonStorage {
@@ -44,22 +47,46 @@ internal actual object AddonStorage {
     }
 }
 
-internal val desktopHttpClient = OkHttpClient.Builder()
-    .dns(DesktopIPv4FirstDns())
-    .connectTimeout(60, TimeUnit.SECONDS)
-    .readTimeout(60, TimeUnit.SECONDS)
-    .writeTimeout(60, TimeUnit.SECONDS)
-    .followRedirects(true)
-    .followSslRedirects(true)
-    .addInterceptor { chain ->
-        val request = chain.request()
-        if (request.header("User-Agent") == null) {
-            chain.proceed(request.newBuilder().header("User-Agent", appUserAgent).build())
-        } else {
-            chain.proceed(request)
+private const val desktopHttpCacheSizeBytes = 50L * 1024L * 1024L
+
+internal fun buildDesktopHttpClient(cacheDir: Path? = defaultDesktopHttpCacheDir()): OkHttpClient =
+    OkHttpClient.Builder()
+        .dns(DesktopIPv4FirstDns())
+        .connectTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(60, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .addInterceptor { chain ->
+            val request = chain.request()
+            if (request.header("User-Agent") == null) {
+                chain.proceed(request.newBuilder().header("User-Agent", appUserAgent).build())
+            } else {
+                chain.proceed(request)
+            }
         }
-    }
-    .build()
+        .addNetworkInterceptor { chain ->
+            val response = chain.proceed(chain.request())
+            if (response.code in 400..599) {
+                response.newBuilder()
+                    .header("Cache-Control", "no-store")
+                    .build()
+            } else {
+                response
+            }
+        }
+        .apply {
+            if (cacheDir != null) {
+                cache(Cache(cacheDir.toFile(), desktopHttpCacheSizeBytes))
+            }
+        }
+        .build()
+
+private fun defaultDesktopHttpCacheDir(): Path? = runCatching {
+    DesktopStorage.cacheDir.resolve("addon_http").also { Files.createDirectories(it) }
+}.getOrNull()
+
+internal val desktopHttpClient = buildDesktopHttpClient()
 
 private const val truncationSuffix = "\n...[truncated]"
 
