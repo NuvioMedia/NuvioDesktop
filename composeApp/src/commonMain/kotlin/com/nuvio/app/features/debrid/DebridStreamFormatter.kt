@@ -185,6 +185,7 @@ class DebridStreamFormatter(
             "es", "spa", "spanish" -> "ES"
             "de", "ger", "deu", "german" -> "DE"
             "it", "ita", "italian" -> "IT"
+            "la", "lat" -> "LAT"
             "multi" -> "Multi"
             else -> language
         }

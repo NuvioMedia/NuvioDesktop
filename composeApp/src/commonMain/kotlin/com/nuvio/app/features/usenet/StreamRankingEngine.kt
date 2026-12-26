@@ -26,7 +26,7 @@ internal data class StreamRankingFacts(
     companion object {
         fun parse(title: String): StreamRankingFacts = StreamReleaseParser.parse(title)
         /** The languages [text] names, as codes such as en, ja or multi. */
-        fun languagesOf(text: String): Set<String> = StreamReleaseParser.languages(text)
+        fun languagesOf(text: String): Set<String> = StreamReleaseParser.shownLanguages(text)
     }
 }
 
@@ -81,6 +81,14 @@ private object StreamReleaseParser {
     )
     private fun Regex.has(text: String) = containsMatchIn(text)
     fun languages(title: String): Set<String> = languagePatterns.filterValues { it.has(title) }.keys.toSet()
+    private val latino = token("latino|latinoamericano|latam|lat|es[ ._-]?419")
+    private val castilian = token("castellano|castilian|esp|es-es")
+    /** [languages] as results name them: Latin American Spanish is "lat", not Spain's "es". Ranking keeps "es". */
+    fun shownLanguages(title: String): Set<String> {
+        val found = languages(title)
+        if (!latino.has(title)) return found
+        return (if (castilian.has(title)) found + "es" else found - "es") + "lat"
+    }
     fun parse(title: String): StreamRankingFacts {
         // Bound custom/indexer input before applying even linear-time matchers.
         val text = extension.replaceFirst(title.take(2048), "")
