@@ -9,6 +9,8 @@ import com.nuvio.app.features.catalog.fetchCatalogPage
 import com.nuvio.app.features.catalog.mergeCatalogItems
 import com.nuvio.app.features.catalog.nextCatalogPaginationState
 import com.nuvio.app.features.catalog.supportsPagination
+import com.nuvio.app.core.poster.CustomPosterScreen
+import com.nuvio.app.core.poster.CustomPosterUrlRepository
 import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.core.i18n.localizedMediaTypeLabel
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
@@ -16,12 +18,15 @@ import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.filterReleasedItems
 import com.nuvio.app.features.home.stableKey
+import com.nuvio.app.features.tmdb.TmdbSettings
+import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.trakt.TraktPublicListSourceResolver
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,6 +40,9 @@ import nuvio.composeapp.generated.resources.collections_folder_trakt_series_list
 import nuvio.composeapp.generated.resources.collections_tab_all
 import nuvio.composeapp.generated.resources.home_catalog_default_title
 import org.jetbrains.compose.resources.getString
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 data class FolderTab(
     val label: String,
@@ -91,7 +99,29 @@ data class FolderDetailUiState(
         }
 }
 
+/**
+ * Everything a folder's loaded catalogs depend on. [tabs] are the tabs before they load, so they
+ * carry the resolved addon catalogs and the localized labels.
+ */
+private data class FolderCacheKey(
+    val collection: Collection,
+    val folderId: String,
+    val tabs: List<FolderTab>,
+    val hideUnreleasedContent: Boolean,
+    val posterPattern: String,
+    val tmdbSettings: TmdbSettings,
+)
+
+private class CachedFolder(
+    val key: FolderCacheKey,
+    val state: FolderDetailUiState,
+    val loadedAt: TimeMark,
+)
+
 object FolderDetailRepository {
+    private const val MAX_CACHED_FOLDERS = 5
+    private val cachedFolderLifetime = 5.minutes
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val log = Logger.withTag("FolderDetailRepository")
 
@@ -102,6 +132,9 @@ object FolderDetailRepository {
     private var activeCollectionId: String? = null
     private var activeFolderId: String? = null
     private var activeShowCatalogType: Boolean? = null
+    private var activeCacheKey: FolderCacheKey? = null
+    private var activeLoadedAt: TimeMark? = null
+    private val cachedFolders = ArrayDeque<CachedFolder>()
 
     fun initialize(collectionId: String, folderId: String) {
         val current = _uiState.value
@@ -223,6 +256,23 @@ object FolderDetailRepository {
             }
         }
 
+        val cacheKey = FolderCacheKey(
+            collection = collection,
+            folderId = folderId,
+            tabs = tabs,
+            hideUnreleasedContent = HomeCatalogSettingsRepository.snapshot().hideUnreleasedContent,
+            posterPattern = CustomPosterUrlRepository.patternForScreen(CustomPosterScreen.COLLECTIONS),
+            tmdbSettings = TmdbSettingsRepository.snapshot(),
+        )
+        activeCacheKey = cacheKey
+        cachedFolders.removeAll { it.loadedAt.elapsedNow() > cachedFolderLifetime }
+        cachedFolders.firstOrNull { it.key == cacheKey }?.let { cached ->
+            activeLoadedAt = cached.loadedAt
+            _uiState.value = cached.state
+            return
+        }
+        activeLoadedAt = TimeSource.Monotonic.markNow()
+
         _uiState.value = FolderDetailUiState(
             folder = folder,
             collectionTitle = collection.title,
@@ -266,10 +316,25 @@ object FolderDetailRepository {
     fun clear() {
         loadJobs.values.forEach { it.cancel() }
         loadJobs.clear()
+        cacheActiveFolder()
         activeCollectionId = null
         activeFolderId = null
         activeShowCatalogType = null
+        activeCacheKey = null
+        activeLoadedAt = null
         _uiState.value = FolderDetailUiState()
+    }
+
+    /** Keeps a completely loaded folder, so going back to it does not fetch every source again. */
+    private fun cacheActiveFolder() {
+        val key = activeCacheKey ?: return
+        val loadedAt = activeLoadedAt ?: return
+        val state = _uiState.value
+        val sourceTabs = state.tabs.filter { !it.isAllTab }
+        if (sourceTabs.isEmpty() || sourceTabs.any { it.isLoading || it.isLoadingMore || it.error != null }) return
+        cachedFolders.removeAll { it.key == key }
+        cachedFolders.addLast(CachedFolder(key, withRebuiltAllTab(state).copy(selectedTabIndex = 0), loadedAt))
+        while (cachedFolders.size > MAX_CACHED_FOLDERS) cachedFolders.removeFirst()
     }
 
     fun loadMoreSelectedTab() {
@@ -289,8 +354,14 @@ object FolderDetailRepository {
         }
     }
 
-    private fun updateTab(index: Int, transform: (FolderTab) -> FolderTab) {
+    private fun updateTab(
+        index: Int,
+        folder: CollectionFolder? = _uiState.value.folder,
+        transform: (FolderTab) -> FolderTab,
+    ) {
         _uiState.update { current ->
+            // A load that outlived its folder must not write into the one opened after it.
+            if (current.folder !== folder) return@update current
             val updatedTabs = current.tabs.toMutableList()
             if (index !in updatedTabs.indices) return@update current
             updatedTabs[index] = transform(updatedTabs[index])
@@ -304,7 +375,9 @@ object FolderDetailRepository {
     }
 
     private fun loadTabPage(index: Int, reset: Boolean) {
-        val currentTab = _uiState.value.tabs.getOrNull(index) ?: return
+        val currentState = _uiState.value
+        val folder = currentState.folder
+        val currentTab = currentState.tabs.getOrNull(index) ?: return
         val requestedSkip = if (reset) 0 else currentTab.nextSkip ?: return
         val currentSource = currentTab.source
         if (
@@ -313,7 +386,7 @@ object FolderDetailRepository {
             currentTab.manifestUrl == null
         ) return
 
-        updateTab(index) { tab ->
+        updateTab(index, folder) { tab ->
             if (reset) {
                 tab.copy(
                     items = emptyList(),
@@ -359,7 +432,7 @@ object FolderDetailRepository {
                     repo.ensureLoaded()
                     repo.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.COLLECTIONS)
                 }
-                updateTab(index) { tab ->
+                updateTab(index, folder) { tab ->
                     val mergedItems = if (reset) {
                         page.items
                     } else {
@@ -386,8 +459,9 @@ object FolderDetailRepository {
                 }
                 rebuildAllTab()
             }.onFailure { error ->
+                ensureActive()
                 log.e(error) { "Failed to load source ${currentTab.catalogId}" }
-                updateTab(index) { tab ->
+                updateTab(index, folder) { tab ->
                     tab.copy(
                         isLoading = false,
                         isLoadingMore = false,
@@ -401,9 +475,10 @@ object FolderDetailRepository {
         loadJobs[index] = job
     }
 
-    private fun rebuildAllTab() {
-        val current = _uiState.value
-        if (!current.showAllTab) return
+    private fun rebuildAllTab() = _uiState.update(::withRebuiltAllTab)
+
+    private fun withRebuiltAllTab(current: FolderDetailUiState): FolderDetailUiState {
+        if (!current.showAllTab) return current
         val sourceTabs = current.tabs.filter { !it.isAllTab }
 
         // Round-robin merge
@@ -437,7 +512,7 @@ object FolderDetailRepository {
                 error = errorMessage.takeIf { merged.isEmpty() },
             )
         }
-        _uiState.value = current.copy(tabs = updatedTabs)
+        return current.copy(tabs = updatedTabs)
     }
 
     fun getCatalogSectionsForRows(): List<HomeCatalogSection> {
