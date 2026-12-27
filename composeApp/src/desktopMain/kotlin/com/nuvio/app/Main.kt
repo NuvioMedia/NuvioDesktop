@@ -55,6 +55,7 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.settings.AppIconRepository
 import com.nuvio.app.features.settings.DesktopTraySettings
 import com.nuvio.app.features.settings.LocalAppIconPreview
+import com.nuvio.app.features.settings.MacAppIconUpdater
 import com.nuvio.app.features.settings.WindowsAppShortcutIconUpdater
 import com.nuvio.app.features.settings.applyDesktopRendererPreference
 import com.nuvio.app.features.settings.transparentPreviewResource
@@ -181,6 +182,7 @@ fun main(args: Array<String>) {
                 if (images.isNotEmpty()) window.iconImages = images
                 WindowsAppShortcutIconUpdater.refreshCachedIcon(appIconState.selected)
             }
+            LaunchedEffect(Unit) { MacAppIconUpdater.restoreAfterUpdate(appIconState.selected) }
 
             LaunchedEffect(window) {
                 applyNativeDesktopWindowChrome(window)
