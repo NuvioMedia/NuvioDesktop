@@ -58,13 +58,25 @@ function Test-BlockedUpgrade($Version) {
     }
 }
 
+function Get-Shortcuts {
+    @(
+        Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'Nuvio.lnk'
+        Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Nuvio\Nuvio.lnk'
+    ) | Where-Object { Test-Path -LiteralPath $_ }
+}
+
+$shell = New-Object -ComObject WScript.Shell
+$icon = "$root\icons\chosen.ico"
+New-Item -ItemType Directory -Path "$root\icons" | Out-Null
+Copy-Item "$PSScriptRoot\..\..\..\resources\icons\app-icon-gold-transparent.ico" $icon
+
 & jar --create --file "$inputDir\legacy.jar" -C $PSScriptRoot upgrade.cpp
 if ($LASTEXITCODE) { throw 'Could not create fixture JAR' }
 
 foreach ($version in '1.1.1', '1.1.44') {
     & jpackage --type msi --input $inputDir.FullName --dest $root --name Nuvio --vendor 'Nuvio Media' `
         --app-version $version --main-jar legacy.jar --main-class Legacy --add-modules java.base `
-        --win-upgrade-uuid $upgradeCode --win-dir-chooser
+        --win-upgrade-uuid $upgradeCode --win-dir-chooser --win-shortcut --win-menu --win-menu-group Nuvio
     if ($LASTEXITCODE) { throw "Could not create legacy $version fixture" }
 
     $previous = if ($version -eq '1.1.1') { $target } else { "$root\Software" }
@@ -72,6 +84,14 @@ foreach ($version in '1.1.1', '1.1.44') {
     $saved = Get-ItemPropertyValue -LiteralPath "$registry\$version" -Name $cleanup
     if ($saved.TrimEnd('\') -ne $previous -or !(Test-Path "$previous\app\legacy.jar")) {
         throw 'Legacy installer did not register the expected recursive cleanup path'
+    }
+
+    $shortcuts = @(Get-Shortcuts)
+    if ($shortcuts.Count -ne 2) { throw "Expected 2 shortcuts from $version, got $($shortcuts.Count)" }
+    foreach ($path in $shortcuts) {
+        $shortcut = $shell.CreateShortcut($path)
+        $shortcut.IconLocation = "$icon,0"
+        $shortcut.Save()
     }
 
     $outside = New-Item -ItemType Directory -Path "$root\outside-$version"
@@ -103,6 +123,14 @@ foreach ($version in '1.1.1', '1.1.44') {
     }
     if ((Test-Path "$previous\app\legacy.jar") -or !(Test-Path "$target\Nuvio.exe")) {
         throw 'Upgrade did not replace the previous application'
+    }
+    $shortcuts = @(Get-Shortcuts)
+    if ($shortcuts.Count -ne 2) { throw "Expected 2 shortcuts after the upgrade, got $($shortcuts.Count)" }
+    foreach ($path in $shortcuts) {
+        $shortcut = $shell.CreateShortcut($path)
+        if ($shortcut.IconLocation -ne "$icon,0" -or $shortcut.TargetPath -ne "$target\Nuvio.exe") {
+            throw "Upgrade changed $path to icon $($shortcut.IconLocation) and target $($shortcut.TargetPath)"
+        }
     }
     $extra = "$target\app\unrelated.txt"
     [IO.File]::WriteAllText($extra, 'keep')
