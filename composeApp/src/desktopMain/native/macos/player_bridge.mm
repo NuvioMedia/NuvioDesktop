@@ -1171,7 +1171,6 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     std::mutex _subtitleStyleMutex;
     BOOL _hasAppliedSubtitleStyle;
     BOOL _legacySubtitleBorder;
-    int _subtitleRadius;
     BOOL _appliedSubtitleUseLibass;
     NSString *_appliedSubtitleTextColor;
     NSString *_appliedSubtitleBackgroundColor;
@@ -2648,10 +2647,11 @@ static void nuvioMpvWakeup(void *ctx) {
                           shadowOffset:(double)shadowOffset
                             shadowBlur:(double)shadowBlur {
     if (!_mpv) return;
-    if (_legacySubtitleBorder && _subtitleRadius && _appliedSubtitleBackgroundColor.length &&
+    // BorderStyle 4 uses shadow offset as a uniform inset. The background
+    // filter applies the preview's horizontal and vertical insets instead.
+    if (_legacySubtitleBorder && _appliedSubtitleBackgroundColor.length &&
         ![_appliedSubtitleBackgroundColor hasPrefix:@"#00"]) {
-        // libmpv 0.38 uses shadow offset for box padding.
-        shadowOffset = MAX(shadowOffset, 3.0 + _subtitleRadius * 0.3);
+        shadowOffset = 0;
     }
     if (fontsDir.length > 0) [self setStringProperty:"sub-fonts-dir" value:fontsDir];
     [self setStringProperty:"sub-font" value:font];
@@ -2741,13 +2741,12 @@ static void nuvioMpvWakeup(void *ctx) {
 
 - (void)setSubtitleBackgroundRadius:(int)radius {
     if (!_mpv) return;
-    _subtitleRadius = MAX(0, MIN(24, radius));
+    radius = MAX(0, MIN(24, radius));
     unsigned int argb = 0;
     if ([_appliedSubtitleBackgroundColor hasPrefix:@"#"]) {
         [[NSScanner scannerWithString:[_appliedSubtitleBackgroundColor substringFromIndex:1]] scanHexInt:&argb];
     }
-    CGFloat scale = _hostView.window.backingScaleFactor ?: 1;
-    nuvioSubtitleBackground(_mpv, argb, (int)lround(_subtitleRadius * scale));
+    nuvioSubtitleBackground(_mpv, argb, radius);
 }
 
 - (void)syncSubtitleTrackOverride {
