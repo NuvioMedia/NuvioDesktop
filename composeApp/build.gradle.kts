@@ -659,6 +659,7 @@ val macosPlayerBridgeCommand = if (missingMacosPlayerBridgeInputs.isNotEmpty()) 
         xcrun clang++ -std=c++17 -dynamiclib -O2 -mmacosx-version-min=12.0 \
           -arch ${shellQuote(macosPlayerBridgeArch)} \
           ${shellQuote(macosBackgroundSource.absolutePath)} \
+          -I${shellQuote(macosLibmpvHeaders.asFile.absolutePath)} \
           -Wl,-reexport_library,${shellQuote(macosLibass.absolutePath)} \
           -Wl,-rpath,@loader_path -install_name @rpath/libnuvio_ass.dylib \
           -compatibility_version 12.0 -current_version 12.2 \
