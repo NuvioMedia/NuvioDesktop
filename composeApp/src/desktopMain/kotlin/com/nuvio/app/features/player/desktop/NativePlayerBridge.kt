@@ -139,6 +139,7 @@ internal object NativePlayerBridge {
         useLibass: Boolean,
         stripSdh: Boolean,
     )
+    external fun setSubtitleBackgroundRadius(handle: Long, radius: Int)
     external fun setSubtitleAppearance(
         handle: Long,
         font: String,

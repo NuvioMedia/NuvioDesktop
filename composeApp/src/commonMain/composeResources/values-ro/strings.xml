@@ -2043,4 +2043,5 @@
     <string name="window_menu_window">Fereastră</string>
     <string name="window_menu_close">Închide fereastra</string>
     <string name="window_menu_minimize">Minimizează</string>
+    <string name="subtitle_background_roundness">Rotunjirea colțurilor</string>
 </resources>

@@ -2392,4 +2392,5 @@
     <string name="library_status_dropped">چھوڑ دیا</string>
     <string name="player_android_libmpv_output_gpu_next_desc">بہتر معیار کی پروسیسنگ کے ساتھ جدید libmpv رینڈرر۔</string>
     <string name="player_android_libmpv_output_gpu_desc">GPU next میں مسائل رکھنے والے آلات کے لیے مطابقت پذیر رینڈرر۔</string>
+    <string name="subtitle_background_roundness">کونوں کی گولائی</string>
 </resources>

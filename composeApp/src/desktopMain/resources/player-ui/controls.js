@@ -140,6 +140,11 @@ const backgroundOpacityLabel = document.getElementById("backgroundOpacityLabel")
 const backgroundOpacityValue = document.getElementById("backgroundOpacityValue");
 const backgroundOpacityMinus = document.getElementById("backgroundOpacityMinus");
 const backgroundOpacityPlus = document.getElementById("backgroundOpacityPlus");
+const backgroundRadiusSection = document.getElementById("backgroundRadiusSection");
+const backgroundRoundnessLabel = document.getElementById("backgroundRoundnessLabel");
+const backgroundRadiusValue = document.getElementById("backgroundRadiusValue");
+const backgroundRadiusMinus = document.getElementById("backgroundRadiusMinus");
+const backgroundRadiusPlus = document.getElementById("backgroundRadiusPlus");
 const outlineColorSection = document.getElementById("outlineColorSection");
 const outlineWidthSection = document.getElementById("outlineWidthSection");
 const outlineWidthValue = document.getElementById("outlineWidthValue");
@@ -1590,6 +1595,15 @@ const renderSubtitleStylePanel = () => {
   renderSwatches(outlineColorSwatches, state.subtitleColorSwatches, style.outlineColor, "subtitleOutlineColor");
   backgroundColorLabel.textContent = state.backgroundColorLabel || "Background Color";
   backgroundOpacityLabel.textContent = state.backgroundOpacityLabel || "Background opacity";
+  backgroundRadiusSection.hidden = !state.backgroundRoundnessLabel;
+  if (!backgroundRadiusSection.hidden) {
+    const radius = Number(style.backgroundRadius) || 0;
+    const transparent = parseArgb(style.backgroundColor).alpha === 0;
+    backgroundRoundnessLabel.textContent = state.backgroundRoundnessLabel;
+    backgroundRadiusValue.textContent = String(radius);
+    backgroundRadiusMinus.disabled = transparent || radius <= 0;
+    backgroundRadiusPlus.disabled = transparent || radius >= 24;
+  }
   backgroundOpacityValue.textContent = `${Math.round((parseArgb(style.backgroundColor).alpha / 255) * 100)}%`;
   renderSwatches(backgroundColorSwatches, state.subtitleColorSwatches, style.backgroundColor, "subtitleBackgroundColor");
   outlineColorSection.hidden = !style.outlineEnabled;
@@ -3424,6 +3438,14 @@ backgroundOpacityPlus.addEventListener("click", event => {
   event.stopPropagation();
   const style = state.subtitleStyle || {};
   send("subtitleBackgroundOpacity", Math.min(100, Math.round((parseArgb(style.backgroundColor).alpha / 255) * 100) + 5));
+});
+backgroundRadiusMinus.addEventListener("click", event => {
+  event.stopPropagation();
+  send("subtitleBackgroundRadiusDelta", -2);
+});
+backgroundRadiusPlus.addEventListener("click", event => {
+  event.stopPropagation();
+  send("subtitleBackgroundRadiusDelta", 2);
 });
 outlineWidthMinus.addEventListener("click", event => {
   event.stopPropagation();

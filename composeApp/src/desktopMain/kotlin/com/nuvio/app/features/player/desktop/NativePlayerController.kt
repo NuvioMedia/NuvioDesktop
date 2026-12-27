@@ -1330,6 +1330,9 @@ internal class NativePlayerController(
             useLibass = useLibass,
             stripSdh = style.stripSdh,
         )
+        if (DesktopHostOs.current == DesktopHostOs.MACOS) {
+            NativePlayerBridge.setSubtitleBackgroundRadius(handle, style.appearance.backgroundRadius)
+        }
         NativePlayerBridge.setSubtitleAppearance(
             handle = handle,
             font = SubtitleFontResolver.mpvFontName(style.appearance.fontId),
@@ -1698,6 +1701,10 @@ private fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRea
         appendJsonField("backgroundColorLabel", backgroundColorLabel)
         append(',')
         appendJsonField("backgroundOpacityLabel", backgroundOpacityLabel)
+        if (DesktopHostOs.current == DesktopHostOs.MACOS) {
+            append(',')
+            appendJsonField("backgroundRoundnessLabel", backgroundRoundnessLabel)
+        }
         append(',')
         appendJsonField("fontImportLabel", fontImportLabel)
         append(',')
@@ -2226,6 +2233,10 @@ private fun StringBuilder.appendSubtitleStyleJson(style: SubtitleStyleState) {
     appendJsonField("outlineWidth", style.outlineWidth)
     append(',')
     appendJsonField("backgroundColor", style.backgroundColor.toStorageHexString())
+    if (DesktopHostOs.current == DesktopHostOs.MACOS) {
+        append(',')
+        appendJsonField("backgroundRadius", style.appearance.backgroundRadius)
+    }
     append(',')
     appendJsonField("outlineEnabled", style.outlineEnabled)
     append(',')

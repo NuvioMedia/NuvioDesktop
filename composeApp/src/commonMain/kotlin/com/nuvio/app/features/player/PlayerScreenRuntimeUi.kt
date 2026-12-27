@@ -430,6 +430,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
         fontLabel = stringResource(Res.string.subtitle_font),
         backgroundColorLabel = stringResource(Res.string.settings_playback_subtitle_background_color),
         backgroundOpacityLabel = stringResource(Res.string.subtitle_background_opacity),
+        backgroundRoundnessLabel = stringResource(Res.string.subtitle_background_roundness),
         fontImportLabel = stringResource(Res.string.subtitle_font_import),
         fontImportHint = stringResource(Res.string.subtitle_font_import_hint),
         fontImportError = stringResource(Res.string.subtitle_font_import_error),
@@ -1325,6 +1326,12 @@ internal fun PlayerScreenRuntime.handlePlayerControlsEvent(type: String, value: 
         "subtitleBackgroundOpacity" -> {
             val alpha = (value.toFloat() / 100f).coerceIn(0f, 1f)
             updateActiveSubtitleStyle { style -> style.copy(backgroundColor = style.backgroundColor.copy(alpha = alpha)) }
+        }
+        "subtitleBackgroundRadiusDelta" -> {
+            updateActiveSubtitleStyle { style ->
+                val radius = (style.appearance.backgroundRadius + value.toInt()).coerceIn(0, 24)
+                style.copy(appearance = style.appearance.copy(backgroundRadius = radius))
+            }
         }
         "subtitleFontImport" -> {
             subtitleFontImportFailed = false

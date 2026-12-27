@@ -22,6 +22,8 @@
 #include <string>
 #include <vector>
 
+extern "C" void nuvioSubtitleBackground(void *player, uint32_t argb, int radius);
+
 #ifndef NX_SUBTYPE_AUX_CONTROL_BUTTONS
 #define NX_SUBTYPE_AUX_CONTROL_BUTTONS 8
 #endif
@@ -1168,6 +1170,8 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     std::atomic_bool _cachedEnded;
     std::mutex _subtitleStyleMutex;
     BOOL _hasAppliedSubtitleStyle;
+    BOOL _legacySubtitleBorder;
+    int _subtitleRadius;
     BOOL _appliedSubtitleUseLibass;
     NSString *_appliedSubtitleTextColor;
     NSString *_appliedSubtitleBackgroundColor;
@@ -1816,6 +1820,11 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     }
 
     int initResult = mpv_initialize(_mpv);
+    if (initResult >= 0) {
+        double size = 0;
+        _legacySubtitleBorder = mpv_get_property(_mpv, "sub-outline-size", MPV_FORMAT_DOUBLE, &size)
+            == MPV_ERROR_PROPERTY_NOT_FOUND;
+    }
     if (initResult < 0) {
         NSString *reason = [NSString stringWithFormat:@"mpv_initialize failed: %s", mpv_error_string(initResult)];
         @throw [NSException exceptionWithName:@"PlayerBridgeError" reason:reason userInfo:nil];
@@ -2177,6 +2186,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     [self stopMpvEventDrain];
     [_videoView destroyMpvRenderContext];
     if (_mpv) {
+        nuvioSubtitleBackground(_mpv, 0, 0);
         mpv_terminate_destroy(_mpv);
         _mpv = NULL;
     }
@@ -2638,6 +2648,11 @@ static void nuvioMpvWakeup(void *ctx) {
                           shadowOffset:(double)shadowOffset
                             shadowBlur:(double)shadowBlur {
     if (!_mpv) return;
+    if (_legacySubtitleBorder && _subtitleRadius && _appliedSubtitleBackgroundColor.length &&
+        ![_appliedSubtitleBackgroundColor hasPrefix:@"#00"]) {
+        // libmpv 0.38 uses shadow offset for box padding.
+        shadowOffset = MAX(shadowOffset, 3.0 + _subtitleRadius * 0.3);
+    }
     if (fontsDir.length > 0) [self setStringProperty:"sub-fonts-dir" value:fontsDir];
     [self setStringProperty:"sub-font" value:font];
     [self setStringProperty:"sub-shadow-color" value:shadowColor];
@@ -2693,17 +2708,23 @@ static void nuvioMpvWakeup(void *ctx) {
         }
         if (modeChanged || assModeChanged || backgroundColorChanged) {
             [self setStringProperty:"sub-back-color" value:resolvedBackgroundColor];
-            [self setStringProperty:"sub-border-style"
-                              value:[resolvedBackgroundColor hasPrefix:@"#00"] ? @"outline-and-shadow" : @"background-box"];
+            if (!_legacySubtitleBorder) {
+                [self setStringProperty:"sub-border-style"
+                                  value:[resolvedBackgroundColor hasPrefix:@"#00"] ? @"outline-and-shadow" : @"background-box"];
+            }
         }
         if (modeChanged || assModeChanged || outlineColorChanged) {
-            [self setStringProperty:"sub-outline-color" value:resolvedOutlineColor];
+            const char *name = _legacySubtitleBorder ? "sub-border-color" : "sub-outline-color";
+            if (mpv_set_property_string(_mpv, name, resolvedOutlineColor.UTF8String) < 0)
+                resolvedOutlineColor = nil; // retry on the next style update
         }
         if (modeChanged || assModeChanged || boldChanged) {
             [self setStringProperty:"sub-bold" value:bold ? @"yes" : @"no"];
         }
         if (modeChanged || assModeChanged || outlineSizeChanged) {
-            mpv_set_property(_mpv, "sub-outline-size", MPV_FORMAT_DOUBLE, &outline);
+            const char *name = _legacySubtitleBorder ? "sub-border-size" : "sub-outline-size";
+            if (mpv_set_property(_mpv, name, MPV_FORMAT_DOUBLE, &outline) < 0)
+                outline = -1; // do not cache a failed write as the requested width
         }
     }
     if (stripSdhChanged) {
@@ -2716,6 +2737,17 @@ static void nuvioMpvWakeup(void *ctx) {
     _appliedSubtitleOutlineColor = resolvedOutlineColor;
     _appliedSubtitleOutlineSize = outline;
     _appliedSubtitleStripSdh = stripSdh;
+}
+
+- (void)setSubtitleBackgroundRadius:(int)radius {
+    if (!_mpv) return;
+    _subtitleRadius = MAX(0, MIN(24, radius));
+    unsigned int argb = 0;
+    if ([_appliedSubtitleBackgroundColor hasPrefix:@"#"]) {
+        [[NSScanner scannerWithString:[_appliedSubtitleBackgroundColor substringFromIndex:1]] scanHexInt:&argb];
+    }
+    CGFloat scale = _hostView.window.backingScaleFactor ?: 1;
+    nuvioSubtitleBackground(_mpv, argb, (int)lround(_subtitleRadius * scale));
 }
 
 - (void)syncSubtitleTrackOverride {
@@ -3981,6 +4013,15 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_applySubtitleStyle
                                        useLibass:useLibass == JNI_TRUE
                                         stripSdh:stripSdh == JNI_TRUE];
     });
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setSubtitleBackgroundRadius(
+    JNIEnv *env, jobject bridge, jlong handle, jint radius
+) {
+    if (handle == 0) return;
+    MpvWebPlayer *player = (__bridge MpvWebPlayer *)(void *)(intptr_t)handle;
+    runOnMainAsync(^{ [player setSubtitleBackgroundRadius:radius]; });
 }
 
 extern "C" JNIEXPORT void JNICALL
