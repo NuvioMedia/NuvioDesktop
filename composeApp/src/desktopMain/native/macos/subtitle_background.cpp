@@ -56,12 +56,11 @@ const Background *backgroundFor(const Image &image) {
     return nullptr;
 }
 
-// StyledSubtitleText uses 8 dp horizontally and 4 dp vertically. Scale all
-// three dimensions with the text: toMpvSubtitleFontSize uses 3x at 720p.
+// Scale the insets with the frame (18 px horizontal, 9 px vertical at 1080p).
 int layoutBox(Image &image, const Frame &frame, int radius) {
     const double scale = 3.0 * frame.height / 720.0;
-    int dx = std::min({int(std::lround(8 * scale)), image.x, frame.width - image.x - image.w});
-    int dy = std::min({int(std::lround(4 * scale)), image.y, frame.height - image.y - image.h});
+    int dx = std::min({int(std::lround(4 * scale)), image.x, frame.width - image.x - image.w});
+    int dy = std::min({int(std::lround(2 * scale)), image.y, frame.height - image.y - image.h});
     dx = std::max(0, dx);
     dy = std::max(0, dy);
     image.x -= dx;
@@ -69,7 +68,11 @@ int layoutBox(Image &image, const Frame &frame, int radius) {
     image.w += 2 * dx;
     image.h += 2 * dy;
     image.stride = image.w;
-    return std::min({int(std::lround(radius * scale)), image.w / 2, image.h / 2});
+    // Spread the first six steps over at most half the shorter side.
+    // Taller boxes can continue rounding above 12.
+    const int limit = std::min(image.w, image.h) / 2;
+    const double unit = std::min(scale / 2.0, limit / 12.0);
+    return std::min(limit, int(std::lround(radius * unit)));
 }
 
 void roundCorners(Image &image, int r, std::vector<uint8_t> &mask) {
