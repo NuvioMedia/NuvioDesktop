@@ -7,6 +7,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.ExoPlayer
 import com.nuvio.app.features.audiosync.AudioSyncFallback
+import com.nuvio.app.features.audiosync.AudioSyncSettings
 import com.nuvio.app.features.player.PlayerEngineController
 import com.nuvio.app.features.player.PlayerSubtitleUtils
 import com.nuvio.app.features.player.SidecarSubtitleController
@@ -38,12 +39,15 @@ internal class AutoSyncPlayerCoordinator(
 ) {
     private var job: Job? = null
     private var selectedBodyJob: Job? = null
+    // Read by libass commit checks on AutoSync's background dispatcher.
+    @Volatile
     private var operationToken = 0L
     private var candidates: List<AutoSyncSubtitleCandidate> = emptyList()
     private var contentType: String? = null
     private var videoId: String? = null
     private var appliedListener: ((subtitleUrl: String, delayMs: Int) -> Unit)? = null
     private var audioFallback: AudioSyncFallback? = null
+    private var overrides: Map<String, AutoSyncOverride> = emptyMap()
 
     fun wrap(controller: PlayerEngineController): PlayerEngineController =
         AutoSyncPlayerEngineController(controller, this)
@@ -61,6 +65,21 @@ internal class AutoSyncPlayerCoordinator(
 
     fun setAppliedListener(listener: ((subtitleUrl: String, delayMs: Int) -> Unit)?) {
         appliedListener = listener
+    }
+
+    fun setOverrides(value: Map<String, AutoSyncOverride>) {
+        overrides = value.toMap()
+    }
+
+    fun canSyncToAudio(url: String): Boolean {
+        if (!AudioSyncSettings.fallbackEnabled.value) return false
+        val useLibass = getUseLibass()
+        if (useLibass && player.getAssHandlerCompat() != null &&
+            PlayerSubtitleUtils.mimeTypeFromUrl(url) == MimeTypes.TEXT_SSA
+        ) {
+            return false
+        }
+        return sidecar.canAttachAddonSubtitleViaSidecar(url, useLibass)
     }
 
     fun cancel() {
@@ -113,7 +132,9 @@ internal class AutoSyncPlayerCoordinator(
         val generationAfter = sidecar.currentGenerationFor(url)
         if (generationAfter != null && generationAfter != generationBefore) {
             onMimeTypeSelected(PlayerSubtitleUtils.mimeTypeFromUrl(url))
-        } else {
+        } else if (!sidecar.isLibassExternalActive(url)) {
+            // Stopping the sidecar also stops libass's external track, which would drop an
+            // ASS/SSA subtitle that was just attached there.
             sidecar.stopSidecarAddonSubtitle(clearView = true)
         }
     }
@@ -130,6 +151,13 @@ internal class AutoSyncPlayerCoordinator(
             fallbackAttach(url)
             return
         }
+        val override = overrides[url]
+        if (override == AutoSyncOverride.DISABLED) {
+            fallbackAttach(url)
+            AutoSyncSyncedSubtitle.mark(url, AutoSyncState.DISABLED)
+            return
+        }
+        val forceAudio = override == AutoSyncOverride.AUDIO
 
         val useLibass = getUseLibass()
         val subtitleHeaders = getSubtitleHeaders(url)
@@ -202,10 +230,10 @@ internal class AutoSyncPlayerCoordinator(
                         } else null,
                         onAnalysisOutcome = { outcome = it },
                     )
-                var resolved = search(candidateScope)
+                var resolved = if (forceAudio) null else search(candidateScope)
                 // The restored subtitle does not fit: look for another one that does.
                 if (
-                    resolved == null && token == operationToken &&
+                    resolved == null && !forceAudio && token == operationToken &&
                     candidateScope.searchAfterSelectedFailed(outcome)
                 ) {
                     resolved = search(AutoSyncCandidateScope.STARTUP_SEARCH)
@@ -257,6 +285,7 @@ internal class AutoSyncPlayerCoordinator(
                 onMimeTypeSelected(PlayerSubtitleUtils.mimeTypeFromUrl(chosenUrl))
                 onSubtitleDelayChanged(0)
                 appliedListener?.invoke(chosenUrl, 0)
+                AutoSyncSyncedSubtitle.publish(resolved.timeline.toAutoSyncDetails(chosenUrl, applied = !withinTolerance))
                 AutoSyncSyncedSubtitle.mark(
                     chosenUrl,
                     if (withinTolerance) AutoSyncState.NOT_NEEDED else AutoSyncState.SYNCED,
@@ -358,6 +387,7 @@ internal class AutoSyncPlayerCoordinator(
                     onMimeTypeSelected(PlayerSubtitleUtils.mimeTypeFromUrl(chosenUrl))
                     onSubtitleDelayChanged(0)
                     appliedListener?.invoke(chosenUrl, 0)
+                    AutoSyncSyncedSubtitle.publish(resolved.timeline.toAutoSyncDetails(chosenUrl, applied = true))
                     AutoSyncSyncedSubtitle.mark(chosenUrl, AutoSyncState.SYNCED)
                     return@launch
                 }
@@ -379,16 +409,48 @@ internal class AutoSyncPlayerCoordinator(
                     currentCoroutineContext().ensureActive()
                     if (token != operationToken) return@launch
                     val trackId = addonSubtitleTrackId(chosenUrl)
-                    if (chosenUrl == url) {
-                        AutoSyncLibassSubtitles.apply(assHandler, trackId, retimed)
-                    } else {
-                        // Nuvio's own switch loads the chosen subtitle; libass gets the synced copy.
+                    if (chosenUrl != url) {
+                        // Nuvio's own switch loads the chosen subtitle; libass gets the synced copy
+                        // from its parser when Media3 loads it.
                         AutoSyncLibassSubtitles.remember(assHandler, trackId, retimed)
                         attach(chosenUrl)
+                    }
+                    // On the external track path the original file is loaded by the raw download,
+                    // not through the parser: write the synced copy there and drop that download,
+                    // so a slower one cannot put the unsynced original back.
+                    val external = sidecar.isLibassExternalActive(chosenUrl)
+                    if (chosenUrl == url || external) {
+                        val committed = AutoSyncLibassSubtitles.apply(
+                            assHandler = assHandler,
+                            trackId = trackId,
+                            retimedText = retimed,
+                            preferExternalTrack = external,
+                            shouldCommit = {
+                                token == operationToken &&
+                                    (!external || sidecar.isLibassExternalActive(chosenUrl))
+                            },
+                            onCommitted = { if (external) sidecar.cancelLibassAddonSubtitleLoad() },
+                        )
+                        if (!committed) return@launch
+                        if (token != operationToken) {
+                            // Cancelled right after the write, by a manual delay change for
+                            // example: the run must not reset that delay or report the subtitle.
+                            // If an alternative was written in place of the user's pick and no
+                            // newer selection has started its own load, put the user's pick back.
+                            if (external && chosenUrl != url &&
+                                sidecar.isLibassExternalActive(chosenUrl) &&
+                                !sidecar.isLibassLoadPending()
+                            ) {
+                                attach(url)
+                            }
+                            return@launch
+                        }
+                        currentCoroutineContext().ensureActive()
                     }
                 }
                 onSubtitleDelayChanged(0)
                 appliedListener?.invoke(chosenUrl, 0)
+                AutoSyncSyncedSubtitle.publish(resolved.timeline.toAutoSyncDetails(chosenUrl, applied = !withinTolerance))
                 AutoSyncSyncedSubtitle.mark(
                     chosenUrl,
                     if (withinTolerance) AutoSyncState.NOT_NEEDED else AutoSyncState.SYNCED,

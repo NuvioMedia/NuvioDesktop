@@ -13,7 +13,10 @@ import kotlinx.coroutines.launch
 internal class ExternalPlaybackTracker(
     private val session: WatchProgressPlaybackSession,
     private val scope: CoroutineScope,
+    private val startPositionMs: Long = 0L,
+    private val contentEndSeconds: Double? = null,
 ) {
+    private val playbackId = nextScrobblePlaybackId()
     private var last: ExternalPlaybackSample? = null
     private var sampledAt = 0L
     private var savedAt: Long? = null
@@ -75,6 +78,7 @@ internal class ExternalPlaybackTracker(
                 isLoading = false,
             ),
             syncRemote = syncRemote,
+            contentEndPercent = externalContentEndPercent(contentEndSeconds, sample.durationMs),
         )
     }
 
@@ -82,8 +86,21 @@ internal class ExternalPlaybackTracker(
         val previous = pendingEvent
         pendingEvent = scope.launch {
             previous?.join()
-            sendExternalPlaybackEvent(session, action, sample.positionMs, sample.durationMs, seek)
+            send(sample, action, seek)
         }
+    }
+
+    private suspend fun send(sample: ExternalPlaybackSample, action: TrackingScrobbleAction, seek: Boolean = false) {
+        sendExternalPlaybackEvent(
+            session = session,
+            action = action,
+            positionMs = sample.positionMs,
+            durationMs = sample.durationMs,
+            playbackId = playbackId,
+            startPositionMs = startPositionMs,
+            contentEndPercent = externalContentEndPercent(contentEndSeconds, sample.durationMs),
+            seek = seek,
+        )
     }
 
     suspend fun finish(): ExternalPlaybackResult? {
@@ -93,13 +110,16 @@ internal class ExternalPlaybackTracker(
         pendingEvent?.join()
         last = null
         if (sample.positionMs == 0L) {
-            sendExternalPlaybackEvent(session, TrackingScrobbleAction.STOP, 0L, sample.durationMs)
+            send(sample, TrackingScrobbleAction.STOP)
         }
         return ExternalPlaybackResult(
             positionMs = sample.positionMs,
             durationMs = sample.durationMs,
             endedByUser = !sample.ended,
             playbackSession = session,
+            startPositionMs = startPositionMs,
+            contentEndSeconds = contentEndSeconds,
+            playbackId = playbackId,
         )
     }
 }

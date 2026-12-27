@@ -45,7 +45,8 @@ import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAddCheckCircle
-import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Refresh
+
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import com.nuvio.app.core.media.isEpisodicType
@@ -104,7 +105,6 @@ import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.verticalBarWidth
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioPosterZoomActionOverlay
-import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.PosterZoomAnchor
 import com.nuvio.app.core.ui.PosterZoomAnchorHolder
 import com.nuvio.app.core.ui.PosterZoomOverlayAction
@@ -155,6 +155,7 @@ import com.nuvio.app.features.library.TrackingMembershipRemovalConfirmationHost
 import com.nuvio.app.features.library.executeTrackingMembershipOperation
 import com.nuvio.app.features.library.showTrackingMembershipRewriteFeedback
 import com.nuvio.app.features.library.toLibraryItem
+import com.nuvio.app.features.library.toggleLibraryWithFeedback
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.shuffle.EpisodeShuffleRepository
 import com.nuvio.app.features.shuffle.EpisodeShuffleSheet
@@ -172,12 +173,15 @@ import com.nuvio.app.features.trakt.TraktCommentReview
 import com.nuvio.app.features.trakt.TraktCommentsRepository
 import com.nuvio.app.features.trakt.TraktCommentsSettings
 import com.nuvio.app.features.trakt.TraktConnectionMode
+import com.nuvio.app.features.simkl.SimklSyncRepository
+import com.nuvio.app.features.simkl.rewatchedCatalogueEpisodesOf
 import com.nuvio.app.features.tracking.TrackingLibraryTab
 import com.nuvio.app.features.tracking.TrackingMembershipApplyResult
 import com.nuvio.app.features.tracking.toggleTrackingLibraryMembership
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.tracking.TrackingProviderId
 import com.nuvio.app.features.tracking.TrackingRatings
+import com.nuvio.app.features.tracking.providerId
 import com.nuvio.app.features.trailer.TrailerPlaybackResolver
 import com.nuvio.app.features.trailer.TrailerPlaybackSource
 import com.nuvio.app.features.watched.WatchedRepository
@@ -194,6 +198,7 @@ import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepositor
 import com.nuvio.app.features.watching.application.WatchingActions
 import com.nuvio.app.features.watching.application.WatchingState
 import com.nuvio.app.isDesktop
+import com.nuvio.app.features.watching.domain.watchAgainLabel
 import com.kmpalette.rememberDominantColorState
 import com.kmpalette.extensions.painter.rememberPainterDominantColorState
 import com.nuvio.app.core.ui.platformPhysicalTopInset
@@ -601,39 +606,11 @@ fun MetaDetailsScreen(
                 }
                 val toggleSaved = remember(meta, trackingListsUpdateFailedMessage) {
                     {
-                        val item = meta.toLibraryItem(savedAtEpochMs = 0L)
                         detailsScope.launch {
-                            val toggleMembership: suspend (Set<TrackingProviderId>) ->
-                                TrackingMembershipApplyResult = { confirmedProviders ->
-                                LibraryRepository.toggleSaved(
-                                    item = item,
-                                    confirmedRemovalProviders = confirmedProviders,
-                                )
-                            }
-                            executeTrackingMembershipOperation(
-                                operation = { toggleMembership(emptySet()) },
-                                onSuccess = { result ->
-                                    if (result.requiresRemovalConfirmation) {
-                                        pendingTrackingRemoval = PendingTrackingMembershipRemoval(
-                                            itemTitle = item.name,
-                                            confirmations = result.requiredRemovalConfirmations,
-                                            retry = toggleMembership,
-                                            onApplied = ::showTrackingMembershipRewriteFeedback,
-                                            onFailure = { error ->
-                                                NuvioToastController.show(
-                                                    error.message ?: trackingListsUpdateFailedMessage,
-                                                )
-                                            },
-                                        )
-                                    } else {
-                                        showTrackingMembershipRewriteFeedback(result)
-                                    }
-                                },
-                                onFailure = { error ->
-                                    NuvioToastController.show(
-                                        error.message ?: trackingListsUpdateFailedMessage,
-                                    )
-                                },
+                            toggleLibraryWithFeedback(
+                                item = meta.toLibraryItem(savedAtEpochMs = 0L),
+                                failureMessage = trackingListsUpdateFailedMessage,
+                                onRemovalConfirmation = { pending -> pendingTrackingRemoval = pending },
                             )
                         }
                         Unit
@@ -671,6 +648,21 @@ fun MetaDetailsScreen(
                 val movieProgress = progressByVideoId[meta.id]
                     ?.takeUnless { it.isCompleted }
                 val cwPrefs by ContinueWatchingPreferencesRepository.uiState.collectAsStateWithLifecycle()
+                // A rewatch run the account is in the middle of decides which episode Play offers, so
+                // the button keeps following the run instead of the old watch position.
+                val simklSnapshot = SimklSyncRepository.state.collectAsStateWithLifecycle().value.snapshot
+                val simklRewatchRuns = simklSnapshot.rewatchRuns
+                val rewatchRun = remember(simklRewatchRuns, meta.id) {
+                    simklRewatchRuns.firstOrNull { run -> run.matches(meta.id) }
+                }
+                // The episodes the running rewatch of the item has covered, for the marker the episode
+                // list draws. Only a run's own episodes are collected; without a run the set is empty
+                // and the list draws its marker exactly as it did before rewatches existed.
+                val rewatchEpisodes = remember(rewatchRun, simklSnapshot.rewatchSessions) {
+                    rewatchRun
+                        ?.let { run -> simklSnapshot.rewatchSessions.rewatchedCatalogueEpisodesOf(run.contentId) }
+                        .orEmpty()
+                }
                 val shuffleSettings = shuffleProfile.settings(meta.id, meta.type)
                 val hasShuffleEpisodes = remember(meta.videos) {
                     meta.videos.any { (it.season ?: 0) > 0 && (it.episode ?: 0) > 0 }
@@ -679,7 +671,7 @@ fun MetaDetailsScreen(
                     meta.type.lowercase() in setOf("series", "tv", "show", "tvshow") &&
                     (shuffleSettings.enabled || hasShuffleEpisodes)
                 val saveShuffle = rememberShuffleSave(meta.id, shuffleProfileId, shuffleSettings)
-                val seriesAction = remember(watchProgressUiState.entries, watchedUiState.items, meta, todayIsoDate, cwPrefs.upNextFromFurthestEpisode, watchedUiState.watchedKeys, shuffleSettings, shuffleVisit, shuffleProfileId) {
+                val seriesAction = remember(watchProgressUiState.entries, watchedUiState.items, meta, todayIsoDate, cwPrefs.upNextFromFurthestEpisode, cwPrefs.showUnairedNextUp, watchedUiState.watchedKeys, shuffleSettings, shuffleVisit, shuffleProfileId, rewatchRun) {
                     if (shuffleSettings.enabled) meta.shufflePrimaryAction(
                         profileId = shuffleProfileId,
                         settings = shuffleSettings,
@@ -693,8 +685,12 @@ fun MetaDetailsScreen(
                             watchedItems = watchedUiState.items,
                             todayIsoDate = todayIsoDate,
                             preferFurthestEpisode = cwPrefs.upNextFromFurthestEpisode,
+                            showUnairedNextUp = cwPrefs.showUnairedNextUp,
                             watchedKeys = watchedUiState.watchedKeys,
                             allowRewatch = true,
+                            rewatchSeasonNumber = rewatchRun?.seasonNumber,
+                            rewatchEpisodeNumber = rewatchRun?.episodeNumber,
+                            rewatchMarkedAtEpochMs = rewatchRun?.markedAtEpochMs ?: 0L,
                         )
                     }
                 }
@@ -881,13 +877,30 @@ fun MetaDetailsScreen(
                 val playText = stringResource(Res.string.action_play)
                 val resumeText = stringResource(Res.string.action_resume)
                 val chooseEpisodesText = stringResource(Res.string.shuffle_change_selection)
-                val playButtonLabel = remember(movieProgress, seriesAction, meta.type, hasEpisodes, playText, resumeText, shufflePoolEmpty, chooseEpisodesText) {
+                val watchAgainText = watchAgainLabel(seasonNumber = null, episodeNumber = null)
+                val playButtonLabel = remember(
+                    movieProgress,
+                    seriesAction,
+                    meta.type,
+                    hasEpisodes,
+                    playText,
+                    resumeText,
+                    shufflePoolEmpty,
+                    chooseEpisodesText,
+                    watchAgainText,
+                    isWatched,
+                ) {
                     when {
                         shufflePoolEmpty -> chooseEpisodesText
                         (meta.type == "series" || hasEpisodes) && seriesAction != null ->
                             seriesAction.label
-                        meta.type != "series" && !hasEpisodes && movieProgress != null ->
-                            resumeText
+                        meta.type != "series" && !hasEpisodes -> movieLikePlayLabel(
+                            hasUnfinishedProgress = movieProgress != null,
+                            isWatched = isWatched,
+                            resumeLabel = resumeText,
+                            watchAgainLabel = watchAgainText,
+                            playLabel = playText,
+                        )
                         else -> playText
                     }
                 }
@@ -1390,6 +1403,7 @@ fun MetaDetailsScreen(
                                             meta = meta,
                                             showOverallRatings = metaScreenSettingsUiState.showOverallRatings,
                                             isMdbListActive = mdbListSettings.isActive,
+                                            ratingOrder = mdbListSettings.ratingOrder,
                                             playButtonLabel = playButtonLabel,
                                             isPrimaryPlayEnabled = isPrimaryPlayEnabled,
                                             isSaved = isSaved,
@@ -1417,6 +1431,7 @@ fun MetaDetailsScreen(
                                         settings = sectionSettings,
                                         sectionGroups = sectionGroups,
                                         isMdbListActive = mdbListSettings.isActive,
+                                        ratingOrder = mdbListSettings.ratingOrder,
                                         meta = meta,
                                         isTablet = true,
                                         contentHorizontalPadding = desktopPageHorizontalPadding,
@@ -1437,6 +1452,7 @@ fun MetaDetailsScreen(
                                         showManualPlayOption = showManualPlayOption,
                                         preferredEpisodeSeasonNumber = seriesAction?.seasonNumber,
                                         preferredEpisodeNumber = seriesAction?.episodeNumber,
+                                        rewatchedEpisodes = rewatchEpisodes,
                                         focusedEpisode = focusedEpisode,
                                         hasProductionSection = hasProductionSection,
                                         hasTrailersSection = hasTrailersSection,
@@ -1515,6 +1531,7 @@ fun MetaDetailsScreen(
                                                 showOverview = isSectionEnabled(MetaScreenSectionKey.OVERVIEW),
                                                 showOverallRatings = metaScreenSettingsUiState.showOverallRatings,
                                                 isMdbListActive = mdbListSettings.isActive,
+                                                ratingOrder = mdbListSettings.ratingOrder,
                                                 horizontalPadding = contentHorizontalPadding,
                                                 heroTrailerSourceUrl = heroTrailerSourceUrl,
                                                 heroTrailerReady = heroTrailerReady,
@@ -1585,7 +1602,8 @@ fun MetaDetailsScreen(
                                     configuredMetaSectionItems(
                                         settings = sectionSettings,
                                         sectionGroups = sectionGroups,
-                                        isMdbListActive = mdbListSettings.enabled && mdbListSettings.hasApiKey,
+                                        isMdbListActive = mdbListSettings.isActive,
+                                        ratingOrder = mdbListSettings.ratingOrder,
                                         meta = meta,
                                         isTablet = isTablet,
                                         contentHorizontalPadding = contentHorizontalPadding,
@@ -1606,6 +1624,7 @@ fun MetaDetailsScreen(
                                         showManualPlayOption = showManualPlayOption,
                                         preferredEpisodeSeasonNumber = seriesAction?.seasonNumber,
                                         preferredEpisodeNumber = seriesAction?.episodeNumber,
+                                        rewatchedEpisodes = rewatchEpisodes,
                                         focusedEpisode = focusedEpisode,
                                         hasProductionSection = hasProductionSection,
                                         hasTrailersSection = hasTrailersSection,
@@ -1807,6 +1826,7 @@ fun MetaDetailsScreen(
                                     progressByVideoId = progressByVideoId,
                                 )
                             }
+                            val selectedEpisodeRewatches = rememberRewatchedEpisodes(meta.id)
                             EpisodeWatchedActionSheet(
                                 episode = selectedEpisode,
                                 seasonLabel = selectedEpisode.season?.let {
@@ -1843,6 +1863,10 @@ fun MetaDetailsScreen(
                                     onEpisodeManualPlayClick(selectedEpisode)
                                 },
                                 ratingMedia = remember(meta, selectedEpisode) { meta.ratingReference(selectedEpisode) },
+                                isEpisodeRewatched = selectedEpisodeRewatches.isRewatched(selectedEpisode),
+                                hasActiveRewatch = selectedEpisodeRewatches.isNotEmpty(),
+                                onMarkRewatched = { EpisodeRewatchActions.markRewatched(meta, selectedEpisode) },
+                                onUnmarkRewatched = { EpisodeRewatchActions.unmarkRewatched(meta, selectedEpisode) },
                             )
                         }
 
@@ -1926,6 +1950,7 @@ fun MetaDetailsScreen(
 
                         TrackingListPickerDialog(
                             visible = showLibraryListPicker,
+                            preferredProviderId = libraryUiState.sourceMode.providerId,
                             title = meta.name,
                             tabs = pickerTabs,
                             membership = pickerMembership,
@@ -2110,6 +2135,8 @@ fun MetaDetailsScreen(
             val episodeRating = remember(meta, selectedEpisode) {
                 TrackingRatings.current(meta.ratingReference(selectedEpisode))
             }
+            val zoomEpisodeRewatches = rememberRewatchedEpisodes(meta.id)
+            val isSelectedEpisodeRewatched = zoomEpisodeRewatches.isRewatched(selectedEpisode)
             NuvioPosterZoomActionOverlay(
                 imageUrl = zoomAnchor.imageUrl ?: selectedEpisode.thumbnail ?: meta.background ?: meta.poster,
                 title = selectedEpisode.title,
@@ -2119,23 +2146,46 @@ fun MetaDetailsScreen(
                 depthSurface = NuvioCardDepthSurface.EpisodeCards,
                 anchor = zoomAnchor,
                 actions = buildList {
-                    add(
-                        PosterZoomOverlayAction(
-                            icon = Icons.Default.CheckCircle,
-                            label = if (isSelectedEpisodeWatched) {
-                                stringResource(Res.string.episode_mark_unwatched)
-                            } else {
-                                stringResource(Res.string.episode_mark_watched)
-                            },
-                            onSelected = {
-                                WatchingActions.toggleEpisodeWatched(
-                                    meta = meta,
-                                    episode = selectedEpisode,
-                                    isCurrentlyWatched = isSelectedEpisodeWatched,
-                                )
-                            },
-                        ),
-                    )
+                    if (isSelectedEpisodeWatched && zoomEpisodeRewatches.isNotEmpty()) {
+                        add(
+                            PosterZoomOverlayAction(
+                                icon = Icons.Default.Refresh,
+                                label = if (isSelectedEpisodeRewatched) {
+                                    stringResource(Res.string.episode_mark_not_rewatched)
+                                } else {
+                                    stringResource(Res.string.episode_mark_rewatched)
+                                },
+                                onSelected = {
+                                    if (isSelectedEpisodeRewatched) {
+                                        EpisodeRewatchActions.unmarkRewatched(meta, selectedEpisode)
+                                    } else {
+                                        EpisodeRewatchActions.markRewatched(meta, selectedEpisode)
+                                    }
+                                },
+                            ),
+                        )
+                    }
+                    // A recorded rewatch owns the episode until it is removed: only the rewatch
+                    // action shows, and the original watch can be cleared after the rewatch is gone.
+                    if (!isSelectedEpisodeRewatched) {
+                        add(
+                            PosterZoomOverlayAction(
+                                icon = Icons.Default.CheckCircle,
+                                label = if (isSelectedEpisodeWatched) {
+                                    stringResource(Res.string.episode_mark_unwatched)
+                                } else {
+                                    stringResource(Res.string.episode_mark_watched)
+                                },
+                                onSelected = {
+                                    WatchingActions.toggleEpisodeWatched(
+                                        meta = meta,
+                                        episode = selectedEpisode,
+                                        isCurrentlyWatched = isSelectedEpisodeWatched,
+                                    )
+                                },
+                            ),
+                        )
+                    }
                     if (previousEpisodes.isNotEmpty()) {
                         add(
                             PosterZoomOverlayAction(
@@ -2383,6 +2433,7 @@ private fun LazyListScope.configuredMetaSectionItems(
     settings: MetaScreenSettingsUiState,
     sectionGroups: List<DetailSectionGroup>,
     isMdbListActive: Boolean,
+    ratingOrder: List<String>,
     meta: MetaDetails,
     isTablet: Boolean,
     contentHorizontalPadding: Dp,
@@ -2428,6 +2479,7 @@ private fun LazyListScope.configuredMetaSectionItems(
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String> = emptySet(),
     blurUnwatchedEpisodes: Boolean,
+    rewatchedEpisodes: Set<Pair<Int, Int>> = emptySet(),
     onEpisodeClick: (MetaVideo) -> Unit,
     onEpisodeLongPress: (MetaVideo) -> Unit,
     onSeasonLongPress: (Int) -> Unit,
@@ -2447,6 +2499,7 @@ private fun LazyListScope.configuredMetaSectionItems(
                     settings = settings,
                     sections = group.sections,
                     isMdbListActive = isMdbListActive,
+                    ratingOrder = ratingOrder,
                     meta = meta,
                     isTablet = isTablet,
                     horizontalScrollPadding = contentHorizontalPadding,
@@ -2487,6 +2540,7 @@ private fun LazyListScope.configuredMetaSectionItems(
                     watchedKeys = watchedKeys,
                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                     blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                    rewatchedEpisodes = rewatchedEpisodes,
                     onEpisodeClick = onEpisodeClick,
                     onEpisodeLongPress = onEpisodeLongPress,
                     onSeasonLongPress = onSeasonLongPress,
@@ -2545,6 +2599,7 @@ private fun LazyListScope.configuredMetaSectionItems(
                     episodeRatings = episodeImdbRatings,
                     episodeRatingsVisibility = settings.episodeRatingsVisibility,
                     blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                    rewatchedEpisodes = rewatchedEpisodes,
                     onEpisodeClick = onEpisodeClick,
                     onEpisodeLongPress = onEpisodeLongPress,
                 )
@@ -2627,6 +2682,7 @@ private fun ConfiguredMetaSections(
     settings: MetaScreenSettingsUiState,
     sections: List<MetaScreenSectionItem>,
     isMdbListActive: Boolean,
+    ratingOrder: List<String>,
     meta: MetaDetails,
     isTablet: Boolean,
     horizontalScrollPadding: Dp,
@@ -2667,6 +2723,7 @@ private fun ConfiguredMetaSections(
     watchedKeys: Set<String>,
     fullyWatchedSeriesKeys: Set<String> = emptySet(),
     blurUnwatchedEpisodes: Boolean,
+    rewatchedEpisodes: Set<Pair<Int, Int>> = emptySet(),
     onEpisodeClick: (MetaVideo) -> Unit,
     onEpisodeLongPress: (MetaVideo) -> Unit,
     onSeasonLongPress: (Int) -> Unit,
@@ -2700,6 +2757,7 @@ private fun ConfiguredMetaSections(
                     meta = meta,
                     showOverallRatings = settings.showOverallRatings,
                     isMdbListActive = isMdbListActive,
+                    ratingOrder = ratingOrder,
                     horizontalScrollPadding = horizontalScrollPadding,
                 )
             }
@@ -2760,6 +2818,7 @@ private fun ConfiguredMetaSections(
                         episodeRatings = episodeImdbRatings,
                         episodeRatingsVisibility = settings.episodeRatingsVisibility,
                         blurUnwatchedEpisodes = blurUnwatchedEpisodes,
+                        rewatchedEpisodes = rewatchedEpisodes,
                         onEpisodeClick = onEpisodeClick,
                         onEpisodeLongPress = onEpisodeLongPress,
                         onSeasonLongPress = onSeasonLongPress,

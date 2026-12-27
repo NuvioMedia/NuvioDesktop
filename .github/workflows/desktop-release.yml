@@ -572,6 +572,14 @@ jobs:
           Get-Item $msiPath | Format-List Name, Length, LastWriteTime
           $manifest | Select-Object -First (9 + $nativeEntries.Count)
 
+      - name: Test Windows upgrades and uninstall
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.metadata.outputs.version }}
+        run: |
+          $msi = Resolve-Path "composeApp\build\compose\release-msis\Nuvio-Windows-x64-$env:RELEASE_VERSION.msi"
+          & .\composeApp\src\desktopMain\native\windows\installer\test-upgrade.ps1 -Msi $msi.Path
+
       - name: Upload MSI
         uses: actions/upload-artifact@v7
         with:

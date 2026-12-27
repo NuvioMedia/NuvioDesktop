@@ -351,7 +351,7 @@ class WindowsTouchRootsTest {
         Column(modifier.verticalScroll(state).testTag(tag)) {
             repeat(30) { index ->
                 val clickable = if (tag == "background" && backgroundUsesFlingStopClick) {
-                    Modifier.clickableIncludingFlingStop { clicks++ }
+                    Modifier.clickableIncludingFlingStop(onClick = { clicks++ })
                 } else {
                     Modifier.clickable { clicks++ }
                 }

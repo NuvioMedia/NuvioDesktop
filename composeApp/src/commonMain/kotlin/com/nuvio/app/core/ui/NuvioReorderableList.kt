@@ -192,6 +192,7 @@ fun NuvioReorderableLazyColumn(
 fun LazyItemScope.NuvioReorderableItem(
     key: Any,
     enabled: Boolean = true,
+    compactOnDrag: Boolean = true,
     content: @Composable (dragHandleScope: ReorderableCollectionItemScope?, isDragging: Boolean) -> Unit,
 ) {
     val reorderableState = LocalNuvioReorderableListState.current
@@ -201,7 +202,7 @@ fun LazyItemScope.NuvioReorderableItem(
         return
     }
     ReorderableItem(reorderableState, key = key, enabled = enabled) { isDragging ->
-        if (isDragging && session != null) {
+        if (isDragging && compactOnDrag && session != null) {
             LaunchedEffect(Unit) {
                 if (reorderableState.isAnyItemDragging) session.start(key)
             }
