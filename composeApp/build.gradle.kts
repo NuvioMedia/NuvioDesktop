@@ -668,6 +668,7 @@ val macosPlayerBridgeCommand = if (missingMacosPlayerBridgeInputs.isNotEmpty()) 
           -L/usr/lib/swift \
           -framework UniformTypeIdentifiers \
           -framework AppKit \
+          -framework CoreAudio \
           -framework IOKit \
           -framework OpenGL \
           -framework QuartzCore \
