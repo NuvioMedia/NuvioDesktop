@@ -12,6 +12,7 @@ import coil3.network.NetworkHeaders
 import coil3.network.NetworkRequest
 import coil3.network.NetworkResponse
 import coil3.network.NetworkResponseBody
+import com.nuvio.app.core.network.DesktopIPv4FirstDns
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -39,8 +40,9 @@ private const val ImageDiskCacheBytes = 512L * 1024 * 1024
 
 internal actual val platformProvidesImageLoader: Boolean = false
 
-private val DesktopImageOkHttpClient: OkHttpClient by lazy {
+internal val DesktopImageOkHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
+        .dns(DesktopIPv4FirstDns())
         .dispatcher(
             Dispatcher().apply {
                 maxRequests = 64
