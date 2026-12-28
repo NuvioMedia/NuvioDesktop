@@ -1333,7 +1333,7 @@ internal class NativePlayerController(
         NativePlayerBridge.setSubtitleAppearance(
             handle = handle,
             font = SubtitleFontResolver.mpvFontName(style.appearance.fontId),
-            fontsDir = SubtitleFontResolver.fontsDir(),
+            fontsDir = SubtitleFontResolver.fontsDir(style.appearance.fontId),
             shadowColor = shadow.color,
             shadowOffset = shadow.offset,
             shadowBlur = shadow.blur,
@@ -1690,6 +1690,8 @@ private fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRea
         appendJsonField("textOpacityLabel", textOpacityLabel)
         append(',')
         appendJsonField("outlineColorLabel", outlineColorLabel)
+        append(',')
+        appendJsonField("outlineWidthLabel", outlineWidthLabel)
         append(',')
         appendJsonField("fontLabel", fontLabel)
         append(',')
@@ -2220,6 +2222,8 @@ private fun StringBuilder.appendSubtitleStyleJson(style: SubtitleStyleState) {
     appendJsonField("textColor", style.textColor.toStorageHexString())
     append(',')
     appendJsonField("outlineColor", style.outlineColor.toStorageHexString())
+    append(',')
+    appendJsonField("outlineWidth", style.outlineWidth)
     append(',')
     appendJsonField("backgroundColor", style.backgroundColor.toStorageHexString())
     append(',')

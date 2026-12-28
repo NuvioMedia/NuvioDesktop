@@ -111,6 +111,65 @@ internal object LibmpvSpotReader : AudioSyncSpotReader {
 
     private class Spot(val decodedMs: Long, val failure: String?)
 
+    internal fun configureAndLoad(
+        request: AudioSyncSpotRequest,
+        spotStartMs: Long,
+        pcmPath: String,
+        setOption: (name: String, value: String) -> Int,
+        initialize: () -> Int,
+        runCommand: (args: Array<String?>) -> Int,
+    ): Boolean {
+        val headerConfig = buildLibmpvHeaderConfig(request.headers)
+        val options = buildList {
+            add("config" to "no")
+            add("terminal" to "no")
+            // Keep the headless instance alive until loadfile runs (after change-list commands);
+            // mpv still exits automatically once playback of that single file finishes.
+            add("idle" to "once")
+            add("vid" to "no")
+            add("sid" to "no")
+            add("ytdl" to "no")
+            add("load-scripts" to "no")
+            add("audio-display" to "no")
+            add("input-default-bindings" to "no")
+            add("cache" to "no")
+            add("demuxer-readahead-secs" to (READAHEAD_MS / 1_000).toString())
+            add("network-timeout" to "20")
+            add("hr-seek" to "yes")
+            add("ao" to "pcm")
+            add("ao-pcm-file" to pcmPath)
+            add("ao-pcm-waveheader" to "no")
+            add("audio-format" to "float")
+            add("audio-samplerate" to SAMPLE_RATE.toString())
+            add("audio-channels" to "mono")
+            add("start" to seconds(spotStartMs))
+            add("end" to seconds(spotStartMs + request.spotMs))
+            request.audioLanguage?.takeIf { it.isNotBlank() }?.let { add("alang" to it) }
+            addAll(headerConfig.options)
+        }
+        options.forEach { (name, value) ->
+            val status = setOption(name, value)
+            if (status < 0) log.w { "libmpv option failed: $name status=$status" }
+        }
+        if (initialize() < 0) return false
+        // mpv_set_option_string does not accept list-action suffixes like http-header-fields-append,
+        // and comma-joined http-header-fields cannot round-trip arbitrary backslashes safely;
+        // change-list append adds each header line verbatim before loadfile.
+        headerConfig.httpHeaderFields.forEach { field ->
+            val status = runCommand(arrayOf("change-list", "http-header-fields", "append", field, null))
+            if (status < 0) {
+                log.w { "libmpv http-header-fields append failed: status=$status" }
+                return false
+            }
+        }
+        val loadStatus = runCommand(arrayOf("loadfile", request.url, null))
+        if (loadStatus < 0) {
+            log.w { "libmpv loadfile failed: status=$loadStatus" }
+            return false
+        }
+        return true
+    }
+
     private fun readSpot(
         library: LibMpv,
         request: AudioSyncSpotRequest,
@@ -121,40 +180,15 @@ internal object LibmpvSpotReader : AudioSyncSpotReader {
     ): Spot {
         val handle = library.mpv_create() ?: return Spot(0, "audio decoder unavailable")
         try {
-            val options = buildList {
-                add("config" to "no")
-                add("terminal" to "no")
-                add("idle" to "no")
-                add("vid" to "no")
-                add("sid" to "no")
-                add("ytdl" to "no")
-                add("load-scripts" to "no")
-                add("audio-display" to "no")
-                add("input-default-bindings" to "no")
-                add("cache" to "no")
-                add("demuxer-readahead-secs" to (READAHEAD_MS / 1_000).toString())
-                add("network-timeout" to "20")
-                add("hr-seek" to "yes")
-                add("ao" to "pcm")
-                add("ao-pcm-file" to pcm.absolutePath)
-                add("ao-pcm-waveheader" to "no")
-                add("audio-format" to "float")
-                add("audio-samplerate" to SAMPLE_RATE.toString())
-                add("audio-channels" to "mono")
-                add("start" to seconds(spotStartMs))
-                add("end" to seconds(spotStartMs + request.spotMs))
-                request.audioLanguage?.takeIf { it.isNotBlank() }?.let { add("alang" to it) }
-                request.headers.forEach { (name, value) ->
-                    when {
-                        name.equals("User-Agent", ignoreCase = true) -> add("user-agent" to value)
-                        name.equals("Referer", ignoreCase = true) -> add("referrer" to value)
-                        else -> add("http-header-fields-append" to "$name: $value")
-                    }
-                }
-            }
-            options.forEach { (name, value) -> library.mpv_set_option_string(handle, name, value) }
-            if (library.mpv_initialize(handle) < 0) return Spot(0, "audio decoder unavailable")
-            library.mpv_command(handle, arrayOf("loadfile", request.url, null))
+            val loaded = configureAndLoad(
+                request = request,
+                spotStartMs = spotStartMs,
+                pcmPath = pcm.absolutePath,
+                setOption = { name, value -> library.mpv_set_option_string(handle, name, value) },
+                initialize = { library.mpv_initialize(handle) },
+                runCommand = { args -> library.mpv_command(handle, args) },
+            )
+            if (!loaded) return Spot(0, "audio decoder unavailable")
             var lengthMs = request.spotMs
             var started = false
             while (true) {
@@ -218,3 +252,44 @@ internal object LibmpvSpotReader : AudioSyncSpotReader {
 
     private fun seconds(ms: Long): String = String.format(Locale.ROOT, "%.3f", ms / 1_000.0)
 }
+
+internal data class LibmpvHeaderConfig(
+    val options: List<Pair<String, String>>,
+    val httpHeaderFields: List<String>,
+)
+
+internal fun buildLibmpvHeaderConfig(headers: Map<String, String>): LibmpvHeaderConfig {
+    var userAgent: String? = null
+    var referrer: String? = null
+    val httpHeaderFields = mutableListOf<String>()
+    headers.forEach { (rawName, rawValue) ->
+        val name = rawName.trim()
+        val value = rawValue.trim()
+        if (!isValidHeaderName(name) || !isValidHeaderValue(value)) return@forEach
+        when {
+            name.equals("User-Agent", ignoreCase = true) -> userAgent = value
+            name.equals("Referer", ignoreCase = true) -> referrer = value
+            else -> httpHeaderFields += "$name: $value"
+        }
+    }
+    val options = buildList {
+        userAgent?.let { add("user-agent" to it) }
+        referrer?.let { add("referrer" to it) }
+    }
+    return LibmpvHeaderConfig(options = options, httpHeaderFields = httpHeaderFields)
+}
+
+private fun isHttpTokenChar(ch: Char): Boolean = when (ch) {
+    in '0'..'9',
+    in 'A'..'Z',
+    in 'a'..'z',
+    '!', '#', '$', '%', '&', '\'', '*', '+', '-', '.', '^', '_', '`', '|', '~',
+    -> true
+    else -> false
+}
+
+private fun isValidHeaderName(name: String): Boolean =
+    name.isNotEmpty() && name.all(::isHttpTokenChar)
+
+private fun isValidHeaderValue(value: String): Boolean =
+    value.isNotEmpty() && value.none { ch -> (ch < ' ' && ch != '\t') || ch == '\u007f' }

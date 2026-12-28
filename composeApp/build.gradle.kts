@@ -1685,7 +1685,7 @@ val buildWindowsUpgradeAction = tasks.register<Exec>("buildWindowsUpgradeAction"
     commandLine(
         windowsCompilerCommand(
             "cl /nologo /LD /MT /O2 /EHsc /W4 /WX /std:c++17 /DUNICODE /D_UNICODE " +
-                "${cmdQuote(source.absolutePath)} /Feupgrade.dll /link /INCREMENTAL:NO Msi.lib Advapi32.lib",
+                "${cmdQuote(source.absolutePath)} /Feupgrade.dll /link /INCREMENTAL:NO Msi.lib Advapi32.lib Ole32.lib Shell32.lib Uuid.lib",
             dll.parentFile.resolve("build.bat"),
         )
     )
