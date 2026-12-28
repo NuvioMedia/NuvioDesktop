@@ -1,4 +1,6 @@
+import org.gradle.api.Action
 import org.gradle.api.DefaultTask
+import org.gradle.api.Task
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
@@ -1036,11 +1038,49 @@ val prepareMacosPlayerAppResources = tasks.register<Sync>("prepareMacosPlayerApp
         include("*.dylib")
     }
     from(layout.projectDirectory.file("src/desktopMain/native/macos/engine/libnuvio_engine.dylib"))
-    // Packaging signs executable resources with the app, as notarization requires.
+    // PrepareMacosUsenetEngine makes it executable again in the packaged app.
     from(downloadUsenetEngine) {
         filePermissions { unix("rwxr-xr-x") }
     }
     into(macosPlayerAppResourcesRoot.map { it.dir("macos/native/macos") })
+}
+
+/**
+ * Makes the Usenet engine executable in the packaged macOS app. Compose copies app resources without
+ * their permissions, and then signs only libraries and files that are executable. A signed build
+ * therefore signs the engine here too, and seals the app again around it.
+ */
+abstract class PrepareMacosUsenetEngine @Inject constructor(
+    private val execOperations: ExecOperations,
+) : Action<Task> {
+    abstract val signingIdentity: Property<String>
+
+    override fun execute(task: Task) {
+        task as AbstractJPackageTask
+        val app = task.destinationDir.get().asFile.resolve("${task.packageName.get()}.app")
+        val engine = app.resolve("Contents/app/resources/native/macos/nuvio-usenet")
+        check(engine.isFile) { "The packaged app has no Usenet engine: ${engine.absolutePath}" }
+        check(engine.setExecutable(true, false)) { "Could not make the Usenet engine executable: ${engine.absolutePath}" }
+
+        val identity = signingIdentity.orNull ?: return
+        codesign(identity, "--options", "runtime", engine.absolutePath)
+        codesign(identity, "--preserve-metadata=identifier,entitlements,flags,runtime", app.absolutePath)
+    }
+
+    private fun codesign(identity: String, vararg arguments: String) {
+        execOperations.exec {
+            commandLine(listOf("codesign", "--force", "--timestamp", "--sign", identity) + arguments)
+        }
+    }
+}
+
+if (isMacHost) {
+    // The task that builds the app itself. The DMG is made from its output.
+    tasks.withType<AbstractJPackageTask>()
+        .matching { it.targetFormat == TargetFormat.AppImage }
+        .configureEach {
+            doLast(objects.newInstance<PrepareMacosUsenetEngine>().apply { signingIdentity.set(macosSigningIdentity) })
+        }
 }
 
 tasks.withType<Jar>().configureEach {
