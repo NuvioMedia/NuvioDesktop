@@ -287,7 +287,12 @@ private fun partyControlLabels(): Map<String, String> = mapOf(
     "chatNewMessages" to stringResource(Res.string.party_chat_new_messages),
 )
 
-private fun String.initial(): String = trim().take(1).uppercase()
+// An emoji is two chars: taking only the first would leave half of it.
+internal fun String.initial(): String {
+    val name = trim()
+    val isPair = name.length > 1 && name[0].isHighSurrogate() && name[1].isLowSurrogate()
+    return name.take(if (isPair) 2 else 1).uppercase()
+}
 
 private const val REMOVE_MEMBER_EVENT = "partyRemoveMember:"
 private const val CHAT_SEND_EVENT = "partyChatSend:"

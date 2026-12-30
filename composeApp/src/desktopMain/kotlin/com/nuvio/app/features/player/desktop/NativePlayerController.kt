@@ -1518,7 +1518,7 @@ private data class NativeControlsStructureKey(
     val isInPip: Boolean,
 )
 
-private fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageReady: () -> Unit): String =
+internal fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageReady: () -> Unit): String =
     buildString {
         append('{')
         appendJsonField("title", title)
@@ -1991,7 +1991,7 @@ private fun PlayerControlsState.toControlsJson(isFullscreen: Boolean, onImageRea
         append(",\"party\":")
         append(partyJson.encodeToString(PlayerControlPartyState.serializer(), party.withWebviewImages(onImageReady)))
         append('}')
-    }
+    }.replaceLoneSurrogates()
 
 private val partyJson = Json { encodeDefaults = true }
 
@@ -2243,6 +2243,26 @@ private fun StringBuilder.appendSubtitleStyleJson(style: SubtitleStyleState) {
     append(',')
     appendJsonField("shadowSize", style.appearance.shadowSize)
     append('}')
+}
+
+// Names and stream text can be cut in the middle of an emoji. The macOS and Linux bridges
+// cannot convert half a surrogate pair to UTF-8 and would drop the whole controls state.
+internal fun String.replaceLoneSurrogates(): String {
+    var result: StringBuilder? = null
+    var index = 0
+    while (index < length) {
+        val char = this[index]
+        if (char.isHighSurrogate() && index + 1 < length && this[index + 1].isLowSurrogate()) {
+            index += 2
+            continue
+        }
+        if (char.isSurrogate()) {
+            val builder = result ?: StringBuilder(this).also { result = it }
+            builder.setCharAt(index, '\uFFFD')
+        }
+        index++
+    }
+    return result?.toString() ?: this
 }
 
 private fun String.toJsonString(): String =
