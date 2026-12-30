@@ -496,11 +496,14 @@ button:disabled {
 
 .player-badges {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  align-content: flex-start;
+  gap: 8px 6px;
   max-width: min(760px, 100%);
+  max-height: 28px;
   width: fit-content;
-  padding: 6px 0;
+  margin: 6px 0;
   overflow: hidden;
 }
 
