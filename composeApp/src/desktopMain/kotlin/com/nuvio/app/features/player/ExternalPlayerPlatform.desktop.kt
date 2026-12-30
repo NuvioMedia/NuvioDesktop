@@ -7,6 +7,9 @@ import java.awt.Frame
 import java.awt.KeyboardFocusManager
 import java.io.File
 import java.net.URI
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.swing.Swing
+import kotlinx.coroutines.withContext
 
 internal actual object ExternalPlayerPlatform {
     actual fun defaultPlayerId(): String? = null
@@ -34,7 +37,21 @@ internal actual object ExternalPlayerPlatform {
         return player.app
     }
 
-    actual fun chooseCustomPlayer(title: String): ExternalPlayerApp? {
+    actual suspend fun chooseCustomPlayer(title: String): ExternalPlayerApp? {
+        if (DesktopHostOs.current == DesktopHostOs.LINUX) {
+            val parentWindow = withContext(Dispatchers.Swing) { portalParentWindow() }
+            val result = withContext(Dispatchers.IO) {
+                runCatching { LinuxFileChooser.openFile(title, parentWindow) }
+            }
+            if (result.isSuccess) {
+                val file = result.getOrNull()?.toFile() ?: return null
+                return requireNotNull(selectCustomPlayer(file))
+            }
+        }
+        return withContext(Dispatchers.Swing) { chooseCustomPlayerWithAwt(title) }
+    }
+
+    private fun chooseCustomPlayerWithAwt(title: String): ExternalPlayerApp? {
         val owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow as? Frame
         val dialog = FileDialog(owner, title, FileDialog.LOAD)
         val mac = DesktopHostOs.current == DesktopHostOs.MACOS
@@ -46,7 +63,8 @@ internal actual object ExternalPlayerPlatform {
                 dialog.setFilenameFilter { _, name -> name.endsWith(".exe", ignoreCase = true) }
             }
             dialog.isVisible = true
-            val file = dialog.files.firstOrNull() ?: return null
+            // AWT's own Linux dialog leaves `files` empty when the path was typed.
+            val file = dialog.file?.let { File(dialog.directory, it) } ?: return null
             return requireNotNull(selectCustomPlayer(file))
         } finally {
             dialog.dispose()
