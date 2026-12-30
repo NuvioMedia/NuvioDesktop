@@ -5,8 +5,9 @@ package com.nuvio.app.controller.audio
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.io.BufferedInputStream
 import java.io.ByteArrayInputStream
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioInputStream
@@ -23,20 +24,15 @@ import kotlin.math.sin
 /**
  * Desktop (javax.sound) implementation of the navigation sounds.
  *
- * Clips are loaded asynchronously so app startup never blocks on audio initialisation. When the
- * bundled WAV files are unavailable (e.g. an unpackaged run), small PCM variants are synthesised.
+ * Clips are opened on the first sound and closed again once navigation goes quiet, because an open
+ * clip keeps an audio stream running even while it is silent. When the bundled WAV files are
+ * unavailable (e.g. an unpackaged run), small PCM variants are synthesised.
  */
 internal object DesktopControllerSound : ControllerSoundPlayer.Backend {
-    private val scope = CoroutineScope(Dispatchers.IO.limitedParallelism(1))
-
-    @Volatile
-    private var navigateClip: Clip? = null
-
-    @Volatile
-    private var selectClip: Clip? = null
-
-    @Volatile
-    private var backClip: Clip? = null
+    private val clips = ControllerSoundClips(
+        scope = CoroutineScope(Dispatchers.IO.limitedParallelism(1)),
+        open = ::openClip,
+    )
 
     @Volatile
     private var lastNavigateTime = 0L
@@ -45,26 +41,24 @@ internal object DesktopControllerSound : ControllerSoundPlayer.Backend {
     fun install() {
         ControllerSoundSettings.ensureLoaded()
         ControllerSoundPlayer.backend = this
-        scope.launch { initClips() }
     }
 
     fun uninstall() {
         if (ControllerSoundPlayer.backend === this) ControllerSoundPlayer.backend = null
+        clips.close()
     }
 
-    private fun initClips() {
-        runCatching {
-            navigateClip = loadClip("/controller/audio/navigate.wav") ?: synthesizeNavigateClip()
-            selectClip = loadClip("/controller/audio/select.wav") ?: synthesizeSelectClip()
-            backClip = loadClip("/controller/audio/back.wav") ?: synthesizeBackClip()
-        }
+    private fun openClip(sound: ControllerSound): Clip? = when (sound) {
+        ControllerSound.Navigate -> loadClip("/controller/audio/navigate.wav") ?: synthesizeNavigateClip()
+        ControllerSound.Select -> loadClip("/controller/audio/select.wav") ?: synthesizeSelectClip()
+        ControllerSound.Back -> loadClip("/controller/audio/back.wav") ?: synthesizeBackClip()
     }
 
     private fun loadClip(resourcePath: String): Clip? = runCatching {
         val stream = javaClass.getResourceAsStream(resourcePath) ?: return@runCatching null
-        val audioStream = AudioSystem.getAudioInputStream(BufferedInputStream(stream))
+        val wav = stream.use { it.readBytes() }
         val clip = AudioSystem.getClip()
-        clip.open(audioStream)
+        clip.open(AudioSystem.getAudioInputStream(ByteArrayInputStream(wav)))
         tuneVolume(clip, -15.0f)
         clip
     }.getOrNull()
@@ -78,33 +72,22 @@ internal object DesktopControllerSound : ControllerSoundPlayer.Backend {
         }
     }
 
-    private fun play(clip: Clip?) {
-        if (clip == null) return
-        scope.launch {
-            runCatching {
-                if (clip.isRunning) clip.stop()
-                clip.framePosition = 0
-                clip.start()
-            }
-        }
-    }
-
     override fun playNavigate() {
         if (!ControllerSoundSettings.isEnabled()) return
         val now = System.currentTimeMillis()
         if (now - lastNavigateTime < NAVIGATE_DEBOUNCE_MS) return
         lastNavigateTime = now
-        play(navigateClip)
+        clips.play(ControllerSound.Navigate)
     }
 
     override fun playSelect() {
         if (!ControllerSoundSettings.isEnabled()) return
-        play(selectClip)
+        clips.play(ControllerSound.Select)
     }
 
     override fun playBack() {
         if (!ControllerSoundSettings.isEnabled()) return
-        play(backClip)
+        clips.play(ControllerSound.Back)
     }
 
     // Fallback synthesizers (16-bit 44.1 kHz mono PCM), used when the WAV resources are missing.
@@ -167,5 +150,51 @@ internal object DesktopControllerSound : ControllerSoundPlayer.Backend {
         clip.open(audioStream)
         tuneVolume(clip, -15.0f)
         return clip
+    }
+}
+
+internal enum class ControllerSound { Navigate, Select, Back }
+
+/**
+ * Opens each clip on first use and closes all of them after [idleCloseMs] without a sound.
+ * A clip that fails to open is not tried again until then, so a missing audio device is not
+ * probed on every key press.
+ * [scope] must run one coroutine at a time; it is the only place that touches the clips.
+ */
+internal class ControllerSoundClips(
+    private val scope: CoroutineScope,
+    private val idleCloseMs: Long = 5_000L,
+    private val open: (ControllerSound) -> Clip?,
+) {
+    private val clips = mutableMapOf<ControllerSound, Clip?>()
+    private var idleClose: Job? = null
+
+    fun play(sound: ControllerSound) {
+        scope.launch {
+            idleClose?.cancel()
+            runCatching {
+                if (sound !in clips) clips[sound] = open(sound)
+                val clip = clips[sound] ?: return@runCatching
+                if (clip.isRunning) clip.stop()
+                clip.framePosition = 0
+                clip.start()
+            }
+            idleClose = scope.launch {
+                delay(idleCloseMs)
+                closeClips()
+            }
+        }
+    }
+
+    fun close() {
+        scope.launch {
+            idleClose?.cancel()
+            closeClips()
+        }
+    }
+
+    private fun closeClips() {
+        clips.values.forEach { clip -> runCatching { clip?.close() } }
+        clips.clear()
     }
 }
