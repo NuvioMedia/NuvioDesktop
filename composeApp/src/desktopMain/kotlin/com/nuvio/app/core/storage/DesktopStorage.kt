@@ -32,17 +32,23 @@ internal object DesktopStorage {
         stores.getOrPut(name) { Store(rootDir.resolve("$name.properties")) }
     }
 
-    fun wipe() {
-        synchronized(stores) {
-            stores.values.forEach(Store::clearInMemory)
-            stores.clear()
+    internal fun clearStores(
+        names: Iterable<String>,
+        root: Path = rootDir,
+        activeStores: Map<String, Store> = stores,
+    ) {
+        val targetNames = names.toSet()
+        val loadedStores = synchronized(activeStores) {
+            targetNames.mapNotNull { name -> activeStores[name]?.let { name to it } }.toMap()
         }
-        if (!rootDir.exists()) return
-        Files.walk(rootDir).use { stream ->
-            stream
-                .sorted(Comparator.reverseOrder())
-                .filter { it != rootDir }
-                .forEach { path -> runCatching { Files.deleteIfExists(path) } }
+        targetNames.forEach { name ->
+            val store = loadedStores[name]
+            if (store != null) {
+                store.clear()
+            } else {
+                runCatching { Files.deleteIfExists(root.resolve("$name.properties")) }
+                    .onFailure { error -> log.w(error) { "could not delete $name.properties" } }
+            }
         }
     }
 
@@ -161,6 +167,17 @@ internal object DesktopStorage {
         fun clearInMemory() = synchronized(lock) {
             properties.clear()
             loaded = false
+        }
+
+        fun clear() = synchronized(lock) {
+            properties.clear()
+            loaded = false
+            runCatching { Files.deleteIfExists(file) }
+                .onFailure { error ->
+                    log.w(error) { "could not delete ${file.fileName}" }
+                    loaded = true
+                    persist()
+                }
         }
 
         private fun ensureLoaded() {
