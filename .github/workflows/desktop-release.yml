@@ -354,6 +354,26 @@ jobs:
             exit 1
           fi
 
+      - name: Verify bundled Usenet engine
+        env:
+          MACOS_ARCH: ${{ matrix.arch }}
+          RELEASE_VERSION: ${{ needs.metadata.outputs.version }}
+        run: |
+          dmg_path="composeApp/build/compose/release-dmgs/Nuvio-macOS-${MACOS_ARCH}-${RELEASE_VERSION}.dmg"
+          mount_point="$(mktemp -d "${RUNNER_TEMP}/nuvio-dmg.XXXXXX")"
+          hdiutil attach "${dmg_path}" -readonly -nobrowse -mountpoint "${mount_point}"
+          trap 'hdiutil detach "${mount_point}"' EXIT
+          engine_path="${mount_point}/Nuvio.app/Contents/app/resources/native/macos/nuvio-usenet"
+          if [[ ! -x "${engine_path}" ]]; then
+            echo "The Usenet engine is missing from the DMG or is not executable:" >&2
+            ls -l "${engine_path}" >&2
+            exit 1
+          fi
+          if [[ "${MACOS_NOTARIZATION_ENABLED}" == "true" ]]; then
+            codesign --verify --strict --verbose=2 "${engine_path}"
+            codesign --verify --deep --strict --verbose=2 "${mount_point}/Nuvio.app"
+          fi
+
       - name: Upload DMG
         uses: actions/upload-artifact@v7
         with:
