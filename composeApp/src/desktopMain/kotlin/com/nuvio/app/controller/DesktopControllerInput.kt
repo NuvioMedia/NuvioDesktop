@@ -737,6 +737,9 @@ internal object DesktopControllerInput {
     private const val SDL_CONTROLLER_AXIS_TRIGGERLEFT = 4
     private const val SDL_CONTROLLER_AXIS_TRIGGERRIGHT = 5
 
+    /** SDL reports triggers as 0 (released) to 32767 (fully pulled), unlike the signed stick axes. */
+    internal fun sdlTriggerPull(axisValue: Short): Float = axisValue / 32767f
+
     private fun loadSdl2(): Sdl2Library? {
         val candidates = listOf(
             "SDL2",
@@ -850,7 +853,7 @@ internal object DesktopControllerInput {
                             fun pressed(button: Int) = sdl.SDL_GameControllerGetButton(pad, button) != 0
                             fun axis(value: Int) = sdl.SDL_GameControllerGetAxis(pad, value) / 32768f
                             fun trigger(value: Int) =
-                                (sdl.SDL_GameControllerGetAxis(pad, value).toInt() + 32768) / 65535f
+                                sdlTriggerPull(sdl.SDL_GameControllerGetAxis(pad, value))
 
                             directions += directionsFromAxes(
                                 axis(SDL_CONTROLLER_AXIS_LEFTX),
