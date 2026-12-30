@@ -1,10 +1,44 @@
 package com.nuvio.app.features.player.desktop
 
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.WindowState
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class DesktopAppFullscreenTest {
+    @Test
+    fun linuxReleasesDeviceFullscreenBeforeRestoringMaximizedPlacement() {
+        val state = WindowState(placement = WindowPlacement.Maximized, width = 900.dp)
+        val controller = DesktopAppFullscreenController()
+        val transitions = mutableListOf<Boolean>()
+        controller.toggleLinuxFullscreen(state, deviceFullscreen = false) { transitions += it }
+        assertEquals(WindowPlacement.Fullscreen, state.placement)
+        controller.toggleLinuxFullscreen(state, deviceFullscreen = true) {
+            transitions += it
+            state.placement = WindowPlacement.Floating
+        }
+        assertEquals(listOf(true, false), transitions)
+        assertEquals(WindowPlacement.Maximized, state.placement)
+    }
+
+    @Test
+    fun linuxExitsNativeFullscreenWhenComposeAlreadyReportsFloating() {
+        val state = WindowState(placement = WindowPlacement.Floating, width = 900.dp)
+        val transitions = mutableListOf<Boolean>()
+        DesktopAppFullscreenController().toggleLinuxFullscreen(state, deviceFullscreen = true) { transitions += it }
+        assertEquals(listOf(false), transitions)
+        assertEquals(WindowPlacement.Floating, state.placement)
+    }
+
+    @Test
+    fun linuxExitsRestoredFullscreenToThePreviousWindowMode() {
+        val state = WindowState(placement = WindowPlacement.Fullscreen, width = 900.dp)
+        val controller = DesktopAppFullscreenController(WindowPlacement.Maximized)
+        controller.toggleLinuxFullscreen(state, deviceFullscreen = false) { error("Another window owns the device") }
+        assertEquals(WindowPlacement.Maximized, state.placement)
+    }
+
     @Test
     fun `native fullscreen exit lets the window listener restore placement`() {
         val updates = mutableListOf<String>()

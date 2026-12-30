@@ -1,8 +1,12 @@
 package com.nuvio.app
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -14,13 +18,24 @@ import coil3.compose.setSingletonImageLoaderFactory
 import coil3.request.CachePolicy
 import coil3.request.crossfade
 import coil3.svg.SvgDecoder
+import com.nuvio.app.controller.ControllerManager
+import com.nuvio.app.controller.LocalIsControllerNavigationActive
 import com.nuvio.app.core.poster.CustomPosterFallbackInterceptor
+import com.nuvio.app.core.ui.CardDepthStyleRepository
+import com.nuvio.app.core.ui.LocalCardDepthStyleUiState
+import com.nuvio.app.core.ui.LocalPosterCardStyleUiState
 import com.nuvio.app.core.ui.NativeProfileSwitcherController
 import com.nuvio.app.core.ui.NuvioTheme
+import com.nuvio.app.core.ui.PosterCardStyleRepository
+import com.nuvio.app.core.ui.nuvioTrackFocusPresence
+import com.nuvio.app.core.ui.PlatformKeyboardNavigationHost
 import com.nuvio.app.core.ui.addPlatformDecoders
 import com.nuvio.app.core.ui.configurePlatformImageLoader
 import com.nuvio.app.core.ui.desktopUiScaleForWindow
 import com.nuvio.app.core.ui.platformProvidesImageLoader
+import com.nuvio.app.core.ui.rememberFocusBringIntoViewSpec
+import com.nuvio.app.features.servers.plex.PlexArtworkInterceptor
+import com.nuvio.app.features.servers.silo.SiloArtworkInterceptor
 import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.navigation.AppRoute
 import com.nuvio.app.navigation.TabsRoute
@@ -73,6 +88,7 @@ fun App(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AppEnvironment(content: @Composable () -> Unit) {
     if (!platformProvidesImageLoader) {
@@ -83,6 +99,8 @@ internal fun AppEnvironment(content: @Composable () -> Unit) {
                 .memoryCachePolicy(CachePolicy.ENABLED)
                 .components {
                     add(CustomPosterFallbackInterceptor())
+                    add(PlexArtworkInterceptor())
+                    add(SiloArtworkInterceptor())
                     addPlatformDecoders()
                     add(SvgDecoder.Factory())
                     add(
@@ -104,15 +122,32 @@ internal fun AppEnvironment(content: @Composable () -> Unit) {
     }.collectAsStateWithLifecycle()
 
     val customThemeColors by ThemeSettingsRepository.customThemeColors.collectAsStateWithLifecycle()
+    val posterCardStyleUiState by remember {
+        PosterCardStyleRepository.ensureLoaded()
+        PosterCardStyleRepository.uiState
+    }.collectAsState()
+    val cardDepthStyleUiState by remember {
+        CardDepthStyleRepository.ensureLoaded()
+        CardDepthStyleRepository.uiState
+    }.collectAsState()
+    val isControllerNavigationActive by ControllerManager.isNavigationActive.collectAsState()
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().nuvioTrackFocusPresence()) {
         NuvioTheme(
             appTheme = selectedTheme,
             amoled = amoledEnabled,
             customThemeColors = customThemeColors,
             desktopUiScale = desktopUiScaleForWindow(maxWidth.value, maxHeight.value),
         ) {
-            content()
+            CompositionLocalProvider(
+                LocalPosterCardStyleUiState provides posterCardStyleUiState,
+                LocalCardDepthStyleUiState provides cardDepthStyleUiState,
+                LocalIsControllerNavigationActive provides isControllerNavigationActive,
+                LocalBringIntoViewSpec provides rememberFocusBringIntoViewSpec(),
+            ) {
+                PlatformKeyboardNavigationHost()
+                content()
+            }
         }
     }
 }

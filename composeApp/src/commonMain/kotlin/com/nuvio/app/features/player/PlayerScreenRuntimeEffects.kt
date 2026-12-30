@@ -6,6 +6,9 @@ import com.nuvio.app.core.network.NetworkStatusRepository
 import com.nuvio.app.core.ui.LocalFold
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.party.PartyRepository
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.shuffle.EpisodeShuffleRepository
 import com.nuvio.app.features.shuffle.ShuffleSurface
@@ -28,6 +31,7 @@ import com.nuvio.app.features.p2p.P2pStreamingState
 import com.nuvio.app.features.player.skip.AutoSkipSegmentType
 import com.nuvio.app.features.player.skip.NextEpisodeInfo
 import com.nuvio.app.features.player.skip.PlayerNextEpisodeRules
+import com.nuvio.app.features.player.skip.SkipInterval
 import com.nuvio.app.features.player.skip.SkipIntroRepository
 import com.nuvio.app.features.player.skip.SkipIntervalLookup
 import com.nuvio.app.features.player.skip.autoSkipKey
@@ -46,6 +50,7 @@ import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.hasLikelyExpiringPlaybackCredentials
 import com.nuvio.app.features.tracking.TrackingScrobbleAction
+import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.isDesktop
 import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
@@ -76,7 +81,7 @@ private data class PlayerSnapshotSignals(
  * treated as "not offline" so we never suppress work we are not sure about.
  */
 internal fun isNetworkOffline(): Boolean =
-    NetworkStatusRepository.uiState.value.isOfflineLike
+    NetworkStatusRepository.uiState.value.condition == NetworkCondition.NoInternet
 
 @Composable
 private fun rememberNetworkCondition(): NetworkCondition {
@@ -134,6 +139,8 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         lockedOverlayVisible = false
         credentialRefreshJob?.cancel()
         credentialRefreshJob = null
+        sourceFallbackJob?.cancel()
+        usenetFallbackJob?.cancel()
         credentialRefreshAttemptedSourceUrl = null
         initialLoadCompleted = false
         lastProgressPersistEpochMs = 0L
@@ -256,13 +263,23 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
 
     BindAudioDelayEffects()
     BindAudioAmplificationEffects()
+    BindNightModeEffects()
 
     LaunchedEffect(selectedAddonSubtitleId, useCustomSubtitles, activeSourceUrl) {
         subtitleAutoSyncState = SubtitleAutoSyncUiState()
     }
 
-    LaunchedEffect(playerController, subtitleStyle, playerSettingsUiState.useLibass) {
-        playerController?.applySubtitleStyle(subtitleStyle, playerSettingsUiState.useLibass)
+    val isAssActive = isAssSubtitleStyleActive
+    val activeStyle = activeSubtitleStyle
+    LaunchedEffect(
+        playerController,
+        activeStyle,
+        isAssActive,
+        selectedSubtitleIndex,
+        selectedAddonSubtitleId,
+        playerSettingsUiState.useLibass,
+    ) {
+        playerController?.applySubtitleStyle(activeStyle, playerSettingsUiState.useLibass)
     }
 
     val subtitlePreferenceKey = listOf(
@@ -370,6 +387,8 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
             return@LaunchedEffect
         }
         if (trackPreferenceRestoreApplied && preferredAudioSelectionApplied && preferredSubtitleSelectionApplied) {
+            // Addon subtitles usually arrive after the first selection pass; one of them may rank higher.
+            if (addonSubtitles.isNotEmpty() && !isLoadingAddonSubtitles) refreshTracks()
             return@LaunchedEffect
         }
 
@@ -447,7 +466,11 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
 
     DisposableEffect(activeSourceUrl) {
         val effectSourceUrl = activeSourceUrl
-        onDispose { ServerPlayback.stop(effectSourceUrl) }
+        onDispose {
+            ServerPlayback.stop(effectSourceUrl)
+            // Only the session that still plays this URL is closed; a newer one keeps playing.
+            UsenetPlayback.release(effectSourceUrl)
+        }
     }
 
     DisposableEffect(playbackSession.videoId, activeSourceUrl, activeSourceAudioUrl) {
@@ -486,6 +509,13 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
 @Composable
 private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
     val folded = LocalFold.current != null
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (!playbackSnapshot.isPlaying && !playbackSnapshot.isLoading) {
+            emitBackgroundStopScrobble()
+        }
+    }
 
     // The engine publishes a playback snapshot every 250ms. Reading the raw snapshot here
     // would restart these effects four times per second, so the state flags and the position
@@ -514,6 +544,7 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
         errorMessage,
     ) {
         if (
+            isDesktop ||
             !controlsVisible ||
             isScrubbingTimeline ||
             !playbackSnapshot.isPlaying ||
@@ -539,9 +570,12 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
         snapshotSignals.isLoading,
         snapshotSignals.durationMs,
         errorMessage,
+        stillWatchingCountdown != null,
     ) {
         pausedOverlayVisible = false
-        if (!playerSettingsUiState.pauseOverlayEnabled || playbackSnapshot.isPlaying || playbackSnapshot.isLoading || playbackSnapshot.durationMs <= 0L || errorMessage != null) {
+        if (!playerSettingsUiState.pauseOverlayEnabled || playbackSnapshot.isPlaying || playbackSnapshot.isLoading || playbackSnapshot.durationMs <= 0L || errorMessage != null ||
+            stillWatchingCountdown != null
+        ) {
             return@LaunchedEffect
         }
         delay(5000)
@@ -566,7 +600,7 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
             isEnded = playbackSnapshot.isEnded,
         )
         if (playbackSnapshot.isEnded) {
-            flushWatchProgress(TrackingScrobbleAction.STOP)
+            flushWatchProgress(TrackingScrobbleAction.STOP, completionPercent = 100f)
             previousIsPlaying = false
             pendingSeekScrobbleRestart = false
             return@LaunchedEffect
@@ -575,6 +609,9 @@ private fun PlayerScreenRuntime.BindPlayerUiVisibilityEffects() {
         if (previousIsPlaying && !playbackSnapshot.isPlaying && !playbackSnapshot.isLoading) {
             pendingSeekScrobbleRestart = false
             flushWatchProgress(TrackingScrobbleAction.PAUSE)
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                emitBackgroundStopScrobble()
+            }
         }
 
         if (!previousIsPlaying && playbackSnapshot.isPlaying) {
@@ -658,6 +695,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         networkCondition,
     ) {
         skipIntervals = emptyList()
+        contentEndIntervals = emptyList()
         apiSkipIntervals = emptyList()
         clearChapterSkipState()
         autoSkippedIntervals.clear()
@@ -670,52 +708,13 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         nextEpisodeCardDismissed = false
         cancelNextEpisodeAutoPlay()
 
-        if (!playerSettingsUiState.skipIntroEnabled) return@LaunchedEffect
-
-        if ((contentType ?: parentMetaType).equals("movie", ignoreCase = true)) {
-            val api = SkipIntroRepository.getMovieSkipIntervals(parentMetaId, activeVideoId)
-            apiSkipIntervals = api
-            recomputeMergedSkipIntervals()
-            return@LaunchedEffect
-        }
-
-        val lookup = resolveSkipIntervalLookup(
-            videoId = activeVideoId,
-            season = activeSeasonNumber,
-            episode = activeEpisodeNumber,
-        ) ?: return@LaunchedEffect
         if (isNetworkOffline()) return@LaunchedEffect
-
-        launch {
-            val intervals = withTimeoutOrNull(SKIP_INTERVAL_RESOLVE_TIMEOUT_MS) {
-                val imdbFromContent = parentMetaId.takeIf { it.startsWith("tt") }
-                    ?: (metaUiState.meta ?: playerMeta)
-                        ?.takeIf { it.id == parentMetaId }
-                        ?.imdbId
-                        ?.takeIf { it.startsWith("tt") }
-                when (lookup) {
-                    is SkipIntervalLookup.Imdb -> SkipIntroRepository.getSkipIntervals(
-                        imdbId = lookup.imdbId,
-                        season = lookup.season,
-                        episode = lookup.episode,
-                    )
-                    is SkipIntervalLookup.Mal -> SkipIntroRepository.getSkipIntervalsForMal(
-                        malId = lookup.malId,
-                        episode = lookup.episode,
-                        imdbId = imdbFromContent,
-                        imdbSeason = activeSeasonNumber,
-                        imdbEpisode = activeEpisodeNumber ?: lookup.episode,
-                    )
-                    is SkipIntervalLookup.Kitsu -> SkipIntroRepository.getSkipIntervalsForKitsu(
-                        kitsuId = lookup.kitsuId,
-                        episode = lookup.episode,
-                        imdbId = imdbFromContent,
-                        imdbSeason = activeSeasonNumber,
-                        imdbEpisode = activeEpisodeNumber ?: lookup.episode,
-                    )
-                }
-            }
-            apiSkipIntervals = intervals ?: return@launch
+        val intervals = withTimeoutOrNull(SKIP_INTERVAL_RESOLVE_TIMEOUT_MS) {
+            resolvePlaybackIntervals()
+        } ?: return@LaunchedEffect
+        contentEndIntervals = intervals
+        if (playerSettingsUiState.skipIntroEnabled) {
+            apiSkipIntervals = intervals
             recomputeMergedSkipIntervals()
         }
     }
@@ -925,12 +924,72 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         }
         if (shouldShow && !showNextEpisodeCard) {
             showNextEpisodeCard = true
-            if (playerSettingsUiState.streamAutoPlayNextEpisodeEnabled && nextEpisodeInfo?.hasAired == true && !isPartyControlLocked) {
-                playNextEpisode(automatic = true)
+            val autoPlayNextEpisode = playerSettingsUiState.streamAutoPlayNextEpisodeEnabled
+            val nextEpisodeHasAired = nextEpisodeInfo?.hasAired == true
+            when {
+                // Only the party host advances episodes, so guests get neither autoplay nor the prompt.
+                isPartyControlLocked -> Unit
+                shouldEnterStillWatchingPrompt(
+                    stillWatchingEnabled = playerSettingsUiState.stillWatchingEnabled,
+                    autoPlayNextEpisodeEnabled = autoPlayNextEpisode,
+                    nextEpisodeHasAired = nextEpisodeHasAired,
+                    consecutiveAutoPlayCount = consecutiveAutoPlayCount,
+                    threshold = playerSettingsUiState.stillWatchingEpisodeThreshold,
+                ) -> enterStillWatchingPrompt()
+                autoPlayNextEpisode && nextEpisodeHasAired -> playNextEpisode(automatic = true)
             }
-        } else if (!shouldShow) {
+        } else if (!shouldShow && (stillWatchingCountdown == null || nextEpisodeInfo == null)) {
             showNextEpisodeCard = false
+            cancelStillWatchingPrompt()
         }
+    }
+
+    LaunchedEffect(stillWatchingCountdown != null, playbackSnapshot.isPlaying) {
+        onStillWatchingPlaybackChanged(playbackSnapshot.isPlaying)
+    }
+}
+
+private suspend fun PlayerScreenRuntime.resolvePlaybackIntervals(): List<SkipInterval> {
+    if ((contentType ?: parentMetaType).equals("movie", ignoreCase = true)) {
+        return SkipIntroRepository.getMovieSkipIntervals(
+            contentId = parentMetaId,
+            videoId = activeVideoId,
+            requireSkipIntroEnabled = false,
+        )
+    }
+    val lookup = resolveSkipIntervalLookup(
+        videoId = activeVideoId,
+        season = activeSeasonNumber,
+        episode = activeEpisodeNumber,
+    ) ?: return emptyList()
+    val imdbFromContent = parentMetaId.takeIf { it.startsWith("tt") }
+        ?: (metaUiState.meta ?: playerMeta)
+            ?.takeIf { it.id == parentMetaId }
+            ?.imdbId
+            ?.takeIf { it.startsWith("tt") }
+    return when (lookup) {
+        is SkipIntervalLookup.Imdb -> SkipIntroRepository.getSkipIntervals(
+            imdbId = lookup.imdbId,
+            season = lookup.season,
+            episode = lookup.episode,
+            requireSkipIntroEnabled = false,
+        )
+        is SkipIntervalLookup.Mal -> SkipIntroRepository.getSkipIntervalsForMal(
+            malId = lookup.malId,
+            episode = lookup.episode,
+            requireSkipIntroEnabled = false,
+            imdbId = imdbFromContent,
+            imdbSeason = activeSeasonNumber,
+            imdbEpisode = activeEpisodeNumber ?: lookup.episode,
+        )
+        is SkipIntervalLookup.Kitsu -> SkipIntroRepository.getSkipIntervalsForKitsu(
+            kitsuId = lookup.kitsuId,
+            episode = lookup.episode,
+            requireSkipIntroEnabled = false,
+            imdbId = imdbFromContent,
+            imdbSeason = activeSeasonNumber,
+            imdbEpisode = activeEpisodeNumber ?: lookup.episode,
+        )
     }
 }
 
@@ -992,8 +1051,8 @@ internal fun PlayerScreenRuntime.removeFailedStreamFromCache() {
  * Each failed URL is refreshed at most once.
  */
 internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(message: String?): Boolean {
+    if (sourceReplacementInProgress) return true
     if (ServerStreams.isServerSourceId(activeProviderAddonId)) return retryServerSourceAfterError(message)
-    if (credentialRefreshJob?.isActive == true) return true
     val failedUrl = activeSourceUrl
     if (failedUrl.isBlank()) return false
     val fromLinkCache = failedUrl == linkCacheSourceUrl
@@ -1019,9 +1078,10 @@ internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(message: String
     controlsVisible = !playerControlsLocked
 
     credentialRefreshJob = scope.launch {
-        try {
+        val stream = try {
             PlayerStreamsRepository.loadSources(
                 type = type,
+                parentMetaId = parentMetaId,
                 videoId = currentVideoId,
                 season = season,
                 episode = episode,
@@ -1053,44 +1113,32 @@ internal fun PlayerScreenRuntime.tryRefreshExpiredLinkAfterError(message: String
                 pollCount++
             }
 
-            val candidate = refreshedStream
-            if (candidate == null) {
-                showErrorUnlessSourceFallback(message)
-                return@launch
-            }
-            // Debrid links are always requested anew; a prepared or in-memory one may be the expired link.
-            val unresolved = if (candidate.debridResolved) candidate.copy(url = null, debridResolved = false) else candidate
-            val stream = when (
+            refreshedStream?.let { candidate ->
+                val unresolved = if (candidate.debridResolved) candidate.copy(url = null, debridResolved = false) else candidate
                 val resolved = DirectDebridPlaybackResolver.resolveToPlayableStream(
                     stream = unresolved,
                     season = season,
                     episode = episode,
                     forceRefresh = true,
                 )
-            ) {
-                is DirectDebridPlayableResult.Success -> resolved.stream
-                else -> {
-                    showErrorUnlessSourceFallback(message)
-                    return@launch
-                }
+                (resolved as? DirectDebridPlayableResult.Success)?.stream
             }
-
-            val refreshedUrl = stream.playableDirectUrl
-            if (refreshedUrl.isNullOrBlank() || refreshedUrl == failedUrl) {
-                showErrorUnlessSourceFallback(message)
-                return@launch
-            }
-
-            playReplacementSource(stream, refreshedUrl, currentVideoId)
         } finally {
             PlayerStreamsRepository.stopSourcesLoading()
         }
+        if (activeSourceUrl != failedUrl) return@launch
+        val refreshedUrl = stream?.playableDirectUrl
+        if (stream == null || refreshedUrl.isNullOrBlank() || refreshedUrl == failedUrl) {
+            credentialRefreshJob = null
+            showErrorUnlessSourceFallback(message)
+            return@launch
+        }
+        playReplacementSource(stream, refreshedUrl, currentVideoId)
     }
     return true
 }
 
 private fun PlayerScreenRuntime.retryServerSourceAfterError(message: String?): Boolean {
-    if (credentialRefreshJob?.isActive == true) return true
     val failedUrl = activeSourceUrl
     if (credentialRefreshAttemptedSourceUrl == failedUrl) return false
     credentialRefreshAttemptedSourceUrl = failedUrl

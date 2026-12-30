@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.glass.GlassBarSurface
 import com.nuvio.app.core.ui.jelly.JellyNavigationBar
+import com.nuvio.app.core.ui.jelly.jellyTabLabelHeight
 import dev.chrisbanes.haze.HazeState
 
 internal actual val floatingNavigationGlowSupported: Boolean
@@ -42,7 +43,12 @@ internal actual fun FloatingNavigationBar(
         animationSpec = tween(NuvioTokens.Motion.sheetEnterMillis, easing = NuvioTokens.Motion.standard),
         label = "jelly_labels",
     )
-    val trackHeight = 48.dp + (if (compactSize) 8.dp else 16.dp) * labelFraction
+    val iconSize = if (compactSize) 24.dp else 28.dp
+    val labelHeight = jellyTabLabelHeight(items, compactSize)
+    val trackHeight = maxOf(
+        48.dp + (if (compactSize) 8.dp else 16.dp) * labelFraction,
+        iconSize + labelHeight * labelFraction + 16.dp,
+    )
     val horizontalPadding = 58.dp - 30.dp * labelFraction
 
     Box(

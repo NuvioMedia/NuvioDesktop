@@ -2,11 +2,17 @@ package com.nuvio.app.features.p2p
 
 import com.nuvio.app.features.player.desktop.DesktopHostOs
 import com.nuvio.engine.NuvioEngineRuntime
+import com.nuvio.engine.NuvioStorageMode
 import com.nuvio.engine.NuvioTorrentProfile
 import com.nuvio.engine.NuvioUploadMode
 import java.io.File
+import java.net.URI
 import java.nio.file.Files
+import java.security.MessageDigest
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -20,14 +26,16 @@ class DesktopEngineTest {
             cacheDirectory = File("cache"),
             uploadEnabled = true,
             torrentProfile = P2pTorrentProfile.FAST,
-            diskCacheCapacityBytes = P2pCacheSize.GB_5.bytes,
+            cacheSize = P2pCacheSize.GB_5,
+            memoryStorageCapacityBytes = MinP2pMemoryStorageBytes,
         )
         val downloadOnly = buildNuvioEngineConfig(
             stateDirectory = File("state"),
             cacheDirectory = File("cache"),
             uploadEnabled = false,
             torrentProfile = P2pTorrentProfile.SOFT,
-            diskCacheCapacityBytes = P2pCacheSize.NONE.bytes,
+            cacheSize = P2pCacheSize.NONE,
+            memoryStorageCapacityBytes = MinP2pMemoryStorageBytes,
         )
 
         assertEquals(0, uploading.streamInactivityTimeoutMilliseconds)
@@ -37,6 +45,34 @@ class DesktopEngineTest {
         assertEquals(NuvioUploadMode.Disabled, downloadOnly.uploadMode)
         assertEquals(NuvioTorrentProfile.Soft, downloadOnly.torrentProfile)
         assertEquals(0L, downloadOnly.diskCacheCapacityBytes)
+        assertEquals(NuvioStorageMode.Disk, uploading.storageMode)
+        assertEquals(NuvioStorageMode.Disk, downloadOnly.storageMode)
+    }
+
+    @Test
+    fun memoryOnlyCacheSelectsEngineMemoryStorage() {
+        val config = buildNuvioEngineConfig(
+            stateDirectory = File("state"),
+            cacheDirectory = File("cache"),
+            uploadEnabled = true,
+            torrentProfile = P2pTorrentProfile.BALANCED,
+            cacheSize = P2pCacheSize.MEMORY_ONLY,
+            memoryStorageCapacityBytes = 256L * 1024L * 1024L,
+        )
+
+        assertEquals(NuvioStorageMode.Memory, config.storageMode)
+        assertEquals(256L * 1024L * 1024L, config.memoryStorageCapacityBytes)
+        assertEquals(0L, config.diskCacheCapacityBytes)
+    }
+
+    @Test
+    fun memoryStorageCapacityFollowsSystemMemoryWithinDesktopBounds() {
+        val gib = 1024L * 1024L * 1024L
+        assertEquals(MinP2pMemoryStorageBytes, desktopP2pMemoryStorageCapacityBytes(0L))
+        assertEquals(MinP2pMemoryStorageBytes, desktopP2pMemoryStorageCapacityBytes(512L * 1024L * 1024L))
+        assertEquals(1L * gib, desktopP2pMemoryStorageCapacityBytes(8L * gib))
+        assertEquals(2L * gib, desktopP2pMemoryStorageCapacityBytes(16L * gib))
+        assertEquals(MaxDesktopP2pMemoryStorageBytes, desktopP2pMemoryStorageCapacityBytes(64L * gib))
     }
 
     @Test
@@ -72,23 +108,51 @@ class DesktopEngineTest {
     }
 
     @Test
-    fun bundledLibraryLoadsAndCreatesEngine() {
+    fun bundledEngineServesVerifiedTorrentDownloads() = runBlocking {
         val runtime = NuvioEngineRuntime.load(DesktopEngineLibrary.resolve())
-        assertEquals("0.1.6", runtime.version)
+        assertEquals("0.1.9", runtime.version)
 
         val root = Files.createTempDirectory("nuvio-engine-desktop-").toFile()
         try {
+            val payload = "Local video fixture".encodeToByteArray()
+            val sha1 = MessageDigest.getInstance("SHA-1")
+            val info = "d6:lengthi${payload.size}e4:name9:video.mkv12:piece lengthi16384e6:pieces20:".encodeToByteArray() +
+                sha1.digest(payload) + "7:privatei1ee".encodeToByteArray()
+            val hash = sha1.digest(info).toHexString()
+            val torrent = "d4:info".encodeToByteArray() + info + "e".encodeToByteArray()
+            val cache = File(root, "cache")
+            val directory = File(cache, "payload/$hash").apply { mkdirs() }
+            File(directory, "video.mkv").writeBytes(payload)
+
             val engine = runtime.create(
                 buildNuvioEngineConfig(
                     stateDirectory = File(root, "state").apply { mkdirs() },
-                    cacheDirectory = File(root, "cache").apply { mkdirs() },
+                    cacheDirectory = cache,
                     uploadEnabled = false,
                     torrentProfile = P2pTorrentProfile.BALANCED,
-                    diskCacheCapacityBytes = P2pCacheSize.NONE.bytes,
+                    cacheSize = P2pCacheSize.NONE,
+                    memoryStorageCapacityBytes = MinP2pMemoryStorageBytes,
                 ),
             )
-            engine.close()
-            assertTrue(root.isDirectory)
+            engine.use {
+                withTimeout(15_000) {
+                    assertEquals(hash, engine.addTorrent(torrent))
+                    val stream = engine.prepareDownloadStream(
+                        P2pStreamRequest(hash, fileIdx = 0),
+                        knownTorrentIds = mutableSetOf(hash),
+                        defaultTrackers = emptyList(),
+                    )
+                    try {
+                        assertEquals(0, engine.readDownloadStats(stream.id).connectedPeers)
+                        val connection = URI(stream.url).toURL().openConnection()
+                        connection.connectTimeout = 5_000
+                        connection.readTimeout = 5_000
+                        assertContentEquals(payload, connection.getInputStream().use { it.readBytes() })
+                    } finally {
+                        engine.stopStream(stream.id)
+                    }
+                }
+            }
         } finally {
             root.deleteRecursively()
         }

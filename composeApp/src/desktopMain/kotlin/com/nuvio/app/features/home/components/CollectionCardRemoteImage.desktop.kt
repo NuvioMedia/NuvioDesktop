@@ -6,7 +6,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,16 +20,20 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
+import com.nuvio.app.core.ui.NuvioDesktopImageScaling
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.http.isSuccess
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,6 +41,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Canvas
 import org.jetbrains.skia.Codec
@@ -78,12 +82,10 @@ private fun gifDiskCacheFile(url: String): Path {
     return gifDiskCacheDir.resolve("$hash.gif")
 }
 
-private fun readGifDiskCache(url: String): ByteArray? {
+private fun readGifDiskCache(url: String): ByteArray? = runCatching {
     val file = gifDiskCacheFile(url)
-    return runCatching {
-        if (Files.exists(file)) Files.readAllBytes(file) else null
-    }.getOrNull()
-}
+    if (Files.exists(file)) Files.readAllBytes(file) else null
+}.getOrNull()
 
 private fun writeGifDiskCache(url: String, bytes: ByteArray) {
     runCatching {
@@ -116,7 +118,7 @@ private fun trimGifDiskCache() {
     }
 }
 
-private class GifCodecHolder(
+internal class GifCodecHolder(
     val codec: Codec,
     val frameDelaysMs: List<Long>,
     val width: Int,
@@ -125,6 +127,29 @@ private class GifCodecHolder(
     val targetHeight: Int,
     val needsScale: Boolean,
 )
+
+private fun GifCodecHolder.decodeFrame(index: Int, target: Bitmap, fullBitmap: Bitmap?) {
+    if (fullBitmap == null) {
+        synchronized(codec) { codec.readPixels(target, index) }
+        return
+    }
+    synchronized(codec) { codec.readPixels(fullBitmap, index) }
+    val image = Image.makeFromBitmap(fullBitmap)
+    try {
+        Canvas(target).use { canvas ->
+            canvas.drawImageRect(
+                image,
+                Rect.makeWH(width.toFloat(), height.toFloat()),
+                Rect.makeWH(targetWidth.toFloat(), targetHeight.toFloat()),
+                SamplingMode.LINEAR,
+                null,
+                true,
+            )
+        }
+    } finally {
+        image.close()
+    }
+}
 
 // LRU Cache holding raw GIF Codecs (max 15 items in memory, tiny compressed bytes ~10-20MB total)
 private val gifCodecCache = object : LinkedHashMap<String, GifCodecHolder?>(16, 0.75f, true) {
@@ -137,6 +162,15 @@ private val gifCodecCache = object : LinkedHashMap<String, GifCodecHolder?>(16, 
     }
 }
 
+// URLs confirmed to decode as a single still frame. Tracked separately from gifCodecCache
+// (capped at 15 heavy native codecs) so scrolling past 15 static hover cards does not evict
+// them and repeatedly re-fetch/re-decode the same still images.
+private const val MAX_STATIC_IMAGE_URLS = 2_048
+private val staticImageUrls = object : LinkedHashMap<String, Unit>(64, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?): Boolean =
+        size > MAX_STATIC_IMAGE_URLS
+}
+
 // Long-lived scope for background prefetch/decode work that should survive a single card's
 // composition (e.g. the card scrolls off-screen right after a prefetch was kicked off).
 private val gifLoaderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -145,53 +179,92 @@ private val gifLoaderScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 // share one download+decode instead of racing two network requests.
 private val inFlightGifLoads = mutableMapOf<String, Deferred<GifCodecHolder?>>()
 
-private suspend fun loadDesktopGifCodec(url: String): GifCodecHolder? {
-    synchronized(gifCodecCache) {
-        if (gifCodecCache.containsKey(url)) {
-            return gifCodecCache[url]
-        }
-    }
+// A decoded still image can be remembered without an animation. A failed load is retryable.
+private class DecodedGif(val holder: GifCodecHolder?)
 
-    val deferred = synchronized(inFlightGifLoads) {
-        inFlightGifLoads.getOrPut(url) {
-            gifLoaderScope.async { downloadSemaphore.withPermit { decodeGifCodec(url) } }
-        }
-    }
-
-    val holder = try {
-        deferred.await()
-    } finally {
-        synchronized(inFlightGifLoads) {
-            if (inFlightGifLoads[url] === deferred) inFlightGifLoads.remove(url)
-        }
-    }
-
-    synchronized(gifCodecCache) {
-        gifCodecCache[url] = holder
-    }
-    return holder
+private fun isGifLoadResolved(url: String): Boolean = synchronized(gifCodecCache) {
+    gifCodecCache.containsKey(url) || staticImageUrls.containsKey(url)
 }
 
-private suspend fun decodeGifCodec(url: String): GifCodecHolder? {
-    return try {
-        // Disk cache first - avoids a network round-trip on every fresh app launch.
-        val bytes = readGifDiskCache(url) ?: run {
-            val downloaded = desktopGifHttpClient.get(url) {
-                header(
-                    "User-Agent",
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-                )
-            }.body<ByteArray>()
-            writeGifDiskCache(url, downloaded)
-            downloaded
-        }
+internal suspend fun loadDesktopGifCodec(url: String): GifCodecHolder? {
+    val deferred = synchronized(gifCodecCache) {
+        if (staticImageUrls.containsKey(url)) return null
+        if (gifCodecCache.containsKey(url)) return gifCodecCache[url]
 
-        val codec = Codec.makeFromData(Data.makeFromBytes(bytes))
+        inFlightGifLoads[url] ?: gifLoaderScope.async(start = CoroutineStart.LAZY) {
+            val decoded = downloadSemaphore.withPermit { loadGifContent(url) }
+            if (decoded != null) {
+                synchronized(gifCodecCache) {
+                    if (decoded.holder != null) {
+                        staticImageUrls.remove(url)
+                        gifCodecCache[url] = decoded.holder
+                    } else {
+                        gifCodecCache.remove(url)
+                        staticImageUrls[url] = Unit
+                    }
+                }
+            }
+            decoded?.holder
+        }.also { load ->
+            inFlightGifLoads[url] = load
+            load.invokeOnCompletion {
+                synchronized(gifCodecCache) {
+                    if (inFlightGifLoads[url] === load) inFlightGifLoads.remove(url)
+                }
+            }
+        }
+    }
+    return deferred.await()
+}
+
+private suspend fun loadGifContent(url: String): DecodedGif? {
+    val cachedBytes = readGifDiskCache(url)
+    if (cachedBytes != null) {
+        decodeGifBytes(cachedBytes)?.let { decoded ->
+            if (decoded.holder == null) {
+                runCatching { Files.deleteIfExists(gifDiskCacheFile(url)) }
+            }
+            return decoded
+        }
+        runCatching { Files.deleteIfExists(gifDiskCacheFile(url)) }
+    }
+
+    return try {
+        val response = desktopGifHttpClient.get(url) {
+            header(
+                "User-Agent",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+            )
+        }
+        if (!response.status.isSuccess()) return null
+
+        val bytes = response.body<ByteArray>()
+        val decoded = decodeGifBytes(bytes) ?: return null
+        if (decoded.holder != null) {
+            writeGifDiskCache(url, bytes)
+        }
+        decoded
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun decodeGifBytes(bytes: ByteArray): DecodedGif? {
+    val codec = try {
+        Codec.makeFromData(Data.makeFromBytes(bytes))
+    } catch (_: Exception) {
+        return null
+    }
+
+    var retained = false
+    try {
         val count = codec.frameCount
-        if (count <= 1) return null
         val w = codec.width
         val h = codec.height
-        if (w <= 0 || h <= 0) return null
+        if (count < 1 || w <= 0 || h <= 0) return null
+        if (count == 1) return DecodedGif(null)
 
         val scale = if (w > MAX_FRAME_DIMENSION || h > MAX_FRAME_DIMENSION) {
             minOf(MAX_FRAME_DIMENSION.toFloat() / w, MAX_FRAME_DIMENSION.toFloat() / h)
@@ -205,9 +278,13 @@ private suspend fun decodeGifCodec(url: String): GifCodecHolder? {
             val duration = codec.getFrameInfo(i).duration
             if (duration > 0) duration.toLong() else 100L
         }
-        GifCodecHolder(codec, delays, w, h, tw, th, needsScale)
+        val decoded = DecodedGif(GifCodecHolder(codec, delays, w, h, tw, th, needsScale))
+        retained = true
+        return decoded
     } catch (_: Exception) {
-        null
+        return null
+    } finally {
+        if (!retained) codec.close()
     }
 }
 
@@ -232,7 +309,7 @@ internal actual fun CollectionCardRemoteImage(
     // straight from gifCodecCache with zero network/decode delay.
     if (animateIfPossible) {
         LaunchedEffect(imageUrl) {
-            if (synchronized(gifCodecCache) { !gifCodecCache.containsKey(imageUrl) }) {
+            if (!isGifLoadResolved(imageUrl)) {
                 loadDesktopGifCodec(imageUrl)
             }
         }
@@ -244,79 +321,43 @@ internal actual fun CollectionCardRemoteImage(
         }
 
         LaunchedEffect(imageUrl) {
-            if (codecHolder == null && synchronized(gifCodecCache) { !gifCodecCache.containsKey(imageUrl) }) {
+            if (codecHolder == null && !isGifLoadResolved(imageUrl)) {
                 codecHolder = loadDesktopGifCodec(imageUrl)
             }
         }
 
         val currentHolder = codecHolder
         if (currentHolder != null && currentHolder.frameDelaysMs.isNotEmpty()) {
-            var frameIndex by remember(imageUrl) { mutableStateOf(0) }
-
-            // Allocate ONLY ONE single reusable Skia Bitmap for this card while hovered
-            val singleBitmap = remember(imageUrl, currentHolder) {
+            LaunchedEffect(imageUrl, currentHolder) {
+                val buffers = listOf(Bitmap(), Bitmap())
+                val fullBitmap = if (currentHolder.needsScale) Bitmap() else null
                 try {
-                    Bitmap().apply {
-                        allocPixels(ImageInfo.makeN32Premul(currentHolder.targetWidth, currentHolder.targetHeight))
-                    }
-                } catch (_: Exception) {
-                    null
-                }
-            }
+                    val target = ImageInfo.makeN32Premul(currentHolder.targetWidth, currentHolder.targetHeight)
+                    if (!buffers.all { it.allocPixels(target) }) return@LaunchedEffect
+                    val source = ImageInfo.makeN32Premul(currentHolder.width, currentHolder.height)
+                    if (fullBitmap?.allocPixels(source) == false) return@LaunchedEffect
 
-            // Full-res buffer if downscaling is required
-            val fullBitmap = remember(imageUrl, currentHolder) {
-                if (currentHolder.needsScale) {
-                    try {
-                        Bitmap().apply {
-                            allocPixels(ImageInfo.makeN32Premul(currentHolder.width, currentHolder.height))
-                        }
-                    } catch (_: Exception) {
-                        null
-                    }
-                } else null
-            }
-
-            DisposableEffect(singleBitmap, fullBitmap) {
-                onDispose {
-                    try {
-                        singleBitmap?.close()
-                    } catch (_: Exception) {}
-                    try {
-                        fullBitmap?.close()
-                    } catch (_: Exception) {}
-                }
-            }
-
-            if (singleBitmap != null) {
-                LaunchedEffect(imageUrl, currentHolder, singleBitmap, fullBitmap) {
+                    var frameIndex = 0
+                    var back = 0
                     while (true) {
-                        try {
-                            if (currentHolder.needsScale && fullBitmap != null) {
-                                currentHolder.codec.readPixels(fullBitmap, frameIndex)
-                                val skiaImg = Image.makeFromBitmap(fullBitmap)
-                                try {
-                                    Canvas(singleBitmap).drawImageRect(
-                                        skiaImg,
-                                        Rect.makeWH(currentHolder.width.toFloat(), currentHolder.height.toFloat()),
-                                        Rect.makeWH(currentHolder.targetWidth.toFloat(), currentHolder.targetHeight.toFloat()),
-                                        SamplingMode.LINEAR,
-                                        null,
-                                        true,
-                                    )
-                                } finally {
-                                    skiaImg.close()
-                                }
-                            } else {
-                                currentHolder.codec.readPixels(singleBitmap, frameIndex)
-                            }
-                            composeBitmap = singleBitmap.asComposeImageBitmap()
-                        } catch (_: Exception) {}
+                        val decodedFrame = withContext(Dispatchers.Default) {
+                            runCatching {
+                                currentHolder.decodeFrame(frameIndex, buffers[back], fullBitmap)
+                                buffers[back].asComposeImageBitmap()
+                            }.getOrNull()
+                        }
+                        if (decodedFrame != null) {
+                            composeBitmap = decodedFrame
+                            back = 1 - back
+                        }
 
-                        val delayMs = currentHolder.frameDelaysMs.getOrElse(frameIndex) { 100L }
-                        delay(delayMs)
+                        delay(currentHolder.frameDelaysMs.getOrElse(frameIndex) { 100L })
                         frameIndex = (frameIndex + 1) % currentHolder.frameDelaysMs.size
                     }
+                } finally {
+                    composeBitmap = null
+                    buffers.forEach(Bitmap::close)
+                    fullBitmap?.close()
                 }
             }
         }
@@ -339,13 +380,14 @@ internal actual fun CollectionCardRemoteImage(
     }
 
     Box(modifier = modifier.hoverable(hoverInteractionSource)) {
-        // Stacked Base Layer: uses NuvioAsyncImage with desktop high-quality anti-aliased scaling
+        // Stacked Base Layer: uses NuvioAsyncImage with desktop high-quality background downscaling
         AsyncImage(
             model = request,
             contentDescription = contentDescription,
             modifier = Modifier.matchParentSize(),
             contentScale = contentScale,
-            filterQuality = FilterQuality.High,
+            filterQuality = FilterQuality.Medium,
+            desktopImageScaling = NuvioDesktopImageScaling.Card,
         )
 
         val animatedFrame = composeBitmap
@@ -355,7 +397,7 @@ internal actual fun CollectionCardRemoteImage(
                 contentDescription = contentDescription,
                 modifier = Modifier.matchParentSize(),
                 contentScale = contentScale,
-                filterQuality = FilterQuality.High,
+                filterQuality = FilterQuality.Medium,
             )
         }
     }

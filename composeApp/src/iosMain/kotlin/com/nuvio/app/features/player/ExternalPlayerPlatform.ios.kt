@@ -58,7 +58,9 @@ private val iosExternalPlayerSpecs = listOf(
 internal actual object ExternalPlayerPlatform {
     actual fun defaultPlayerId(): String? = null
 
-    actual fun availablePlayers(): List<ExternalPlayerApp> =
+    actual fun chooseCustomPlayer(title: String): ExternalPlayerApp? = null
+
+    actual fun availablePlayers(refresh: Boolean): List<ExternalPlayerApp> =
         iosExternalPlayerSpecs
             .filter { spec -> UIApplication.sharedApplication.canOpenURL(spec.schemeProbeUrl()) }
             .map { spec -> ExternalPlayerApp(spec.id, spec.name) }

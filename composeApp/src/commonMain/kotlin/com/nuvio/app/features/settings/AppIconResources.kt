@@ -8,6 +8,7 @@ import org.jetbrains.compose.resources.StringResource
 internal val AppIconOption.labelResource: StringResource
     get() = when (this) {
         AppIconOption.ORIGINAL -> Res.string.settings_appearance_app_icon_original
+        AppIconOption.GOLD -> Res.string.settings_appearance_app_icon_gold
         AppIconOption.ARCTIC_BLUE -> Res.string.settings_appearance_app_icon_arctic_blue
         AppIconOption.EMERALD -> Res.string.settings_appearance_app_icon_emerald
         AppIconOption.ROSE_GOLD -> Res.string.settings_appearance_app_icon_rose_gold
@@ -18,6 +19,7 @@ internal val AppIconOption.labelResource: StringResource
 internal val AppIconOption.previewResource: DrawableResource
     get() = when (this) {
         AppIconOption.ORIGINAL -> Res.drawable.app_icon_original
+        AppIconOption.GOLD -> Res.drawable.app_icon_gold
         AppIconOption.ARCTIC_BLUE -> Res.drawable.app_icon_arctic_blue
         AppIconOption.EMERALD -> Res.drawable.app_icon_emerald
         AppIconOption.ROSE_GOLD -> Res.drawable.app_icon_rose_gold
@@ -28,6 +30,7 @@ internal val AppIconOption.previewResource: DrawableResource
 internal val AppIconOption.wordmarkResource: DrawableResource
     get() = when (this) {
         AppIconOption.ORIGINAL -> Res.drawable.app_logo_wordmark_original
+        AppIconOption.GOLD -> Res.drawable.app_logo_wordmark_gold
         AppIconOption.ARCTIC_BLUE -> Res.drawable.app_logo_wordmark_arctic_blue
         AppIconOption.EMERALD -> Res.drawable.app_logo_wordmark_emerald
         AppIconOption.ROSE_GOLD -> Res.drawable.app_logo_wordmark_rose_gold
@@ -39,6 +42,7 @@ internal val AppIconOption.wordmarkResource: DrawableResource
 internal val AppIconOption.transparentPreviewResource: DrawableResource
     get() = when (this) {
         AppIconOption.ORIGINAL -> Res.drawable.app_icon_original_transparent
+        AppIconOption.GOLD -> Res.drawable.app_icon_gold_transparent
         AppIconOption.ARCTIC_BLUE -> Res.drawable.app_icon_arctic_blue_transparent
         AppIconOption.EMERALD -> Res.drawable.app_icon_emerald_transparent
         AppIconOption.ROSE_GOLD -> Res.drawable.app_icon_rose_gold_transparent
@@ -48,7 +52,7 @@ internal val AppIconOption.transparentPreviewResource: DrawableResource
 
 internal fun AppTheme.wordmarkResource(fallback: AppIconOption): DrawableResource =
     when (this) {
-        AppTheme.GOLD -> Res.drawable.app_logo_wordmark_gold
+        AppTheme.GOLD -> AppIconOption.GOLD.wordmarkResource
         AppTheme.JADE -> AppIconOption.EMERALD.wordmarkResource
         AppTheme.ROSE_GOLD -> AppIconOption.ROSE_GOLD.wordmarkResource
         AppTheme.ARCTIC_BLUE -> AppIconOption.ARCTIC_BLUE.wordmarkResource

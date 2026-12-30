@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.features.addons.AddonPlayerAction
 import com.nuvio.app.features.addons.AddonPlayerEventTarget
 import com.nuvio.app.features.addons.AddonsUiState
+import com.nuvio.app.features.autosync.AutoSyncOverride
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaDetailsUiState
 import com.nuvio.app.features.details.MetaScreenSettingsUiState
@@ -21,8 +22,10 @@ import com.nuvio.app.features.player.skip.SkipInterval
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.tracking.TrackingMediaReference
 import com.nuvio.app.features.watched.WatchedUiState
+import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressUiState
 import kotlinx.coroutines.CoroutineScope
+import com.nuvio.app.features.usenet.UsenetFallbackSession
 import kotlinx.coroutines.Job
 import kotlin.time.TimeMark
 
@@ -31,9 +34,11 @@ internal data class PlayerSurfaceSource(
     val sourceAudioUrl: String?,
     val sourceHeaders: Map<String, String>,
     val sourceResponseHeaders: Map<String, String>,
+    val clearKeys: String?,
     val externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     val streamType: String?,
     val initialPositionMs: Long?,
+    val initialProgressFraction: Float?,
     val initialPositionRequestKey: String?,
 )
 
@@ -123,6 +128,7 @@ internal class PlayerScreenRuntime(
     lateinit var hapticFeedback: HapticFeedback
 
     var playerSettingsUiState by mutableStateOf(PlayerSettingsUiState())
+    var externalLaunchJob: Job? = null
     var p2pSettingsUiState by mutableStateOf(P2pSettingsUiState())
     var p2pStreamingState by mutableStateOf<P2pStreamingState>(P2pStreamingState.Idle)
     var metaScreenSettingsUiState: MetaScreenSettingsUiState = MetaScreenSettingsUiState()
@@ -131,9 +137,9 @@ internal class PlayerScreenRuntime(
     var sourceStreamsState by mutableStateOf(StreamsUiState())
     var episodeStreamsRepoState by mutableStateOf(StreamsUiState())
     var metaUiState: MetaDetailsUiState = MetaDetailsUiState()
-    var addonsUiState: AddonsUiState = AddonsUiState()
-    var addonSubtitles: List<AddonSubtitle> = emptyList()
-    var isLoadingAddonSubtitles: Boolean = false
+    var addonsUiState by mutableStateOf(AddonsUiState())
+    var addonSubtitles by mutableStateOf<List<AddonSubtitle>>(emptyList())
+    var isLoadingAddonSubtitles by mutableStateOf(false)
 
     var horizontalSafePadding: Dp = 0.dp
     var metrics: PlayerLayoutMetrics = PlayerLayoutMetrics.fromWidth(0.dp)
@@ -190,8 +196,18 @@ internal class PlayerScreenRuntime(
     var activePauseDescription by mutableStateOf(pauseDescription)
     var activeVideoId by mutableStateOf(videoId)
     var activeSubtitleExtras by mutableStateOf(args.subtitleExtras)
-    var activeInitialPositionMs by mutableStateOf(initialPositionMs)
-    var activeInitialProgressFraction by mutableStateOf(initialProgressFraction)
+    // A launch position made from a provider's runtime is replaced by the percentage it stands for,
+    // which the first seek places on the stream's own duration.
+    private val percentOnlyResumeFraction = WatchProgressRepository.progressForVideo(
+        videoId = videoId ?: parentMetaId,
+        parentMetaId = parentMetaId,
+        seasonNumber = seasonNumber,
+        episodeNumber = episodeNumber,
+    ).percentOnlyResumeFraction(initialPositionMs)
+    var activeInitialPositionMs by mutableStateOf(
+        if (percentOnlyResumeFraction != null) 0L else initialPositionMs,
+    )
+    var activeInitialProgressFraction by mutableStateOf(percentOnlyResumeFraction ?: initialProgressFraction)
     var shouldPlay by mutableStateOf(true)
     var resizeMode by mutableStateOf(playerSettingsUiState.resizeMode.supportedOnCurrentPlatform())
     var layoutSize by mutableStateOf(IntSize.Zero)
@@ -202,6 +218,7 @@ internal class PlayerScreenRuntime(
     val playerReleaseSurfaceRetention = PlayerReleaseSurfaceRetention()
     var playerControllerSourceUrl by mutableStateOf<String?>(null)
     var errorMessage by mutableStateOf<String?>(null)
+    var audioOnlyFallbackAvailable by mutableStateOf(false)
     var isScrubbingTimeline by mutableStateOf(false)
     var scrubbingPositionMs by mutableStateOf<Long?>(null)
     var pausedOverlayVisible by mutableStateOf(false)
@@ -222,9 +239,15 @@ internal class PlayerScreenRuntime(
     var lastProgressPersistEpochMs by mutableStateOf(0L)
     var previousIsPlaying by mutableStateOf(false)
     var hasRequestedScrobbleStartForCurrentItem by mutableStateOf(false)
+    /** A start was sent for this item while the playback was already past the completion bar. */
+    var hasSentStartAboveCompletionBarForCurrentItem by mutableStateOf(false)
     var scrobbleStartRequestGeneration by mutableStateOf(0L)
     var pendingSeekScrobbleRestart by mutableStateOf(false)
     var hasSentCompletionScrobbleForCurrentItem by mutableStateOf(false)
+    /** A playback session was opened for this item, even if a pause has since closed it. */
+    var hasOpenedScrobbleSessionForCurrentItem by mutableStateOf(false)
+    var scrobblePlaybackId by mutableStateOf(0L)
+    var scrobbleStartProgressPercent by mutableStateOf<Double?>(null)
     var currentTrackingMedia by mutableStateOf<TrackingMediaReference?>(null)
     var activeAddonPlayerEventTarget: AddonPlayerEventTarget? = null
     var lastAddonPlayerAction: AddonPlayerAction? = null
@@ -254,6 +277,14 @@ internal class PlayerScreenRuntime(
     var playerMetaVideos by mutableStateOf<List<MetaVideo>>(emptyList())
     var playerMeta by mutableStateOf<MetaDetails?>(null)
     var skipIntervals by mutableStateOf<List<SkipInterval>>(emptyList())
+    /**
+     * The credits marker of the current item, resolved even when the skip buttons are turned off.
+     *
+     * It answers a second question, where a playback really ends, so that the tracker does not have to
+     * rely on a percentage alone. The repository caches what it finds, so with skipping on this is the
+     * same answer the skip button asked for, not another request.
+     */
+    var contentEndIntervals by mutableStateOf<List<SkipInterval>>(emptyList())
     var chapterSkipIntervals: List<SkipInterval> = emptyList()
     var apiSkipIntervals: List<SkipInterval> = emptyList()
     var skipDetectionChapters: List<PlayerChapter> = emptyList()
@@ -277,6 +308,10 @@ internal class PlayerScreenRuntime(
     var nextEpisodeAutoPlayAutomatic by mutableStateOf(false)
     var nextEpisodePreloadJob by mutableStateOf<Job?>(null)
     var nextEpisodePreloadTriggered by mutableStateOf(false)
+    var consecutiveAutoPlayCount by mutableStateOf(0)
+    var stillWatchingCountdown by mutableStateOf<Int?>(null)
+    var stillWatchingJob by mutableStateOf<Job?>(null)
+    var stillWatchingPlaybackPaused by mutableStateOf(false)
     var pendingP2pSwitch by mutableStateOf<PendingPlayerP2pSwitch?>(null)
     var credentialRefreshJob by mutableStateOf<Job?>(null)
     var credentialRefreshAttemptedSourceUrl by mutableStateOf<String?>(null)
@@ -287,6 +322,12 @@ internal class PlayerScreenRuntime(
     var sourceFallbackAttempts = 0
     val sourceFallbackTriedKeys = mutableSetOf<String>()
     var sourceFallbackJob: Job? = null
+    /** Automatic Usenet fallback of the release playing now, from the stream screen or a source switch. */
+    var usenetFallbackSession: UsenetFallbackSession? = null
+    var usenetFallbackJob: Job? = null
+    val sourceReplacementInProgress: Boolean
+        get() = credentialRefreshJob?.isActive == true || sourceFallbackJob?.isActive == true ||
+            usenetFallbackJob?.isActive == true
 
     var showAudioModal by mutableStateOf(false)
     var showSubtitleModal by mutableStateOf(false)
@@ -344,6 +385,9 @@ internal class PlayerScreenRuntime(
     var centerMixLevelDb by mutableStateOf(0)
     var centerMixAvailable by mutableStateOf(false)
     var subtitleAutoSyncState by mutableStateOf(SubtitleAutoSyncUiState())
+    var subtitleSyncPanel by mutableStateOf<SubtitleSyncPanelState?>(null)
+    val autoSyncOverrides = mutableMapOf<String, AutoSyncOverride>()
+    var subtitleBeforeToggleOff: SubtitleBeforeToggleOff? = null
 
     var lastSyncedSettingsResizeMode: PlayerResizeMode? = null
     var lastResetPlaybackIdentity: PlaybackKey? = null

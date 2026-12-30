@@ -3,6 +3,7 @@ package com.nuvio.app.features.player.desktop
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowState
+import co.touchlab.kermit.Logger
 import java.awt.Frame
 import java.awt.GraphicsEnvironment
 import java.awt.KeyEventDispatcher
@@ -10,7 +11,6 @@ import java.awt.KeyboardFocusManager
 import java.awt.Window
 import java.awt.event.KeyEvent
 import javax.swing.SwingUtilities
-import javax.swing.Timer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -74,41 +74,34 @@ internal fun isDesktopAppFullscreen(window: Window? = null): Boolean =
 internal val desktopFullscreenChanges: StateFlow<Int>
     get() = DesktopAppFullscreen.changes
 
-internal class DesktopAppFullscreenController {
-    private var restoreWindowPlacement = WindowPlacement.Floating
+internal class DesktopAppFullscreenController(
+    private var restoreWindowPlacement: WindowPlacement = WindowPlacement.Floating,
+) {
+    private val log = Logger.withTag("DesktopAppFullscreen")
     private var windowsFullscreenState: WindowsFullscreenState? = null
 
     fun toggle(window: Window, windowState: WindowState) {
-        if (DesktopHostOs.current == DesktopHostOs.WINDOWS) {
-            toggleWindowsFullscreen(window, windowState)
-        } else {
-            toggleComposeFullscreen(window, windowState)
-            if (DesktopHostOs.current == DesktopHostOs.LINUX) {
-                enforceLinuxFullscreen(window, windowState)
+        when (DesktopHostOs.current) {
+            DesktopHostOs.WINDOWS -> toggleWindowsFullscreen(window, windowState)
+            DesktopHostOs.LINUX -> {
+                val device = window.graphicsConfiguration?.device
+                toggleLinuxFullscreen(windowState, device?.fullScreenWindow === window) { fullscreen ->
+                    device?.fullScreenWindow = if (fullscreen) window else null
+                }
             }
+            else -> toggleComposeFullscreen(window, windowState)
         }
     }
 
-    /**
-     * Compose applies [WindowState.placement] through updaters memoized on the
-     * last value it applied, with a write-back listener that re-reads window
-     * state on AWT window events. Some window managers (mutter) emit extra
-     * state events that convince Compose the window is already windowed while
-     * the X11 window still carries _NET_WM_STATE_FULLSCREEN — the exit write is
-     * then skipped and the window stays fullscreen. Verify the AWT device state
-     * against the intended placement and correct it; a no-op when Compose
-     * applied the change itself.
-     */
-    private fun enforceLinuxFullscreen(window: Window, windowState: WindowState) {
-        fun enforce(stage: String) {
-            val device = window.graphicsConfiguration?.device ?: return
-            val wantFullscreen = windowState.placement == WindowPlacement.Fullscreen
-            val awtFullscreen = device.fullScreenWindow === window
-            if (wantFullscreen == awtFullscreen) return
-            device.fullScreenWindow = if (wantFullscreen) window else null
-        }
-        SwingUtilities.invokeLater { enforce("immediate") }
-        Timer(250) { enforce("delayed") }.apply { isRepeats = false }.start()
+    internal fun toggleLinuxFullscreen(
+        windowState: WindowState,
+        deviceFullscreen: Boolean,
+        setDeviceFullscreen: (Boolean) -> Unit,
+    ) {
+        val enter = !deviceFullscreen && windowState.placement != WindowPlacement.Fullscreen
+        if (enter) restoreWindowPlacement = windowState.placement
+        if (deviceFullscreen != enter) setDeviceFullscreen(enter)
+        windowState.placement = if (enter) WindowPlacement.Fullscreen else restoreWindowPlacement
     }
 
     fun dispose(window: Window) {
@@ -127,18 +120,16 @@ internal class DesktopAppFullscreenController {
                 enterWindowsFullscreen(window, windowState)
             }
         } else {
-            restoreWindowPlacement = windowState.placement
-                .takeUnless { it == WindowPlacement.Fullscreen }
-                ?: WindowPlacement.Floating
             windowState.placement = WindowPlacement.Fullscreen
         }
     }
 
     fun isFullscreen(window: Window, windowState: WindowState): Boolean =
-        if (DesktopHostOs.current == DesktopHostOs.WINDOWS) {
-            windowsFullscreenState?.window === window
-        } else {
-            windowState.placement == WindowPlacement.Fullscreen
+        when (DesktopHostOs.current) {
+            DesktopHostOs.WINDOWS -> windowsFullscreenState?.window === window
+            DesktopHostOs.LINUX -> windowState.placement == WindowPlacement.Fullscreen ||
+                window.graphicsConfiguration?.device?.fullScreenWindow === window
+            else -> windowState.placement == WindowPlacement.Fullscreen
         }
 
     private fun toggleComposeFullscreen(window: Window, windowState: WindowState) {
@@ -195,14 +186,19 @@ internal class DesktopAppFullscreenController {
             windowState.placement == WindowPlacement.Maximized
 
         val hwnd = AwtNativeViewResolver.resolveNativeViewPointer(window)
-        NativePlayerBridge.setWindowBorderlessFullscreen(
-            windowHwnd = hwnd,
-            fullscreen = true,
-            x = (screenBounds.x * scaleX).toInt(),
-            y = (screenBounds.y * scaleY).toInt(),
-            width = (screenBounds.width * scaleX).toInt(),
-            height = (screenBounds.height * scaleY).toInt(),
-        )
+        runCatching {
+            NativePlayerBridge.setWindowBorderlessFullscreen(
+                windowHwnd = hwnd,
+                fullscreen = true,
+                x = (screenBounds.x * scaleX).toInt(),
+                y = (screenBounds.y * scaleY).toInt(),
+                width = (screenBounds.width * scaleX).toInt(),
+                height = (screenBounds.height * scaleY).toInt(),
+            )
+        }.onFailure { error ->
+            log.w(error) { "borderless fullscreen unavailable" }
+            return
+        }
         windowsFullscreenState = WindowsFullscreenState(
             window = window,
             windowHwnd = hwnd,

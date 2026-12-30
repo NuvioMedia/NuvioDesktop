@@ -15,6 +15,9 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -23,12 +26,15 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private val HERO_STRETCH_MAX = 200.dp
 private const val HERO_STRETCH_DRAG_RESISTANCE = 0.55f
 private const val HERO_STRETCH_RELEASE_ABSORB = 0.35f
 private const val HERO_STRETCH_FRAME_TO_VELOCITY = 60f
+private const val HERO_STRETCH_IDLE_SETTLE_MS = 140L
+private val HERO_STRETCH_WHEEL_STEP = 48.dp
 private val HeroStretchReleaseSpring = spring<Float>(
     dampingRatio = Spring.DampingRatioNoBouncy,
     stiffness = 320f,
@@ -43,9 +49,11 @@ class HeroStretchState internal constructor(
     private val scope: CoroutineScope,
     private val maxStretchPx: Float,
     private val isAtTop: () -> Boolean,
+    private val isScrollInProgress: () -> Boolean,
 ) {
     private val stretchAnim = Animatable(0f)
     private var settleJob: Job? = null
+    private var idleJob: Job? = null
     private var flingAbsorbed = false
 
     val stretchPx: Float get() = stretchAnim.value
@@ -76,6 +84,7 @@ class HeroStretchState internal constructor(
                 val resistance = HERO_STRETCH_DRAG_RESISTANCE *
                     (1f - stretch / maxStretchPx).coerceIn(0f, 1f)
                 snapTo(stretch + available.y * resistance)
+                scheduleIdleSettle()
             } else if (!flingAbsorbed) {
                 flingAbsorbed = true
                 if (settleJob?.isActive != true) {
@@ -110,6 +119,26 @@ class HeroStretchState internal constructor(
         scope.launch { stretchAnim.snapTo(value.coerceIn(0f, maxStretchPx)) }
     }
 
+    internal fun onWheelAtTop(deltaPx: Float): Boolean {
+        if (deltaPx <= 0f || !isAtTop()) return false
+        val stretch = stretchAnim.value
+        val resistance = HERO_STRETCH_DRAG_RESISTANCE *
+            (1f - stretch / maxStretchPx).coerceIn(0f, 1f)
+        snapTo(stretch + deltaPx * resistance)
+        scheduleIdleSettle()
+        return true
+    }
+
+    private fun scheduleIdleSettle() {
+        idleJob?.cancel()
+        idleJob = scope.launch {
+            delay(HERO_STRETCH_IDLE_SETTLE_MS)
+            if (!isScrollInProgress() && stretchAnim.value > 0.5f && settleJob?.isActive != true) {
+                settle(0f, HeroStretchReleaseSpring)
+            }
+        }
+    }
+
     private fun settle(initialVelocity: Float, spec: SpringSpec<Float>) {
         settleJob = scope.launch {
             stretchAnim.animateTo(
@@ -126,9 +155,31 @@ fun rememberHeroStretchState(listState: LazyListState): HeroStretchState {
     val scope = rememberCoroutineScope()
     val maxStretchPx = with(LocalDensity.current) { HERO_STRETCH_MAX.toPx() }
     return remember(listState, maxStretchPx) {
-        HeroStretchState(scope, maxStretchPx) { !listState.canScrollBackward }
+        HeroStretchState(
+            scope = scope,
+            maxStretchPx = maxStretchPx,
+            isAtTop = { !listState.canScrollBackward },
+            isScrollInProgress = { listState.isScrollInProgress },
+        )
     }
 }
+
+fun Modifier.heroStretchOverscroll(state: HeroStretchState): Modifier = this
+    .nestedScroll(state.nestedScrollConnection)
+    .pointerInput(state) {
+        val wheelStepPx = HERO_STRETCH_WHEEL_STEP.toPx()
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent()
+                if (event.type != PointerEventType.Scroll) continue
+                val change = event.changes.firstOrNull() ?: continue
+                if (change.isConsumed) continue
+                if (state.onWheelAtTop(-change.scrollDelta.y * wheelStepPx)) {
+                    change.consume()
+                }
+            }
+        }
+    }
 
 fun Modifier.heroStretchHeight(baseHeight: Dp, stretchPx: () -> Float): Modifier =
     layout { measurable, constraints ->

@@ -178,11 +178,14 @@ jobs:
           MACOS_ARCH: ${{ matrix.arch }}
         run: git lfs pull --include="composeApp/src/desktopMain/native/macos/runtime/${MACOS_ARCH}/**" --exclude=""
 
+      - name: Check bundled macOS player
+        run: python3 scripts/check-macos-libmpv.py "composeApp/src/desktopMain/native/macos/runtime/${{ matrix.arch }}"
+
       - name: Set up Java
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -403,7 +406,7 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -569,6 +572,14 @@ jobs:
           Get-Item $msiPath | Format-List Name, Length, LastWriteTime
           $manifest | Select-Object -First (9 + $nativeEntries.Count)
 
+      - name: Test Windows upgrades and uninstall
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ needs.metadata.outputs.version }}
+        run: |
+          $msi = Resolve-Path "composeApp\build\compose\release-msis\Nuvio-Windows-x64-$env:RELEASE_VERSION.msi"
+          & .\composeApp\src\desktopMain\native\windows\installer\test-upgrade.ps1 -Msi $msi.Path
+
       - name: Upload MSI
         uses: actions/upload-artifact@v7
         with:
@@ -603,7 +614,7 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -737,7 +748,7 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -820,7 +831,7 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -905,7 +916,7 @@ jobs:
         uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 25
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6

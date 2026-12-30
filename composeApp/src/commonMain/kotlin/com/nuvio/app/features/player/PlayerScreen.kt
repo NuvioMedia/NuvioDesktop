@@ -21,7 +21,7 @@ internal fun PlayerScreen(
     pauseDescription: String? = null,
     onBack: PlayerBackRequest,
     onSystemBackHandlerChanged: (handler: (() -> Unit)?) -> Unit = {},
-    onOpenInExternalPlayer: ((ExternalPlayerPlaybackRequest) -> Unit)? = null,
+    onOpenInExternalPlayer: ((ExternalPlayerPlaybackRequest) -> Boolean)? = null,
     onOpenExternalUrl: ((String) -> Unit)? = null,
     onOpenPartyMedia: (PartyMedia) -> Unit = {},
     modifier: Modifier = Modifier,

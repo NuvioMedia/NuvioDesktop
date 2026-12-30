@@ -24,8 +24,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
@@ -45,11 +47,20 @@ internal fun backdropControlColor(default: Color): Color =
     }
 
 private val backdropCache = linkedMapOf<String, ImageBitmap>()
-private val backdropScrim = Brush.verticalGradient(
+internal val backdropScrim = Brush.verticalGradient(
     0f to Color.Black.copy(alpha = 0.34f),
     0.55f to Color.Black.copy(alpha = 0.48f),
     1f to Color.Black.copy(alpha = 0.64f),
 )
+
+internal suspend fun loadArtworkThumbnail(context: PlatformContext, imageUrl: String): coil3.Image? {
+    val request = ImageRequest.Builder(context)
+        .data(imageUrl)
+        .size(128)
+        .precision(Precision.EXACT)
+        .build()
+    return (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image
+}
 
 @Composable
 internal fun rememberArtworkBackdrop(imageUrl: String?, enabled: Boolean = true): ImageBitmap? {
@@ -58,15 +69,9 @@ internal fun rememberArtworkBackdrop(imageUrl: String?, enabled: Boolean = true)
 
     LaunchedEffect(imageUrl, enabled, context) {
         if (!enabled || imageUrl.isNullOrBlank() || image != null) return@LaunchedEffect
-        val request = ImageRequest.Builder(context)
-            .data(imageUrl)
-            .size(128)
-            .precision(Precision.EXACT)
-            .build()
-        val result = SingletonImageLoader.get(context).execute(request) as? SuccessResult
-            ?: return@LaunchedEffect
+        val source = loadArtworkThumbnail(context, imageUrl) ?: return@LaunchedEffect
         val blurred = withContext(Dispatchers.Default) {
-            runCatching { prepareArtworkBackdrop(result.image) }.getOrNull()
+            runCatching { prepareArtworkBackdrop(source) }.getOrNull()
         } ?: return@LaunchedEffect
         backdropCache[imageUrl] = blurred
         if (backdropCache.size > 8) backdropCache.remove(backdropCache.keys.first())
@@ -102,27 +107,36 @@ internal fun ArtworkBackdrop(
     }
 }
 
+internal const val ArtworkFadeStart = 0.58f
+
 internal fun Modifier.featherArtwork(
+    opacity: () -> Float = { 1f },
     edgeMask: (CacheDrawScope.() -> Brush)? = null,
 ): Modifier = graphicsLayer {
+    alpha = opacity()
     compositingStrategy = CompositingStrategy.Offscreen
 }.drawWithCache {
+    val startY = size.height * ArtworkFadeStart
     val fade = Brush.verticalGradient(
         colorStops = Array(17) { index ->
             val t = index / 16f
             val progress = t * t * t * (t * (t * 6f - 15f) + 10f)
             t to Color.Black.copy(alpha = 1f - progress)
         },
-        startY = size.height * 0.58f,
+        startY = startY,
         endY = size.height,
     )
     val extraFade = edgeMask?.invoke(this)
     onDrawWithContent {
         drawContent()
-        drawRect(fade, blendMode = BlendMode.DstIn)
+        clipRect(top = startY) { drawRect(fade, blendMode = BlendMode.DstIn) }
         if (extraFade != null) drawRect(extraFade, blendMode = BlendMode.DstIn)
     }
 }
+
+internal class ArtworkSample(val bitmap: ImageBitmap, val image: coil3.Image)
+
+internal expect fun sampleArtwork(image: coil3.Image): ArtworkSample?
 
 internal expect fun prepareArtworkBackdrop(image: coil3.Image): ImageBitmap
 

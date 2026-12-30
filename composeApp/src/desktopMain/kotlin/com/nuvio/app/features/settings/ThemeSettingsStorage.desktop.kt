@@ -41,15 +41,15 @@ internal actual object ThemeSettingsStorage {
     private val deviceLocale = Locale.getDefault()
     private val store = DesktopStorage.store("nuvio_theme_settings")
 
-    actual fun loadSelectedTheme(): String? =
-        store.getString(ProfileScopedKey.of(selectedThemeKey))
+    actual fun loadSelectedTheme(profileId: Int): String? =
+        store.getString(ProfileScopedKey.of(selectedThemeKey, profileId))
 
     actual fun saveSelectedTheme(themeName: String) {
         store.putString(ProfileScopedKey.of(selectedThemeKey), themeName)
     }
 
-    actual fun loadCustomThemeColors(): String? =
-        store.getString(ProfileScopedKey.of(customThemeColorsKey))
+    actual fun loadCustomThemeColors(profileId: Int): String? =
+        store.getString(ProfileScopedKey.of(customThemeColorsKey, profileId))
 
     actual fun saveCustomThemeColors(colors: String) {
         store.putString(ProfileScopedKey.of(customThemeColorsKey), colors)

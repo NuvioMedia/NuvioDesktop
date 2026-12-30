@@ -1,5 +1,10 @@
 package com.nuvio.app.features.home.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +35,24 @@ import com.nuvio.app.core.ui.landscapePosterHeightForWidth
 import com.nuvio.app.core.ui.landscapePosterWidth
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.core.ui.skeleton
+
+@Composable
+internal fun HomeHeroTransition(
+    loading: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable (Boolean) -> Unit,
+) {
+    if (isDesktop) {
+        Box(modifier) {
+            if (!loading) content(false)
+            AnimatedVisibility(visible = loading, enter = fadeIn(tween(320)), exit = fadeOut(tween(320))) {
+                content(true)
+            }
+        }
+    } else {
+        Crossfade(loading, modifier, animationSpec = tween(320), label = "HomeHeroLoading", content = content)
+    }
+}
 
 @Composable
 fun HomeSkeletonHero(
@@ -125,17 +148,7 @@ fun HomeSkeletonHero(
                     Spacer(modifier = Modifier.height(12.dp))
                     SkeletonBlock(width = 156.dp, height = 10.dp)
                 }
-                if (!layout.isTablet) {
-                    Spacer(modifier = Modifier.height(14.dp))
-                    SkeletonBlock(
-                        width = 160.dp,
-                        height = 48.dp,
-                        cornerRadius = 40.dp,
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                } else {
-                    Spacer(modifier = Modifier.height(14.dp))
-                }
+                Spacer(modifier = Modifier.height(if (layout.isTablet) 14.dp else 12.dp))
                 Spacer(modifier = Modifier.height(8.dp))
             }
         }

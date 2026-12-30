@@ -1,6 +1,7 @@
 package com.nuvio.app.features.player
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.Composable
@@ -10,19 +11,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import com.nuvio.app.core.ui.PlatformTouchScrollState
 
 /**
  * Like [Modifier.clickable], but still delivers [onClick] when LazyColumn consumed the
  * down event to cancel an in-progress fling or overscroll settle.
  */
 @Composable
-internal fun Modifier.clickableIncludingFlingStop(onClick: () -> Unit): Modifier {
+internal fun Modifier.clickableIncludingFlingStop(
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+): Modifier {
     val latestOnClick by rememberUpdatedState(onClick)
-    return clickable(onClick = latestOnClick)
+    val clickModifier = if (onLongClick != null) {
+        combinedClickable(onClick = latestOnClick, onLongClick = onLongClick)
+    } else {
+        clickable(onClick = latestOnClick)
+    }
+    return clickModifier
         .pointerInput(Unit) {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
-                if (!down.isConsumed) return@awaitEachGesture
+                if (!down.isConsumed || PlatformTouchScrollState.isDragging) return@awaitEachGesture
 
                 val slop = viewConfiguration.touchSlop
                 val origin = down.position

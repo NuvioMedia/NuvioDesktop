@@ -1,5 +1,7 @@
 package com.nuvio.app.features.collection
 
+import androidx.compose.foundation.gestures.Orientation
+import com.nuvio.app.core.ui.nuvioDesktopDragScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +59,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import com.nuvio.app.core.ui.NuvioAsyncImage as AsyncImage
 import com.nuvio.app.core.ui.NuvioDesktopVerticalScrollbar
+import com.nuvio.app.controller.ControllerFocusZone
+import com.nuvio.app.controller.RegisterControllerVerticalScroll
+import com.nuvio.app.controller.controllerFocusable
 import com.nuvio.app.core.ui.NuvioPosterCard
 import com.nuvio.app.core.ui.NuvioPosterShape
 import com.nuvio.app.core.ui.NuvioScreenHeader
@@ -68,6 +73,7 @@ import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.library.LocalLibraryMembershipLookup
 import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.home.canOpenCatalog
 import com.nuvio.app.features.home.stableKey
@@ -95,6 +101,7 @@ fun FolderDetailScreen(
     onBack: () -> Unit,
     onCatalogClick: (HomeCatalogSection) -> Unit,
     onPosterClick: (MetaPreview) -> Unit,
+    onPosterLongClick: ((MetaPreview) -> Unit)? = null,
 ) {
     val uiState by FolderDetailRepository.uiState.collectAsState()
     val watchedUiState by remember {
@@ -114,6 +121,7 @@ fun FolderDetailScreen(
             onBack = onBack,
             onCatalogClick = onCatalogClick,
             onPosterClick = onPosterClick,
+            onPosterLongClick = onPosterLongClick,
         )
         return
     }
@@ -186,6 +194,7 @@ fun FolderDetailScreen(
                         modifier = Modifier.weight(1f),
                         onTabSelected = { FolderDetailRepository.selectTab(it) },
                         onPosterClick = onPosterClick,
+                        onPosterLongClick = onPosterLongClick,
                     )
                     FolderViewMode.ROWS -> RowsContent(
                         uiState = uiState,
@@ -193,6 +202,7 @@ fun FolderDetailScreen(
                         modifier = Modifier.weight(1f),
                         onCatalogClick = onCatalogClick,
                         onPosterClick = onPosterClick,
+                        onPosterLongClick = onPosterLongClick,
                     )
                     FolderViewMode.FOLLOW_LAYOUT -> RowsContent(
                         uiState = uiState,
@@ -200,6 +210,7 @@ fun FolderDetailScreen(
                         modifier = Modifier.weight(1f),
                         onCatalogClick = onCatalogClick,
                         onPosterClick = onPosterClick,
+                        onPosterLongClick = onPosterLongClick,
                     )
                 }
             }
@@ -216,6 +227,7 @@ private fun MobileFolderDetailContent(
     onBack: () -> Unit,
     onCatalogClick: (HomeCatalogSection) -> Unit,
     onPosterClick: (MetaPreview) -> Unit,
+    onPosterLongClick: ((MetaPreview) -> Unit)?,
 ) {
     val folder = uiState.folder
     val density = LocalDensity.current
@@ -301,6 +313,7 @@ private fun MobileFolderDetailContent(
                 modifier = Modifier.weight(1f).then(contentModifier),
                 onTabSelected = { FolderDetailRepository.selectTab(it) },
                 onPosterClick = onPosterClick,
+                onPosterLongClick = onPosterLongClick,
             )
             FolderViewMode.ROWS,
             FolderViewMode.FOLLOW_LAYOUT,
@@ -310,6 +323,7 @@ private fun MobileFolderDetailContent(
                 modifier = Modifier.weight(1f).then(contentModifier),
                 onCatalogClick = onCatalogClick,
                 onPosterClick = onPosterClick,
+                onPosterLongClick = onPosterLongClick,
             )
         }
     }
@@ -339,8 +353,12 @@ private fun TabbedGridContent(
     modifier: Modifier = Modifier,
     onTabSelected: (Int) -> Unit,
     onPosterClick: (MetaPreview) -> Unit,
+    onPosterLongClick: ((MetaPreview) -> Unit)?,
 ) {
     val gridState = rememberLazyGridState()
+
+    // Lets the controller spatial engine scroll this grid when focus reaches the bottom edge.
+    val scrollViewportModifier = RegisterControllerVerticalScroll(lazyGridState = gridState)
 
     LaunchedEffect(gridState, uiState.selectedTabIndex, uiState.selectedTabCanLoadMore, uiState.selectedTabIsLoadingMore) {
         snapshotFlow { gridState.layoutInfo }
@@ -370,6 +388,15 @@ private fun TabbedGridContent(
                         Tab(
                             selected = index == uiState.selectedTabIndex,
                             onClick = { onTabSelected(index) },
+                            // Category tabs are part of the spatial grid: Up from the top poster row
+                            // reaches them, Down returns to the posters and A selects a category.
+                            modifier = Modifier.controllerFocusable(
+                                id = "folder_tab_$index",
+                                zone = ControllerFocusZone.Content,
+                                groupKey = "folder_tabs",
+                                selectLabel = "Select",
+                                onSelect = { onTabSelected(index) },
+                            ),
                             text = {
                                 Text(
                                     text = if (tab.isAllTab) {
@@ -417,7 +444,9 @@ private fun TabbedGridContent(
                         LazyVerticalGrid(
                             columns = gridCells,
                             state = gridState,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize()
+                                .then(scrollViewportModifier)
+                                .nuvioDesktopDragScroll(gridState, Orientation.Vertical),
                             contentPadding = PaddingValues(
                                 start = pageHorizontalPadding,
                                 end = pageHorizontalPadding,
@@ -436,11 +465,12 @@ private fun TabbedGridContent(
                                     watchedKeys = watchedKeys,
                                     item = item,
                                 )
+                                val itemOnLongClick = onPosterLongClick?.let { { it(item) } }
                                 HomePosterHoverPreview(
                                     item = item,
                                     isWatched = isWatched,
                                     onClick = { onPosterClick(item) },
-                                    onLongClick = null,
+                                    onLongClick = itemOnLongClick,
                                 ) { cardModifier ->
                                     NuvioPosterCard(
                                         title = item.name,
@@ -451,7 +481,9 @@ private fun TabbedGridContent(
                                         shape = NuvioPosterShape.Poster,
                                         detailLine = item.releaseInfo,
                                         isWatched = isWatched,
+                                        isInLibrary = LocalLibraryMembershipLookup.current.contains(item.id, item.type),
                                         onClick = { onPosterClick(item) },
+                                        onLongClick = itemOnLongClick,
                                     )
                                 }
                             }
@@ -483,9 +515,13 @@ private fun RowsContent(
     modifier: Modifier = Modifier,
     onCatalogClick: (HomeCatalogSection) -> Unit,
     onPosterClick: (MetaPreview) -> Unit,
+    onPosterLongClick: ((MetaPreview) -> Unit)?,
 ) {
     val sections = FolderDetailRepository.getCatalogSectionsForRows()
     val listState = rememberLazyListState()
+
+    // Lets the controller spatial engine scroll the rows list when focus reaches the bottom edge.
+    val scrollViewportModifier = RegisterControllerVerticalScroll(lazyListState = listState)
 
     if (uiState.isLoading && sections.isEmpty()) {
         LoadingIndicator()
@@ -512,7 +548,10 @@ private fun RowsContent(
         }
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .then(scrollViewportModifier)
+                .nuvioDesktopDragScroll(listState, Orientation.Vertical),
             contentPadding = PaddingValues(
                 bottom = nuvioSafeBottomPadding(18.dp),
             ),
@@ -540,6 +579,7 @@ private fun RowsContent(
                     },
                     watchedKeys = watchedKeys,
                     onPosterClick = { onPosterClick(it) },
+                    onPosterLongClick = onPosterLongClick,
                 )
             }
         }

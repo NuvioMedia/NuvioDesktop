@@ -18,6 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
@@ -70,6 +72,29 @@ class DesktopJellyNavigationTest {
     }
 
     @Test
+    fun libraryIconDoesNotReverseDirectionWhileLabelsAnimate() {
+        val positions = mutableListOf<Float>()
+        setContent(onLibraryPosition = positions::add)
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        val home = compose.onNodeWithContentDescription("Home")
+        home.performMouseInput { enter(center) }
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        val expansion = positions.toList()
+        positions.clear()
+        home.performMouseInput { exit() }
+        compose.mainClock.advanceTimeBy(400)
+        compose.waitForIdle()
+        for (samples in listOf(expansion, positions)) {
+            assertTrue(samples.size > 5, samples.toString())
+            val left = minOf(samples.first(), samples.last())
+            val right = maxOf(samples.first(), samples.last())
+            assertTrue(samples.all { it in (left - 1f)..(right + 1f) }, samples.toString())
+        }
+    }
+
+    @Test
     fun profileHoldOpensTheSwitcherWithoutNavigating() {
         setContent(withProfile = true)
         compose.onNodeWithContentDescription("Settings").performTouchInput { longClick() }
@@ -81,7 +106,7 @@ class DesktopJellyNavigationTest {
         }
     }
 
-    private fun setContent(withProfile: Boolean = false) {
+    private fun setContent(withProfile: Boolean = false, onLibraryPosition: ((Float) -> Unit)? = null) {
         val labels = listOf("Home", "Search", "Library", "Settings")
         val icons = listOf(Icons.Default.Home, Icons.Default.Search, Icons.Default.VideoLibrary, Icons.Default.Settings)
         compose.setContent {
@@ -96,8 +121,14 @@ class DesktopJellyNavigationTest {
                                     clicks += index
                                     selected.intValue = index
                                 },
-                                icon = if (withProfile && index == 3) null else icons[index],
-                                content = if (withProfile && index == 3) {
+                                icon = if (withProfile && index == 3 || onLibraryPosition != null && index == 2) null else icons[index],
+                                content = if (onLibraryPosition != null && index == 2) {
+                                    {
+                                        Box(Modifier.size(18.dp).onGloballyPositioned {
+                                            onLibraryPosition(it.positionInRoot().x)
+                                        })
+                                    }
+                                } else if (withProfile && index == 3) {
                                     { onClick ->
                                         Box(
                                             Modifier.size(26.dp).background(Color.Gray)

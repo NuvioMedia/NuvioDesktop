@@ -9,6 +9,8 @@ import org.jetbrains.skia.ColorAlphaType
 import org.jetbrains.skia.ColorType
 import org.jetbrains.skia.ImageInfo
 
+internal actual fun sampleArtwork(image: Image): ArtworkSample? = null
+
 internal actual fun prepareArtworkBackdrop(image: Image): ImageBitmap {
     val source = image.toBitmap()
     val info = ImageInfo(source.width, source.height, ColorType.RGBA_8888, ColorAlphaType.UNPREMUL)

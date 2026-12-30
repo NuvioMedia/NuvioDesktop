@@ -1,6 +1,7 @@
 package com.nuvio.app.features.watched
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.core.media.isEpisodicType
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.simkl.SimklSyncRepository
 import com.nuvio.app.features.simkl.toSimklShowIdSiblings
@@ -8,11 +9,9 @@ import com.nuvio.app.features.tracking.TrackingProviderId
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.tracking.effectiveWatchProgressSource
 import com.nuvio.app.features.tracking.providerId
-import com.nuvio.app.features.trakt.TraktProgressRepository
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
-import com.nuvio.app.features.watching.domain.isSeriesLikeWatchingContentType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -38,20 +37,12 @@ suspend fun resolveWatchedBadgesBulk(
         .mapTo(mutableSetOf()) { entry -> entry.videoId }
     val touchedSeriesIds = buildSet {
         watchedItems.forEach { item ->
-            if (
-                item.type.isSeriesLikeWatchingContentType(includeAnime = true) &&
-                item.season != null &&
-                item.episode != null
-            ) {
+            if (item.type.isEpisodicType() && item.season != null && item.episode != null) {
                 add(item.id)
             }
         }
         progressEntries.forEach { entry ->
-            if (
-                entry.parentMetaType.isSeriesLikeWatchingContentType(includeAnime = true) &&
-                entry.isEpisode &&
-                entry.isEffectivelyCompleted
-            ) {
+            if (entry.parentMetaType.isEpisodicType() && entry.isEpisode && entry.isEffectivelyCompleted) {
                 add(entry.parentMetaId)
             }
         }
@@ -77,7 +68,7 @@ suspend fun resolveWatchedBadgesBulk(
                     } catch (_: Throwable) {
                         null
                     }
-                    if (meta == null || !meta.type.isSeriesLikeWatchingContentType(includeAnime = true) || meta.videos.isEmpty()) return@withPermit null
+                    if (meta == null || !meta.type.isEpisodicType() || meta.videos.isEmpty()) return@withPermit null
                     val isFullyWatched = WatchedRepository.calculateFullyWatchedSeriesState(
                         meta = meta,
                         todayIsoDate = todayIsoDate,

@@ -2,6 +2,8 @@ package com.nuvio.app.features.player.desktop
 
 import java.awt.Frame
 import java.awt.GraphicsConfiguration
+import java.awt.GraphicsEnvironment
+import java.awt.Insets
 import java.awt.Rectangle
 import java.awt.Toolkit
 import java.awt.Window
@@ -32,7 +34,11 @@ internal fun Window.trackMaximizedBoundsForCurrentScreen(): () -> Unit {
         // a real change of screen triggers a recompute.
         if (configuration === lastConfiguration) return
         lastConfiguration = configuration
-        frame.maximizedBounds = configuration.workArea()
+        frame.maximizedBounds = desktopMaximizedBounds(
+            isPrimary = configuration.device == GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice,
+            screen = configuration.bounds,
+            insets = runCatching { Toolkit.getDefaultToolkit().getScreenInsets(configuration) }.getOrNull(),
+        )
     }
 
     apply()
@@ -44,18 +50,9 @@ internal fun Window.trackMaximizedBoundsForCurrentScreen(): () -> Unit {
     return { frame.removeComponentListener(listener) }
 }
 
-/**
- * The screen less whatever the desktop reserves, so a maximized window still
- * stops at the taskbar.
- *
- * In the same user space `setMaximizedBounds` is documented to take. A JDK
- * exhibiting JDK-8187616 would need `defaultTransform` applied here.
- */
-private fun GraphicsConfiguration.workArea(): Rectangle {
-    val screen = bounds
-    val insets = runCatching {
-        Toolkit.getDefaultToolkit().getScreenInsets(this)
-    }.getOrNull() ?: return Rectangle(screen)
+internal fun desktopMaximizedBounds(isPrimary: Boolean, screen: Rectangle, insets: Insets?): Rectangle? {
+    if (isPrimary) return null
+    if (insets == null) return Rectangle(screen)
     return Rectangle(
         screen.x + insets.left,
         screen.y + insets.top,
