@@ -1,7 +1,10 @@
 package com.nuvio.app.features.settings
 
 import com.nuvio.app.core.storage.DesktopStorage
+import com.nuvio.app.features.player.desktop.DesktopHostOs
 import java.util.Locale
+import org.jetbrains.skiko.GraphicsApi
+import org.jetbrains.skiko.SkikoProperties
 
 private const val OpenGlRenderer = "OPENGL"
 private const val RenderApiEnvironmentVariable = "SKIKO_RENDER_API"
@@ -64,6 +67,9 @@ internal actual object DesktopRendererSettings {
 
 internal fun applyDesktopRendererPreference() {
     DesktopRendererSettings.applyBeforeCompose()
+    if (DesktopHostOs.current == DesktopHostOs.WINDOWS && SkikoProperties.renderApi == GraphicsApi.DIRECT3D) {
+        System.getProperties().putIfAbsent("skiko.gpu.resourceCacheLimit", "96M")
+    }
 }
 
 internal fun supportsWindowsOpenGlRenderer(
