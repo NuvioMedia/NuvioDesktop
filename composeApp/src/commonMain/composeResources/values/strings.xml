@@ -1990,6 +1990,7 @@
     <string name="player_error_stream_blocked">The stream source is blocked or restricted. Try a different source.</string>
     <string name="player_error_source_invalid_content">Source error: The stream source returned invalid or unplayable content. The link may have expired or the server returned an error page instead of video.\n\nTry a different source. [%1$s]</string>
     <string name="player_error_unsupported_format">This stream uses a format your device may not support. Try a different source. [%1$s]</string>
+    <string name="player_error_missing_system_library">The player needs %1$s, which was not found on this system. Install it with your package manager, or use the Flatpak version of Nuvio.</string>
     <string name="player_engine_unavailable_rebuild">MPV player engine not available. Please rebuild the app.</string>
     <string name="profile_pin_changed_requires_refresh">This profile PIN changed. Connect once to refresh the lock on this device.</string>
     <string name="profile_pin_clear_failed">Couldn't remove PIN lock. Try again.</string>
