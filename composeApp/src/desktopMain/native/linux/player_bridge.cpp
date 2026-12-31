@@ -1939,6 +1939,9 @@ extern "C" {
 #define NP(name) \
     Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_##name
 
+// vblank_mode=0 was set by initGtkEarly, not by the user.
+static std::atomic<bool> gRestoreVblankMode{false};
+
 // Initialize GTK before AWT/Compose/Skia (called as the first statement of
 // main() on Linux). On some JDK builds (Ubuntu's OpenJDK) AWT/Skiko partially
 // loads libgdk-3 without a full GTK init, registering GdkDisplayManager in a
@@ -1954,6 +1957,15 @@ JNIEXPORT jboolean JNICALL NP(initGtkEarly)(JNIEnv *, jobject) {
         // Rootless XWayland leaves X11 windows un-reparented. AWT needs to know
         // before it creates the first window, or its canvas can keep stale bounds.
         setenv("_JAVA_AWT_WM_NONREPARENTING", "1", 0);
+
+        // Skiko swaps buffers on the UI thread. With vsync, Mesa makes it wait there for
+        // the compositor, which stops asking for frames while the window is hidden. Skiko
+        // still limits the frame rate, and the compositor already prevents tearing. Gamescope
+        // has its own frame pacing, so leave it alone.
+        if (!std::getenv("vblank_mode") && !std::getenv("GAMESCOPE_WAYLAND_DISPLAY")) {
+            setenv("vblank_mode", "0", 0);
+            gRestoreVblankMode.store(true);
+        }
     }
 
     // Same backend pin as gtkThreadMain: the controls overlay is driven with
@@ -1978,6 +1990,10 @@ JNIEXPORT jlong JNICALL NP(create)(
     // decimals make mpv_create fail); the JVM uses java.util.Locale, so
     // this C-level change does not affect Java number formatting.
     setlocale(LC_NUMERIC, "C");
+
+    // mpv needs vsync to pace frames at the display rate. Mesa read the value for Skiko when
+    // it opened AWT's display; mpv opens its own display and reads it again.
+    if (gRestoreVblankMode.exchange(false)) unsetenv("vblank_mode");
 
     rememberAppXErrorHandler();
     auto *player = new Player();
