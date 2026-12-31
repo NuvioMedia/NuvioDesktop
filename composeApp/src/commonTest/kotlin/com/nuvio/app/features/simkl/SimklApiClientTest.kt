@@ -333,6 +333,21 @@ class SimklApiClientTest {
         )
     }
 
+    @Test
+    fun `request without a response fails without a status`() = runBlocking {
+        val engine = RecordingEngine(response(200))
+        val harness = TestHarness(engine)
+        engine.onResponse = { error("connection lost") }
+
+        val error = assertFailsWith<SimklApiException> {
+            harness.client.execute(
+                SimklApiRequest(SimklHttpMethod.GET, "/oauth/pin/1", retryPolicy = SimklRetryPolicy.NEVER),
+            )
+        }
+        assertEquals(null, error.status)
+        assertEquals(1, engine.requests.size)
+    }
+
     private class RecordingEngine(vararg responses: RawHttpResponse) : SimklHttpEngine {
         private val queuedResponses = responses.toMutableList()
         val requests = mutableListOf<RecordedRequest>()
