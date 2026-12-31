@@ -21,12 +21,14 @@ internal fun StreamSubtitle.toAddonSubtitle(): AddonSubtitle = AddonSubtitle(
     addonName = name,
 )
 
+/** [includeLocal] also lists local files, for a player that does not attach them as tracks itself. */
 internal fun mergeStreamAndAddonSubtitles(
     addonSubtitles: List<AddonSubtitle>,
     streamSubtitles: List<StreamSubtitle>,
+    includeLocal: Boolean = false,
 ): List<AddonSubtitle> {
-    val remoteStreamSubtitles = streamSubtitles.filterNot { it.url.isLocalSubtitleUri() }
-    if (remoteStreamSubtitles.isEmpty()) return addonSubtitles
-    return (remoteStreamSubtitles.map { it.toAddonSubtitle() } + addonSubtitles)
+    val listedSubtitles = streamSubtitles.filter { includeLocal || !it.url.isLocalSubtitleUri() }
+    if (listedSubtitles.isEmpty()) return addonSubtitles
+    return (listedSubtitles.map { it.toAddonSubtitle() } + addonSubtitles)
         .distinctBy { "${it.id}|${it.url}" }
 }

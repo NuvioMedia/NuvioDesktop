@@ -81,6 +81,11 @@ internal object DownloadSubtitles {
         }
     }
 
+    /** Reads one of the files listed by [localSubtitles]. */
+    suspend fun readText(localVideoUri: String, subtitleUri: String): String? = withContext(Dispatchers.Default) {
+        DownloadSubtitleStorage(localVideoUri).read(subtitleUri.substringAfterLast('/'))
+    }
+
     private fun readManifest(storage: DownloadSubtitleStorage): SubtitleManifest =
         runCatching {
             storage.read("manifest.json")?.let { json.decodeFromString<SubtitleManifest>(it) }

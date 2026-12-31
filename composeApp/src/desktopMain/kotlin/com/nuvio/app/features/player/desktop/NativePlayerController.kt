@@ -1257,7 +1257,7 @@ internal class NativePlayerController(
         log.d { "setSubtitleUri ${url.toPlaybackLogKey()} handle=$handle" }
         handle.takeIf { it != 0L }?.let { current ->
             NativePlayerBridge.clearExternalSubtitles(current)
-            NativePlayerBridge.addSubtitleUrl(current, url)
+            NativePlayerBridge.addSubtitleUrl(current, url.toMpvPath())
         }
     }
 

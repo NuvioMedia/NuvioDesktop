@@ -1,13 +1,20 @@
 package com.nuvio.app.features.player
 
 import androidx.compose.ui.Modifier
+import com.nuvio.app.features.downloads.DownloadSubtitleStorage
+import com.nuvio.app.features.streams.StreamSubtitle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Test
+import java.nio.file.Files
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PlayerBuiltInSubtitleSelectionTest {
@@ -89,6 +96,68 @@ class PlayerBuiltInSubtitleSelectionTest {
         assertEquals(frenchAddon.url, runtime.selectedAddonSubtitle?.url)
         assertTrue(runtime.isUserExplicitSubtitleSelection)
         assertEquals(listOf(frenchAddon.url), controller.subtitleUrls)
+    }
+
+    @Test
+    fun downloadPlaysTheSavedCopyOfTheSubtitlePickedWhileStreaming() {
+        streamingRuntime(RecordingController()).run { selectAddonSubtitleByUser(addonSubtitles.last()) }
+        val controller = RecordingController()
+        val runtime = downloadRuntime(controller)
+
+        runtime.refreshTracks()
+
+        val savedFrench = runtime.externalSubtitles.last().url
+        assertEquals(listOf(savedFrench), controller.subtitleUrls)
+        assertEquals(savedFrench, runtime.selectedAddonSubtitle?.url)
+    }
+
+    @Test
+    fun streamDoesNotReuseTheSavedFilePickedInADownload() {
+        downloadRuntime(RecordingController()).run { selectAddonSubtitleByUser(addonSubtitles.last()) }
+        val controller = RecordingController()
+        val runtime = streamingRuntime(controller)
+
+        runtime.refreshTracks()
+
+        assertEquals(listOf(addonSubtitle("fr").url), controller.subtitleUrls)
+        assertEquals(addonSubtitle("fr").url, runtime.selectedAddonSubtitle?.url)
+    }
+
+    @Test
+    fun manualSyncReadsTheLinesOfASavedSubtitle() = runBlocking {
+        val directory = Files.createTempDirectory("saved-subtitle").toFile()
+        try {
+            val videoUri = directory.resolve("episode 1.mkv").toURI().toString()
+            val storage = DownloadSubtitleStorage(videoUri)
+            storage.write("0.srt", "1\n00:00:01,000 --> 00:00:02,000\nHello\n")
+            val runtime = downloadRuntime(RecordingController(), videoUri)
+            runtime.selectedAddonSubtitleId = storage.localFileUri("0.srt")
+
+            runtime.loadSubtitleAutoSyncCues()
+            withTimeout(5_000L) { while (runtime.subtitleAutoSyncState.isLoading) delay(10L) }
+
+            assertNull(runtime.subtitleAutoSyncState.errorMessage)
+            assertEquals(listOf("Hello"), runtime.subtitleAutoSyncState.cues.map { it.text })
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    private fun streamingRuntime(controller: RecordingController) = runtime(controller).apply {
+        addonSubtitles = listOf(addonSubtitle("en"), addonSubtitle("fr"))
+        playbackSnapshot = PlayerPlaybackSnapshot(isLoading = false)
+    }
+
+    private fun downloadRuntime(
+        controller: RecordingController,
+        videoUri: String = "file:/downloads/episode-1.mkv",
+    ) = runtime(controller).apply {
+        activeSourceUrl = videoUri
+        externalSubtitles = listOf("en", "fr").mapIndexed { index, language ->
+            StreamSubtitle(url = "$videoUri.subtitles/$index.srt", language = language, name = language)
+        }
+        addonSubtitles = mergeStreamAndAddonSubtitles(emptyList(), externalSubtitles, includeLocal = true)
+        playbackSnapshot = PlayerPlaybackSnapshot(isLoading = false)
     }
 
     private fun addonSubtitle(language: String) = AddonSubtitle(

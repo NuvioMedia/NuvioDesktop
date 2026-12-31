@@ -59,6 +59,7 @@ internal actual object DownloadsPlatformDownloader {
             while (true) {
                 val bytesBeforeAttempt = tempFile.partialLength()
                 try {
+                    DownloadSubtitles.prepare(request.item, destination.toURI().toString())
                     val source = request.item.torrentSource
                     val totalBytes = if (source == null) {
                         transferToTempFile(request, tempFile, onProgress)
@@ -113,6 +114,7 @@ internal actual object DownloadsPlatformDownloader {
     }
 
     actual fun removePartialFile(destinationFileName: String): Boolean {
+        DownloadSubtitleStorage(File(downloadsDir, destinationFileName).toURI().toString()).remove()
         val tempFile = File(downloadsDir, "$destinationFileName.part")
         if (!tempFile.exists()) return true
         return runCatching { tempFile.delete() }.getOrDefault(false)
