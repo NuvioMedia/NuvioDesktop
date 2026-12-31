@@ -7,7 +7,7 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.URI
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -140,10 +140,10 @@ internal object DesktopAsrModel {
     private fun fetch(url: String, directory: File, asset: AsrModelFiles.Asset, onBytes: (Long) -> Unit): String? {
         var connection: HttpURLConnection? = null
         return try {
-            var location = URL(url)
+            var location = URI.create(url)
             var redirects = 0
             while (true) {
-                val current = (location.openConnection() as HttpURLConnection).apply {
+                val current = (location.toURL().openConnection() as HttpURLConnection).apply {
                     instanceFollowRedirects = false
                     connectTimeout = 15_000
                     readTimeout = 30_000
@@ -152,7 +152,7 @@ internal object DesktopAsrModel {
                 if (current.responseCode !in 300..399) break
                 if (++redirects > 5) return "too many redirects"
                 val next = current.getHeaderField("Location") ?: return "missing redirect location"
-                location = URL(location, next)
+                location = location.resolve(next)
                 current.disconnect()
             }
             val response = checkNotNull(connection)
