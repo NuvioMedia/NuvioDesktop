@@ -542,6 +542,7 @@ const prefersReducedMotion = window.matchMedia &&
 const modalTransitionMs = prefersReducedMotion ? 1 : 240;
 const chromeAutoHideDelayMs = 3500;
 const chromeActivityThrottleMs = 300;
+const pointerTrembleDistance = 3;
 const playerToastDurationMs = 1400;
 const chromeInteractionSelector = [
   "button",
@@ -551,7 +552,9 @@ const chromeInteractionSelector = [
   "[contenteditable='true']",
   ".header-actions",
   ".center-controls",
-  ".progress",
+  ".action-pill",
+  ".volume-control",
+  ".time-label",
   ".modal-layer",
   ".skip-prompt",
   ".next-episode-card",
@@ -3215,9 +3218,25 @@ document.addEventListener("pointerdown", event => {
   button.classList.add("is-pressed");
 }, true);
 
+// A mouse at rest can still report moves of a pixel, which would keep the controls up for good.
+// The distance is measured from where the pointer last came to rest, so slow moves still count.
+let pointerRestX = NaN;
+let pointerRestY = NaN;
+const isPointerTremble = event => {
+  if (event.pointerType === "mouse" &&
+      Math.abs(event.screenX - pointerRestX) < pointerTrembleDistance &&
+      Math.abs(event.screenY - pointerRestY) < pointerTrembleDistance) {
+    return true;
+  }
+  pointerRestX = event.screenX;
+  pointerRestY = event.screenY;
+  return false;
+};
+
 document.addEventListener("pointermove", event => {
-  revealChrome();
   updateChromePointerInside(isChromeInteractionTarget(event.target));
+  if (isPointerTremble(event)) return;
+  revealChrome();
   noteChromeActivity();
 }, true);
 

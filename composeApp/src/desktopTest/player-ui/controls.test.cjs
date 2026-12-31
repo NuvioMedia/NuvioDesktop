@@ -76,6 +76,33 @@ test("pointer hover holds controls until the pointer leaves the button", async t
   assert.equal(await hidden(page), true);
 });
 
+test("controls hide while the pointer rests on an empty part of the bottom bar", async t => {
+  const page = await player(t);
+  const box = selector => page.locator(selector).boundingBox();
+  const pill = await box(".action-pill");
+  const volume = await box("#volumeControl");
+  await page.mouse.move((pill.x + pill.width + volume.x) / 2, pill.y + pill.height / 2);
+  await page.clock.runFor(3600);
+  assert.equal(await hidden(page), true);
+});
+
+test("a trembling mouse does not keep the controls on screen but a slow move does", async t => {
+  const page = await player(t);
+  await page.mouse.move(600, 320);
+  for (let i = 0; i < 10; i++) {
+    await page.clock.runFor(500);
+    await page.mouse.move(600 + (i % 2), 320);
+  }
+  assert.equal(await hidden(page), true);
+  await page.mouse.move(650, 320);
+  assert.equal(await hidden(page), false);
+  for (let i = 1; i <= 10; i++) {
+    await page.clock.runFor(500);
+    await page.mouse.move(650 + i, 320);
+  }
+  assert.equal(await hidden(page), false);
+});
+
 test("arrow keys adjust a focused volume slider without seeking", async t => {
   const page = await player(t);
   await page.focus("#volumeSlider");
