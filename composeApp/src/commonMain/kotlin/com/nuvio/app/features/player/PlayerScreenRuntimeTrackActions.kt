@@ -313,7 +313,8 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
         }
         if (matchedTargetPosition > 0 && !isLoadingAddonSubtitles) {
             val primaryAddonMatch = addonSubtitles.firstOrNull { subtitle ->
-                SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, selectionPlan.targets.first())
+                (!subtitleStyle.useForcedSubtitles || !addonSubtitleIsForced(subtitle)) &&
+                    SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, selectionPlan.targets.first())
             }
             if (primaryAddonMatch != null) {
                 preferredSubtitleSelectionApplied = true

@@ -298,8 +298,8 @@ internal fun subtitleTrackMatchesSelectedAudioLanguage(
 }
 
 internal fun addonSubtitleIsForced(subtitle: AddonSubtitle): Boolean {
-    return listOfNotNull(subtitle.id, subtitle.url, subtitle.addonName)
-        .any { value -> value.contains("forced", ignoreCase = true) }
+    return listOfNotNull(subtitle.id, subtitle.url, subtitle.addonName, subtitle.title, subtitle.label)
+        .any(::nameIndicatesForcedSubtitle)
 }
 
 internal fun addonSubtitleMatchesLanguage(subtitle: AddonSubtitle, target: String): Boolean {
@@ -563,8 +563,8 @@ internal fun findPersistedSubtitleTrackIndex(
     tracks: List<SubtitleTrack>,
     preference: PersistedPlayerTrackPreference,
 ): Int {
-    // Older desktop builds saved no forced flag; the name still says it (e.g. "English-FORCED-PGS").
-    val wantsForced = preference.subtitleIsForced ?: inferForcedSubtitleTrack(
+    // Older builds saved a missing or wrong forced flag; the name still says it (e.g. "ITA FRC").
+    val wantsForced = preference.subtitleIsForced == true || inferForcedSubtitleTrack(
         label = preference.subtitleName,
         language = preference.subtitleLanguage,
         trackId = null,
