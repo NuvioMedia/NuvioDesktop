@@ -84,12 +84,15 @@ HMODULE gModule = nullptr;
 constexpr UINT WM_NUVIO_TASK = WM_APP + 0x4E50;
 constexpr UINT_PTR NUVIO_TIMER_ID = 0x4E50;
 constexpr int MPV_LOG_LEVEL_ERROR = 20;
+constexpr int MPV_LOG_LEVEL_WARN = 30;
 
 // Caps on waiting for the player's own UI thread during teardown. Exceeding these means that
 // thread is wedged; shutdown gives up rather than blocking the caller forever.
 constexpr UINT kUiTaskTimeoutMs = 2000;
 constexpr UINT kShutdownJoinTimeoutMs = 3000;
 constexpr double kMaxVolumePercent = 200.0;
+// Restarts of the controls page allowed for one player, so a WebView2 that cannot run is left alone.
+constexpr int kMaxControlsRestarts = 3;
 
 const wchar_t *kMessageWindowClass = L"NuvioPlayerBridgeMessageWindow";
 const wchar_t *kContainerWindowClass = L"NuvioPlayerBridgeContainerWindow";
@@ -1035,6 +1038,7 @@ public:
 
     void onTimer() {
         if (shuttingDown.load()) return;
+        if (controlsRestartPending) restartWebView();
         layoutNativeSubviews();
         syncControls();
     }
@@ -1482,6 +1486,11 @@ private:
     ComPtr<ICoreWebView2> webView;
     EventRegistrationToken messageToken = {};
     EventRegistrationToken acceleratorToken = {};
+    EventRegistrationToken processFailedToken = {};
+    // Used on the native UI thread only, where WebView2 also delivers its callbacks.
+    std::string controlsPageUrl;
+    bool controlsRestartPending = false;
+    int controlsRestarts = 0;
 
     std::mutex uiTaskMutex;
     std::deque<std::function<void()>> uiTasks;
@@ -1522,6 +1531,7 @@ private:
     std::atomic_bool layoutSubviewsPending = false;
     std::mutex controlsMutex;
     std::string pendingControlsJson;
+    std::string deliveredControlsJson;
     double initialStartSeconds = 0.0;
 
     friend LRESULT CALLBACK messageWindowProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam);
@@ -1623,6 +1633,7 @@ private:
             throw std::runtime_error("Unable to create native player container window.");
         }
 
+        controlsPageUrl = controlsUrl;
         startWebView(controlsUrl);
         startMpv(sourceUrl, headerLines, playWhenReady, initialPositionMs, decoderPriority, nvidiaRtxSuperResolutionEnabled, nvidiaRtxHdrEnabled);
         layoutNativeSubviews();
@@ -1635,20 +1646,7 @@ private:
         if (messageHwnd) {
             KillTimer(messageHwnd, NUVIO_TIMER_ID);
         }
-        if (webView && messageToken.value != 0) {
-            webView->remove_WebMessageReceived(messageToken);
-            messageToken.value = 0;
-        }
-        if (controller && acceleratorToken.value != 0) {
-            controller->remove_AcceleratorKeyPressed(acceleratorToken);
-            acceleratorToken.value = 0;
-        }
-        if (controller) {
-            controller->Close();
-            controller.Reset();
-        }
-        webView.Reset();
-        environment.Reset();
+        closeWebView();
         if (containerHwnd) {
             DestroyWindow(containerHwnd);
             containerHwnd = nullptr;
@@ -1661,6 +1659,55 @@ private:
         if (didOleInitialize) {
             OleUninitialize();
             didOleInitialize = false;
+        }
+    }
+
+    void closeWebView() {
+        if (webView && messageToken.value != 0) {
+            webView->remove_WebMessageReceived(messageToken);
+            messageToken.value = 0;
+        }
+        if (webView && processFailedToken.value != 0) {
+            webView->remove_ProcessFailed(processFailedToken);
+            processFailedToken.value = 0;
+        }
+        if (controller && acceleratorToken.value != 0) {
+            controller->remove_AcceleratorKeyPressed(acceleratorToken);
+            acceleratorToken.value = 0;
+        }
+        if (controller) {
+            controller->Close();
+            controller.Reset();
+        }
+        webView.Reset();
+        environment.Reset();
+    }
+
+    // The controls live in WebView2 processes that can fail to start or die while mpv keeps playing.
+    // The restart waits for the next timer tick: WebView2 objects cannot be closed from their own
+    // callback, and a browser process that is still exiting needs a moment.
+    void onControlsLost(const std::string &reason) {
+        // One crash can end several processes.
+        if (controlsRestartPending) return;
+        controlsWebReady.store(false);
+        const bool retry = controlsRestarts < kMaxControlsRestarts;
+        sendPlayerLog("controls", MPV_LOG_LEVEL_WARN, (reason + (retry ? ", restarting" : ", giving up")).c_str());
+        if (!retry) return;
+        controlsRestarts++;
+        controlsRestartPending = true;
+    }
+
+    void restartWebView() {
+        controlsRestartPending = false;
+        closeWebView();
+        {
+            std::lock_guard<std::mutex> lock(controlsMutex);
+            if (pendingControlsJson.empty()) pendingControlsJson = deliveredControlsJson;
+        }
+        try {
+            startWebView(controlsPageUrl);
+        } catch (const std::exception &error) {
+            onControlsLost(error.what());
         }
     }
 
@@ -1722,6 +1769,7 @@ private:
                     auto self = weakSelf.lock();
                     if (!self || self->shuttingDown.load()) return S_OK;
                     if (FAILED(envResult) || !createdEnvironment) {
+                        self->onControlsLost(hresultMessage("WebView2 environment", envResult));
                         return S_OK;
                     }
                     self->environment = createdEnvironment;
@@ -1733,6 +1781,7 @@ private:
                                 auto controllerSelf = controllerWeakSelf.lock();
                                 if (!controllerSelf || controllerSelf->shuttingDown.load()) return S_OK;
                                 if (FAILED(controllerResult) || !createdController) {
+                                    controllerSelf->onControlsLost(hresultMessage("WebView2 controller", controllerResult));
                                     return S_OK;
                                 }
                                 controllerSelf->controller = createdController;
@@ -1794,6 +1843,26 @@ private:
                                         ).Get(),
                                         &controllerSelf->messageToken
                                     );
+
+                                    auto failureWeakSelf = controllerWeakSelf;
+                                    controllerSelf->webView->add_ProcessFailed(
+                                        Callback<ICoreWebView2ProcessFailedEventHandler>(
+                                            [failureWeakSelf](ICoreWebView2 *, ICoreWebView2ProcessFailedEventArgs *args) -> HRESULT {
+                                                auto failureSelf = failureWeakSelf.lock();
+                                                if (!failureSelf || failureSelf->shuttingDown.load() || !args) return S_OK;
+                                                COREWEBVIEW2_PROCESS_FAILED_KIND kind = COREWEBVIEW2_PROCESS_FAILED_KIND_UNKNOWN_PROCESS_EXITED;
+                                                args->get_ProcessFailedKind(&kind);
+                                                // WebView2 replaces its other processes by itself.
+                                                if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED) {
+                                                    failureSelf->onControlsLost("WebView2 browser process exited");
+                                                } else if (kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED) {
+                                                    failureSelf->onControlsLost("WebView2 page process exited");
+                                                }
+                                                return S_OK;
+                                            }
+                                        ).Get(),
+                                        &controllerSelf->processFailedToken
+                                    );
                                     controllerSelf->layoutNativeSubviews();
                                     std::wstring url = toWide(controlsUrl);
                                     controllerSelf->webView->Navigate(url.c_str());
@@ -1803,7 +1872,9 @@ private:
                             }
                         ).Get()
                     );
-                    (void)controllerResult;
+                    if (FAILED(controllerResult)) {
+                        self->onControlsLost(hresultMessage("CreateCoreWebView2Controller", controllerResult));
+                    }
                     return S_OK;
                 }
             ).Get()
@@ -2000,10 +2071,11 @@ private:
         std::string controlsJson;
         {
             std::lock_guard<std::mutex> lock(controlsMutex);
-            controlsJson = pendingControlsJson;
+            if (pendingControlsJson.empty()) return;
+            controlsJson = std::move(pendingControlsJson);
             pendingControlsJson.clear();
+            deliveredControlsJson = controlsJson;
         }
-        if (controlsJson.empty()) return;
         std::wstring script =
             L"(function(){if(!window.playerControls)return 'missing';window.playerControls(JSON.parse(" +
             javaScriptStringLiteral(controlsJson) +
