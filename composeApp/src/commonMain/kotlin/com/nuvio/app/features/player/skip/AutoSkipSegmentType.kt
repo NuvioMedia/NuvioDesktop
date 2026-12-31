@@ -34,11 +34,54 @@ internal fun SkipInterval.shouldAutoSkip(selectedTypes: Set<AutoSkipSegmentType>
     startTime.isFinite() && endTime.isFinite() && startTime >= 0 && endTime > startTime &&
         AutoSkipSegmentType.fromSkipIntervalType(type) in selectedTypes
 
-internal fun List<SkipInterval>.intervalsAtSeekPositions(fromMs: Long, toMs: Long): List<SkipInterval> =
-    filter { interval ->
-        AutoSkipSegmentType.fromSkipIntervalType(interval.type) != null &&
-            listOf(fromMs, toMs).any { position ->
-                val seconds = position / 1000.0
-                seconds >= interval.startTime && seconds < interval.endTime
-            }
+/** One successful skip per visit. A rewind into a segment is a request to watch it. */
+internal class AutoSkipHistory {
+    private val consumed = mutableSetOf<String>()
+    private var lastSeek: Pair<Long, Long>? = null
+
+    fun clear() {
+        consumed.clear()
+        lastSeek = null
     }
+
+    fun recordSkip(interval: SkipInterval) {
+        consumed += interval.autoSkipKey()
+    }
+
+    fun hasConsumed(interval: SkipInterval): Boolean = interval.autoSkipKey() in consumed
+
+    fun update(
+        intervals: List<SkipInterval>,
+        initialPositionMs: Long,
+        manualSeek: Pair<Long, Long>?,
+        positionMs: Long,
+    ) {
+        if (manualSeek == null) {
+            consumed += intervals.autoSkipKeysCompletedBy(initialPositionMs)
+            return
+        }
+
+        val (fromMs, toMs) = manualSeek
+        val from = fromMs / 1000.0
+        val to = toMs / 1000.0
+        val position = positionMs / 1000.0
+        val newSeek = manualSeek != lastSeek
+        for (interval in intervals) {
+            val start = interval.startTime
+            val end = interval.endTime
+            when {
+                to >= end -> recordSkip(interval)
+                to < start -> {
+                    // Don't fight a seek out of this segment while the old snapshot is still visible.
+                    if (position < start) consumed.remove(interval.autoSkipKey())
+                    else if (newSeek && from >= start && from < end) recordSkip(interval)
+                }
+                // The destination is inside the segment. Honor a rewind even for late timestamps.
+                to < from -> recordSkip(interval)
+                // A forward seek from before the segment is a new visit, not a completed skip.
+                newSeek && from < start -> consumed.remove(interval.autoSkipKey())
+            }
+        }
+        lastSeek = manualSeek
+    }
+}
