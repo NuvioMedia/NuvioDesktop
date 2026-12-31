@@ -40,10 +40,7 @@ internal object NativePlayerBridge {
 
     fun ensureLoaded() {
         val failure = loadFailure ?: return
-        throw IllegalStateException(
-            "Native player failed to load: ${failure.javaClass.simpleName}: ${failure.message}",
-            failure,
-        )
+        throw IllegalStateException(nativePlayerLoadErrorMessage(failure), failure)
     }
 
     /**

@@ -25,6 +25,38 @@ class NativePlayerErrorsTest {
     }
 
     @Test
+    fun loadErrorNamesTheMissingSystemLibrary() {
+        val bridge = "/home/user/.cache/nuvio/native-player-bridge/linux/1a2b/libplayer_bridge.so"
+
+        val message = nativePlayerLoadErrorMessage(
+            UnsatisfiedLinkError("$bridge: libmpv.so.2: cannot open shared object file: No such file or directory"),
+        )
+
+        assertTrue(message.contains("libmpv.so.2"), message)
+        assertTrue(!message.contains("UnsatisfiedLinkError"), message)
+        assertTrue(!message.contains(bridge), message)
+        assertEquals(
+            "libwebkit2gtk-4.1.so.0",
+            missingSystemLibrary("$bridge: libwebkit2gtk-4.1.so.0: não é possível abrir o ficheiro: Ficheiro inexistente"),
+        )
+    }
+
+    @Test
+    fun otherLoadErrorsKeepTheirDetails() {
+        val glibc = "/tmp/libplayer_bridge.so: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.38' not found (required by /tmp/libplayer_bridge.so)"
+        val windows = "C:\\nuvio\\player_bridge.dll: Can't find dependent libraries"
+
+        assertNull(missingSystemLibrary(glibc))
+        assertNull(missingSystemLibrary("/tmp/libplayer_bridge.so: undefined symbol: mpv_create"))
+        assertNull(missingSystemLibrary(windows))
+        assertNull(missingSystemLibrary(null))
+        assertEquals(
+            "Native player failed to load: UnsatisfiedLinkError: $windows",
+            nativePlayerLoadErrorMessage(UnsatisfiedLinkError(windows)),
+        )
+    }
+
+    @Test
     fun endFileErrorShowsHttpStatusFromMpvLog() {
         val log = MpvErrorLog()
         log.onLog("ffmpeg", 20, "https: HTTP error 403 Forbidden\n")
