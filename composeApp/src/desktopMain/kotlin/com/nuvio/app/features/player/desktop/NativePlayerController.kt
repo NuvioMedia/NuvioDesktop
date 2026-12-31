@@ -116,6 +116,8 @@ internal class NativePlayerController(
     private var releaseRequested: Boolean = false
     val isReleasing: Boolean
         get() = releaseRequested
+    val hasPlayer: Boolean
+        get() = handle != 0L
     private val createsInFlight = mutableSetOf<Thread>()
     private var createWaitInFlight: Thread? = null
     private val releaseCallbacks = mutableListOf<ReleaseCallback>()

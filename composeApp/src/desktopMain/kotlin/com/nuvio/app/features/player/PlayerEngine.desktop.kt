@@ -142,6 +142,8 @@ private fun NativePlayerSurface(
     val controller = remember(host) { NativePlayerController(host) }
     val hostFirstPaintComplete = remember { mutableStateOf(false) }
     val hostFirstFullSizePaintComplete = remember { mutableStateOf(false) }
+    // Without a native player nothing draws over the host, which would cover the error message.
+    val playerStartFailed = remember(sourceUrl) { mutableStateOf(false) }
     val playbackHeaders = remember(sourceHeaders) { sanitizePlaybackHeaders(sourceHeaders) }
     val latestExternalSubtitles = rememberUpdatedState(externalSubtitles)
     val autoSyncScope = rememberCoroutineScope()
@@ -272,7 +274,10 @@ private fun NativePlayerSurface(
             decoderPriority = decoderPriority,
             nvidiaRtxSuperResolutionEnabled = nvidiaRtxSuperResolutionEnabled,
             nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
-            onError = { message -> latestOnError.value(message) },
+            onError = { message ->
+                playerStartFailed.value = !controller.hasPlayer
+                latestOnError.value(message)
+            },
         )
         initialPositionRequestKey?.let { key ->
             latestOnInitialPositionHandled.value(key, initialPositionMs > 0L || initialProgressFraction != null)
@@ -366,7 +371,7 @@ private fun NativePlayerSurface(
         CompositionLocalProvider(LocalDensity provides platformDensity) {
             SwingPanel(
                 factory = { host },
-                modifier = if (isInPip) {
+                modifier = if (isInPip || playerStartFailed.value) {
                     Modifier
                         .align(Alignment.BottomEnd)
                         .requiredSize(1.dp)
