@@ -26,7 +26,6 @@ internal object NativePlayerBridge {
     @Volatile
     var nativeLibraryDirectory: File? = null
         private set
-    private val preloadStarted = AtomicBoolean(false)
 
     private val log = Logger.withTag("NativePlayerBridge")
 
@@ -153,38 +152,6 @@ internal object NativePlayerBridge {
 
     val controlsPageUrl: String get() = controlsPageAssets.url
     private val controlsPageAssets: ControlsPageAssets by lazy { exportControlsPageAssets() }
-
-    fun preloadAsync() {
-        if (!preloadStarted.compareAndSet(false, true)) return
-        Thread {
-            val controlsPage = runCatching { controlsPageAssets }
-                .getOrNull()
-                ?: return@Thread
-            // Linux warms the WebKitGTK engine through the same entry point
-            // (the bridge maps warmupWebView2 to a hidden WebKitGTK view).
-            if (DesktopHostOs.current == DesktopHostOs.WINDOWS ||
-                DesktopHostOs.current == DesktopHostOs.LINUX
-            ) {
-                runCatching { warmupWebView2(controlsPage.url) }
-            }
-            if (DesktopHostOs.current == DesktopHostOs.WINDOWS) {
-                runCatching { shutdownWebView2Warmup() }
-            }
-        }.apply {
-            name = "nuvio-native-player-preload"
-            isDaemon = true
-            start()
-        }
-        if (DesktopHostOs.current == DesktopHostOs.LINUX) {
-            Runtime.getRuntime().addShutdownHook(
-                Thread {
-                    runCatching { shutdownWebView2Warmup() }
-                }.apply {
-                    name = "nuvio-webview2-warmup-shutdown"
-                }
-            )
-        }
-    }
 
     private fun loadNativeLibrary() {
         val platform = DesktopHostOs.current
@@ -383,13 +350,36 @@ internal object NativePlayerBridge {
     )
 }
 
+private val preloadStarted = AtomicBoolean(false)
+
 internal fun preloadNativePlayerBridgeAsync() {
-    if (DesktopHostOs.current == DesktopHostOs.MACOS ||
-        DesktopHostOs.current == DesktopHostOs.WINDOWS ||
-        DesktopHostOs.current == DesktopHostOs.LINUX
-    ) {
-        runCatching {
-            NativePlayerBridge.preloadAsync()
+    val platform = DesktopHostOs.current
+    if (platform == DesktopHostOs.UNKNOWN || !preloadStarted.compareAndSet(false, true)) return
+
+    // First access to NativePlayerBridge extracts and loads the native libraries.
+    // Keep that work on the preload thread along with the controls page export.
+    runCatching {
+        Thread {
+            val url = runCatching { NativePlayerBridge.controlsPageUrl }.getOrNull() ?: return@Thread
+            if (platform == DesktopHostOs.WINDOWS || platform == DesktopHostOs.LINUX) {
+                runCatching { NativePlayerBridge.warmupWebView2(url) }
+            }
+            if (platform == DesktopHostOs.WINDOWS) {
+                runCatching { NativePlayerBridge.shutdownWebView2Warmup() }
+            }
+        }.apply {
+            name = "nuvio-native-player-preload"
+            isDaemon = true
+            start()
+        }
+        if (platform == DesktopHostOs.LINUX) {
+            Runtime.getRuntime().addShutdownHook(
+                Thread {
+                    runCatching { NativePlayerBridge.shutdownWebView2Warmup() }
+                }.apply {
+                    name = "nuvio-webview2-warmup-shutdown"
+                }
+            )
         }
     }
 }
