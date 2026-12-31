@@ -1949,7 +1949,10 @@ extern "C" {
 JNIEXPORT jboolean JNICALL NP(initGtkEarly)(JNIEnv *, jobject) {
     const char *waylandDisplay = std::getenv("WAYLAND_DISPLAY");
     const char *sessionType = std::getenv("XDG_SESSION_TYPE");
+    // Gamescope also runs apps in rootless XWayland, but presents the session to them as X11.
+    const char *gamescopeDisplay = std::getenv("GAMESCOPE_WAYLAND_DISPLAY");
     if ((waylandDisplay && *waylandDisplay) ||
+        (gamescopeDisplay && *gamescopeDisplay) ||
         (sessionType && std::strcmp(sessionType, "wayland") == 0)) {
         // Rootless XWayland leaves X11 windows un-reparented. AWT needs to know
         // before it creates the first window, or its canvas can keep stale bounds.
