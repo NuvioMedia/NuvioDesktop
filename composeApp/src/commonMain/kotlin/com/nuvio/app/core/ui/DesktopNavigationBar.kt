@@ -33,7 +33,7 @@ import com.nuvio.app.features.settings.NavBarStyle
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
 
-internal val DesktopNavLabelExpansion = 64.dp
+internal val DesktopNavLabelExpansion = 104.dp
 private val DesktopNavPillShape = RoundedCornerShape(50)
 private val DesktopNavTopSheenBrush = Brush.verticalGradient(
     listOf(
