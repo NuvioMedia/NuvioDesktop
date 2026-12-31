@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.p2p.P2pSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.isDesktop
 import com.nuvio.app.isIos
 import org.jetbrains.compose.resources.stringResource
 
@@ -19,15 +20,20 @@ internal fun LazyListScope.playbackSettingsContent(
             PlayerSettingsRepository.ensureLoaded()
             PlayerSettingsRepository.uiState
         }.collectAsStateWithLifecycle()
+        val windowsBufferPage = LocalWindowsPlaybackBufferPage.current
+        val networkPage = LocalDesktopNetworkPage.current
         when (page) {
             SettingsPage.Playback -> {
-                val sections = visiblePlaybackSections(isIos, settings.androidPlaybackEngine, P2pSettingsRepository.isVisible)
+                val sections = visiblePlaybackSections(
+                    isIos, settings.androidPlaybackEngine, P2pSettingsRepository.isVisible,
+                    desktopNetworkVisible = networkPage != null,
+                ).withWindowsPlaybackBuffers(windowsBufferPage != null)
                 SettingsGroup(isTablet = isTablet) {
                     sections.forEachIndexed { index, section ->
                         if (index > 0) SettingsGroupDivider(isTablet = isTablet)
                         SettingsNavigationRow(
                             title = stringResource(section.page.titleRes),
-                            description = stringResource(section.descriptionRes),
+                            description = stringResource(section.descriptionFor(windowsBufferPage != null)),
                             isTablet = isTablet,
                             onClick = { onPageChange(section.page) },
                         )
@@ -42,7 +48,13 @@ internal fun LazyListScope.playbackSettingsContent(
             SettingsPage.PlaybackAudio -> PlaybackAudioSettings(isTablet, settings)
             SettingsPage.PlaybackSubtitles -> PlaybackSubtitleSettings(isTablet, settings)
             SettingsPage.PlaybackVideo -> PlaybackVideoSettings(isTablet, settings)
-            SettingsPage.PlaybackBuffer -> if (!isIos) PlaybackBufferSettings(isTablet, settings)
+            SettingsPage.PlaybackBuffer -> when {
+                windowsBufferPage != null -> windowsBufferPage(isTablet)
+                !isIos && !isDesktop -> PlaybackBufferSettings(isTablet, settings)
+                else -> Unit
+            }
+
+            SettingsPage.PlaybackNetwork -> networkPage?.content?.invoke(isTablet, settings.externalPlayerEnabled)
             SettingsPage.PlaybackP2p -> if (P2pSettingsRepository.isVisible) PlaybackP2pSettings(isTablet)
             else -> Unit
         }

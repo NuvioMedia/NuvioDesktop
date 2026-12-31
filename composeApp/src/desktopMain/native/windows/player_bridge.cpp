@@ -10,6 +10,8 @@
 #include <WebView2.h>
 #include <jni.h>
 
+#include "engine/mpv_buffer_limits.h"
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -885,6 +887,13 @@ void stopWebView2Warmup() {
     }
 }
 
+static WindowsBufferMemoryBudget windowsBufferMemory() {
+    MEMORYSTATUSEX status{};
+    status.dwLength = sizeof(status);
+    if (!GlobalMemoryStatusEx(&status)) return {};
+    return { status.ullTotalPhys, status.ullAvailPhys };
+}
+
 class WindowsMpvWebPlayer : public std::enable_shared_from_this<WindowsMpvWebPlayer> {
     bool audioErrorSeen = false;
     struct InitializationState {
@@ -899,6 +908,9 @@ public:
     // initialize() starts the UI thread that reads it. Never logged.
     std::string lavfOptions;
     float initialProgressFraction = 0.0f;
+    WindowsMpvBufferLimits bufferLimits;
+    bool useStockBufferLimits = false;
+    WindowsRebufferGuard rebufferGuard;
 
     void initialize(
         HWND host,
@@ -1035,6 +1047,7 @@ public:
 
     void onTimer() {
         if (shuttingDown.load()) return;
+        updateRebufferGuard();
         layoutNativeSubviews();
         syncControls();
     }
@@ -1884,8 +1897,18 @@ private:
                 setMpvOptionStringLocked("scale", "spline36");
                 setMpvOptionStringLocked("cscale", "spline36");
             }
-            setMpvOptionStringLocked("demuxer-max-bytes", "150MiB");
-            setMpvOptionStringLocked("demuxer-max-back-bytes", "50MiB");
+            if (useStockBufferLimits) {
+                WindowsMpvBufferLimits::applyStock([&](const char *name, const char *value) {
+                    setMpvOptionStringLocked(name, value);
+                });
+            } else {
+                const bool buffersApplied = bufferLimits.apply([&](const char *name, const char *value) {
+                    return api.setOptionString(mpv, name, value);
+                }, windowsBufferMemory());
+                if (!buffersApplied) {
+                    throw std::runtime_error("mpv rejected the custom buffer limits. Reset to the standard limits and retry.");
+                }
+            }
             setMpvOptionStringLocked("demuxer-seekable-cache", "yes");
             setMpvOptionStringLocked(
                 "stream-lavf-o",
@@ -2261,6 +2284,23 @@ private:
         }
     }
 
+    void updateRebufferGuard() {
+        if (bufferLimits.minAheadSeconds <= 1) return;
+        const bool cachePaused = flagProperty("paused-for-cache", false);
+        const auto elapsed = std::chrono::steady_clock::now().time_since_epoch();
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
+        const int next = rebufferGuard.update(static_cast<std::uint64_t>(ms), cachePaused,
+            isPaused(), isEnded(), doubleProperty("time-pos", -1.0),
+            cachePaused ? cacheAheadSeconds() : 0.0, bufferLimits.minAheadSeconds);
+        if (next < 0) return;
+        std::lock_guard<std::mutex> lock(mpvMutex);
+        if (!mpv) return;
+        const auto wait = std::to_string(next);
+        if (mpvApi().setPropertyString(mpv, "options/cache-pause-wait", wait.c_str()) >= 0) {
+            rebufferGuard.applied(next);
+        }
+    }
+
     void setMpvOptionStringLocked(const char *name, const char *value) {
         (void)mpvApi().setOptionString(mpv, name, value);
     }
@@ -2591,10 +2631,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
     return TRUE;
 }
 
-extern "C" JNIEXPORT jlong JNICALL
-Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
+static jlong createWindowsMpvPlayer(
     JNIEnv *env,
-    jobject,
     jlong hostViewPtr,
     jstring sourceUrl,
     jobjectArray headerLines,
@@ -2606,7 +2644,9 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
     jint decoderPriority,
     jboolean nvidiaRtxSuperResolutionEnabled,
     jboolean nvidiaRtxHdrEnabled,
-    jobject eventSink
+    jobject eventSink,
+    WindowsMpvBufferLimits bufferLimits,
+    bool useStockBufferLimits = false
 ) {
     HWND hostHwnd = (HWND)(intptr_t)hostViewPtr;
     std::string sourceUrlText = jstringToUtf8(env, sourceUrl);
@@ -2638,6 +2678,8 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
     auto player = std::make_shared<WindowsMpvWebPlayer>();
     player->lavfOptions = jstringToUtf8(env, lavfOptions);
     player->initialProgressFraction = initialProgressFraction;
+    player->bufferLimits = bufferLimits;
+    player->useStockBufferLimits = useStockBufferLimits;
     try {
         player->initialize(
             hostHwnd,
@@ -2661,6 +2703,111 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
     }
 
     return registerPlayer(player);
+}
+
+// Preserve the original ABI: an unchanged JVM or a reset uses exactly 150 / 50 MiB.
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_create(
+    JNIEnv *env,
+    jobject,
+    jlong hostViewPtr,
+    jstring sourceUrl,
+    jobjectArray headerLines,
+    jstring lavfOptions,
+    jboolean playWhenReady,
+    jlong initialPositionMs,
+    jfloat initialProgressFraction,
+    jstring controlsPageUrl,
+    jint decoderPriority,
+    jboolean nvidiaRtxSuperResolutionEnabled,
+    jboolean nvidiaRtxHdrEnabled,
+    jobject eventSink
+) {
+    return createWindowsMpvPlayer(env, hostViewPtr, sourceUrl, headerLines, lavfOptions,
+        playWhenReady, initialPositionMs, initialProgressFraction, controlsPageUrl, decoderPriority,
+        nvidiaRtxSuperResolutionEnabled, nvidiaRtxHdrEnabled, eventSink, {}, true);
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_createWindowsWithBufferLimits(
+    JNIEnv *env,
+    jobject,
+    jlong hostViewPtr,
+    jstring sourceUrl,
+    jobjectArray headerLines,
+    jstring lavfOptions,
+    jboolean playWhenReady,
+    jlong initialPositionMs,
+    jfloat initialProgressFraction,
+    jstring controlsPageUrl,
+    jint decoderPriority,
+    jboolean nvidiaRtxSuperResolutionEnabled,
+    jboolean nvidiaRtxHdrEnabled,
+    jint forwardMiB,
+    jint backMiB,
+    jobject eventSink
+) {
+    return createWindowsMpvPlayer(env, hostViewPtr, sourceUrl, headerLines, lavfOptions,
+        playWhenReady, initialPositionMs, initialProgressFraction, controlsPageUrl, decoderPriority,
+        nvidiaRtxSuperResolutionEnabled, nvidiaRtxHdrEnabled, eventSink,
+        WindowsMpvBufferLimits::bounded(forwardMiB, backMiB));
+}
+
+// New Windows-only entry point; retain both earlier JNI ABIs for compatibility.
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_createWindowsWithBufferPolicy(
+    JNIEnv *env,
+    jobject,
+    jlong hostViewPtr,
+    jstring sourceUrl,
+    jobjectArray headerLines,
+    jstring lavfOptions,
+    jboolean playWhenReady,
+    jlong initialPositionMs,
+    jfloat initialProgressFraction,
+    jstring controlsPageUrl,
+    jint decoderPriority,
+    jboolean nvidiaRtxSuperResolutionEnabled,
+    jboolean nvidiaRtxHdrEnabled,
+    jint forwardMiB,
+    jint backMiB,
+    jint maxAheadSeconds,
+    jint minAheadSeconds,
+    jboolean autoForward,
+    jobject eventSink
+) {
+    return createWindowsMpvPlayer(env, hostViewPtr, sourceUrl, headerLines, lavfOptions,
+        playWhenReady, initialPositionMs, initialProgressFraction, controlsPageUrl, decoderPriority,
+        nvidiaRtxSuperResolutionEnabled, nvidiaRtxHdrEnabled, eventSink,
+        WindowsMpvBufferLimits::bounded(forwardMiB, backMiB, maxAheadSeconds, minAheadSeconds, autoForward == JNI_TRUE));
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_createWindowsWithBufferBudgetPolicy(
+    JNIEnv *env, jobject, jlong hostViewPtr, jstring sourceUrl, jobjectArray headerLines,
+    jstring lavfOptions, jboolean playWhenReady, jlong initialPositionMs, jfloat initialProgressFraction,
+    jstring controlsPageUrl, jint decoderPriority, jboolean nvidiaRtxSuperResolutionEnabled,
+    jboolean nvidiaRtxHdrEnabled, jlong forwardBytes, jlong backBytes, jint maxAheadSeconds,
+    jint minAheadSeconds, jboolean autoForward, jobject eventSink
+) {
+    return createWindowsMpvPlayer(env, hostViewPtr, sourceUrl, headerLines, lavfOptions,
+        playWhenReady, initialPositionMs, initialProgressFraction, controlsPageUrl, decoderPriority,
+        nvidiaRtxSuperResolutionEnabled, nvidiaRtxHdrEnabled, eventSink,
+        WindowsMpvBufferLimits::fromBytes(forwardBytes, backBytes, maxAheadSeconds, minAheadSeconds, autoForward == JNI_TRUE));
+}
+
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_readWindowsBufferMemory(
+    JNIEnv *env, jobject, jlong backBytes
+) {
+    const auto memory = windowsBufferMemory();
+    const auto back = WindowsMpvBufferLimits::fromBytes(
+        WindowsMpvBufferLimits::defaultForward, backBytes, 0, 0, false).requestedBack;
+    const jlong values[3] = { static_cast<jlong>(memory.total), static_cast<jlong>(memory.available),
+        static_cast<jlong>(memory.recommended(back)) };
+    jlongArray result = env->NewLongArray(3);
+    if (result) env->SetLongArrayRegion(result, 0, 3, values);
+    return result;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL

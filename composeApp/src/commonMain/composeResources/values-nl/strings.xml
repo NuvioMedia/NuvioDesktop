@@ -2532,6 +2532,15 @@
     <string name="settings_playback_page_video_description">Decodering, video-uitvoer en HDR</string>
     <string name="settings_playback_page_buffer">Buffer en cache</string>
     <string name="settings_playback_page_buffer_description">Geheugen, buffering en schijfcache</string>
+    <string name="settings_desktop_buffers_page_description">Tijd en geheugen voor de ingebouwde Windows-speler</string>
+    <string name="settings_desktop_buffers_section">Ingebouwde Windows-speler</string>
+    <string name="settings_desktop_buffers_note">Wijzigingen gelden als je een video opnieuw opent. Externe spelers veranderen niet. De geheugengrens kan eerder bereikt worden dan het tijdsdoel.</string>
+    <string name="settings_desktop_buffers_forward">Doelbuffergrootte</string>
+    <string name="settings_desktop_buffers_forward_description">Automatisch op basis van beschikbaar RAM, of stel handmatig een grens in. Dit begrenst de vooruitbuffer, niet het totale RAM-gebruik.</string>
+    <string name="settings_desktop_buffers_back">Terugspoelbuffer</string>
+    <string name="settings_desktop_buffers_back_description">Afgespeelde gegevens die de speler bewaart. Bij 0 MB staat deze buffer uit.</string>
+    <string name="settings_desktop_buffers_reset">Bufferinstellingen herstellen</string>
+    <string name="settings_desktop_buffers_reset_description">Zet alle bufferkeuzes terug op hun standaardwaarden.</string>
     <string name="settings_playback_page_p2p">P2P-streaming</string>
     <string name="settings_playback_page_p2p_description">Torrents afspelen, profiel en cache</string>
     <string name="settings_appearance_description">Thema’s, app-pictogram en taal</string>
@@ -2559,4 +2568,12 @@
     <string name="subtitle_reset_appearance">Uiterlijk herstellen</string>
     <string name="player_android_libmpv_output_gpu_next_desc">Moderne libmpv-renderer met verwerking van hogere kwaliteit.</string>
     <string name="player_android_libmpv_output_gpu_desc">Compatibiliteitsrenderer voor apparaten met problemen met GPU next.</string>
+    <string name="settings_desktop_buffers_auto">Automatisch</string>
+    <string name="settings_desktop_buffers_max">Max. vooruitbuffertijd</string>
+    <string name="settings_desktop_buffers_min">Min. vooruitbuffertijd</string>
+    <string name="settings_desktop_buffers_seconds">%1$d s</string>
+    <string name="settings_desktop_buffers_standard">Standaard</string>
+    <string name="settings_desktop_buffers_min_description">Gewenste reserve na een bufferpauze. Stopt de aanvoer of duurt het wachten te lang, dan hervat de speler op de normale manier.</string>
+    <string name="settings_desktop_buffers_auto_from">Automatisch · vanaf %1$d s</string>
+    <string name="settings_desktop_buffers_max_description">Hoe ver de speler maximaal vooruit leest. De geheugengrens kan eerder worden bereikt.</string>
 </resources>

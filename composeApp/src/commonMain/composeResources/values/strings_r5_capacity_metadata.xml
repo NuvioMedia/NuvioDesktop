@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="settings_desktop_buffers_memory_snapshot">When opened: %1$s free out of %2$s RAM</string>
+  <string name="settings_desktop_network_block_decimal_description">These are Nuvio’s nominal block sizes; the number of downloaded bytes per block is unchanged.</string>
+</resources>

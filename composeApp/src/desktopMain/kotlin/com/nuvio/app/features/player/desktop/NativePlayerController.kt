@@ -36,6 +36,8 @@ import com.nuvio.app.features.player.inferForcedSubtitleTrack
 import com.nuvio.app.features.player.resumeStartFraction
 import com.nuvio.app.features.player.subtitleFormatBadgeForCodec
 import com.nuvio.app.features.player.toStorageHexString
+import com.nuvio.app.features.player.desktop.network.NetworkPlayback
+import com.nuvio.app.features.player.desktop.network.NetworkSource
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
@@ -64,16 +66,21 @@ internal typealias NativePlayerCreate = (
 
 internal class NativePlayerController(
     private val host: NativePlayerHost,
-    private val nativeCreate: NativePlayerCreate = { hostViewPtr, source, headers, lavfOptions, playWhenReady, positionMs, fraction, controlsUrl, decoder, rtx, rtxHdr, sink ->
-        NativePlayerBridge.ensureLoaded()
-        NativePlayerBridge.create(hostViewPtr, source, headers, lavfOptions, playWhenReady, positionMs, fraction, controlsUrl, decoder, rtx, rtxHdr, sink)
-    },
+    private val nativeCreate: NativePlayerCreate = NativePlayerBridge::createBuiltInPlayer,
     private val nativeDispose: (Long) -> Unit = NativePlayerBridge::dispose,
     private val nativeSeekTo: (Long, Long) -> Unit = NativePlayerBridge::seekTo,
     private val isHostDisplayable: () -> Boolean = { host.isDisplayable },
     private val resolveHostView: () -> Long = { AwtNativeViewResolver.resolveNativeViewPointer(host) },
     private val createWaitTimeoutMs: Long = 5_000L,
     private val releaseTimeoutMs: Long = 10_000L,
+    private val nativeControlsPageUrl: () -> String = { NativePlayerBridge.controlsPageUrl },
+    private val configureNative: ((Long) -> Unit)? = null,
+    private val nativeRetrySnapshot: (Long) -> Pair<Long, Boolean>? = { current ->
+        if (NativePlayerBridge.isLoading(current)) null
+        else NativePlayerBridge.positionMs(current).coerceAtLeast(0L) to !NativePlayerBridge.isPaused(current)
+    },
+    private val networkPlayback: (NetworkSource?, Boolean, () -> Unit) -> NetworkPlayback =
+        NetworkPlayback.Companion::desktop,
     private val onCreateWaitCompleted: () -> Unit = {},
 ) : PlayerEngineController {
     private companion object {
@@ -111,6 +118,12 @@ internal class NativePlayerController(
     @Volatile
     private var pendingSource: PendingSource? = null
     @Volatile
+    private var networkAttempt: NetworkAttempt? = null
+    private class NetworkAttempt(val pending: PendingSource, val route: NetworkPlayback) {
+        @Volatile var handle: Long = 0L
+    }
+
+    @Volatile
     private var fallbackUserAgentHostToRemember: String? = null
     @Volatile
     private var releaseRequested: Boolean = false
@@ -134,21 +147,27 @@ internal class NativePlayerController(
     private var onEvent: (String, Double) -> Boolean = { _, _ -> false }
     private var onScrubChange: (Long) -> Boolean = { false }
     private var onScrubFinished: (Long) -> Boolean = { false }
-    private fun eventSinkFor(source: PendingSource): NativePlayerEventSink {
+    private fun eventSinkFor(source: PendingSource, attempt: NetworkAttempt?): NativePlayerEventSink {
         val errorLog = MpvErrorLog()
         return object : NativePlayerEventSink {
             override fun onPlayerEvent(type: String, value: Double) {
                 val logLine = errorLog.logLine()
                 val errorMessage = if (type == "mpvEndFileError") {
-                    mpvEndFileErrorMessage(value.toInt(), logLine).also { message ->
-                        log.w { "mpv_error code=${value.toInt()} source=${source.sourceUrl.toPlaybackLogKey()} message=${message.replace('\n', ' ')}" }
-                    }
+                    // Never send opaque mpv/FFmpeg diagnostics for a network source to logs or UI.
+                    val safeLine = if (source.networkEligible != null) {
+                        mpvHttpStatusCode(logLine)?.let { "HTTP $it" }
+                    } else logLine
+                    log.w { "mpv_error code=" + value.toInt() }
+                    mpvEndFileErrorMessage(value.toInt(), safeLine)
                 } else {
                     null
                 }
                 SwingUtilities.invokeLater {
+                    if (releaseRequested || pendingSource !== source || networkAttempt !== attempt) {
+                        return@invokeLater
+                    }
                     if (errorMessage != null) {
-                        if (!releaseRequested && pendingSource === source &&
+                        if (!retryNetworkDirect(attempt) &&
                             !retryWithOtherUserAgent(source, mpvHttpStatusCode(logLine))
                         ) {
                             source.onError(errorMessage)
@@ -160,7 +179,9 @@ internal class NativePlayerController(
             }
 
             override fun onPlayerLog(prefix: String, level: Int, text: String) {
-                mpvDiagnosticLogLine(prefix, level, text)?.let { line -> log.w { line } }
+                if (source.networkEligible == null) {
+                    mpvDiagnosticLogLine(prefix, level, text)?.let { line -> log.w { line } }
+                }
                 errorLog.onLog(prefix, level, text)
             }
         }
@@ -179,6 +200,7 @@ internal class NativePlayerController(
         nvidiaRtxHdrEnabled: Boolean = false,
         disableAudio: Boolean = false,
         sourceAudioUrl: String? = null,
+        networkEligible: Boolean? = null,
         onError: (String?) -> Unit,
     ) {
         val requestedHeaders = DesktopPlaybackUserAgent.withDefaultUserAgent(sourceHeaders)
@@ -205,6 +227,7 @@ internal class NativePlayerController(
                 nvidiaRtxSuperResolutionEnabled = nvidiaRtxSuperResolutionEnabled,
                 nvidiaRtxHdrEnabled = nvidiaRtxHdrEnabled,
                 disableAudio = disableAudio,
+                networkEligible = networkEligible,
                 onError = onError,
             )
         )
@@ -241,7 +264,30 @@ internal class NativePlayerController(
         return true
     }
 
-    private fun attachSource(pending: PendingSource) {
+    // Only the active relay can request a retry. The native retry bypasses the relay
+    // even if the existing User-Agent fallback needs one more attempt.
+    private fun retryNetworkDirect(attempt: NetworkAttempt?): Boolean {
+        if (attempt == null || attempt !== networkAttempt || releaseRequested ||
+            pendingSource !== attempt.pending || !attempt.route.usingRelay
+        ) return false
+        if (!attempt.route.sessionValid) {
+            finishNetworkAttempt(attempt)
+            return true
+        }
+        val source = attempt.pending
+        val initial = source.initialPositionMs to source.playWhenReady
+        val (position, play) = readState(initial) { current ->
+            if (attempt.handle == current) nativeRetrySnapshot(current) ?: initial else initial
+        }
+        attachSource(
+            source.copy(bypassParallel = true, initialPositionMs = position, playWhenReady = play),
+            replace = attempt,
+        )
+        return true
+    }
+
+    private fun attachSource(pending: PendingSource, replace: NetworkAttempt? = null) {
+        var previous: NetworkAttempt? = null
         var terminalFailure: String? = null
         val accepted = synchronized(lifecycleLock) {
             when {
@@ -250,12 +296,16 @@ internal class NativePlayerController(
                     terminalFailure = terminalReleaseFailure
                     false
                 }
+                replace != null && networkAttempt !== replace -> false
                 else -> {
+                    previous = networkAttempt
+                    networkAttempt = null
                     pendingSource = pending
                     true
                 }
             }
         }
+        previous?.route?.close()
         if (!accepted) {
             terminalFailure?.let { message -> SwingUtilities.invokeLater { pending.onError(message) } }
             return
@@ -287,6 +337,9 @@ internal class NativePlayerController(
                 return@invokeLater
             }
             if (deferAttachUntilCreatesComplete()) return@invokeLater
+            // The same AWT peer can be recreated without a new source. Release
+            // that peer's route before submitting a fresh native create.
+            networkAttempt?.takeIf { it.pending === pending }?.let(::finishNetworkAttempt)
             disposePlayerHandle()
             val teardown = disposeInFlight
             if (teardown == null || !teardown.isAlive) {
@@ -397,25 +450,52 @@ internal class NativePlayerController(
         // the app stops responding and Windows closes it as "stopped interacting" (Hang 1002).
         // Create off the EDT and come back to it for the parts that touch Swing state.
         val createWorker = Thread({
+            var attempt: NetworkAttempt? = null
             try {
                 runCatching {
+                    if (pending.networkEligible != null) {
+                        val target = if (pending.networkEligible && pending.lavfOptions.isBlank() &&
+                            pending.sourceAudioUrl.isNullOrBlank()
+                        ) NetworkSource.parse(resolvedSource, pending.headerLines.toHeaderMap()) else null
+                        val route = networkPlayback(target, pending.bypassParallel) {
+                            SwingUtilities.invokeLater { retryNetworkDirect(attempt) }
+                        }
+                        val admitted = synchronized(lifecycleLock) {
+                            if (releaseRequested || pendingSource !== pending || networkAttempt != null) {
+                                false
+                            } else {
+                                attempt = NetworkAttempt(pending, route)
+                                networkAttempt = attempt
+                                true
+                            }
+                        }
+                        if (!admitted) {
+                            route.close()
+                            return@Thread
+                        }
+                    }
+                    val local = attempt?.route?.prepare()
+                    if (releaseRequested || pendingSource !== pending || networkAttempt !== attempt) return@Thread
                     nativeCreate(
                         hostViewPtr,
-                        resolvedSource,
-                        pending.headerLines.toTypedArray(),
+                        local ?: resolvedSource,
+                        if (local == null) pending.headerLines.toTypedArray() else emptyArray(),
                         pending.lavfOptions,
                         pending.playWhenReady,
                         pending.initialPositionMs,
                         pending.initialProgressFraction.resumeStartFraction(pending.initialPositionMs) ?: 0f,
-                        NativePlayerBridge.controlsPageUrl,
+                        nativeControlsPageUrl(),
                         pending.decoderPriority,
                         pending.nvidiaRtxSuperResolutionEnabled,
                         pending.nvidiaRtxHdrEnabled,
-                        eventSinkFor(pending),
+                        eventSinkFor(pending, attempt),
                     ).also { if (it == 0L) error("Native player did not return a handle.") }
                 }.onSuccess { created ->
                     val accepted = synchronized(lifecycleLock) {
-                        if (!releaseRequested && terminalReleaseFailure == null && pendingSource === pending) {
+                        if (!releaseRequested && terminalReleaseFailure == null &&
+                            pendingSource === pending && networkAttempt === attempt
+                        ) {
+                            attempt?.handle = created
                             handle = created
                             if (pending.disableAudio) {
                                 runCatching { NativePlayerBridge.selectAudioTrack(created, -1) }
@@ -426,6 +506,7 @@ internal class NativePlayerController(
                         }
                     }
                     if (!accepted) {
+                        finishNetworkAttempt(attempt)
                         runCatching { nativeDispose(created) }
                             .onFailure { error -> recordTerminalDisposeFailure(error, "superseded create", created) }
                         return@onSuccess
@@ -443,10 +524,17 @@ internal class NativePlayerController(
                                 else -> true
                             }
                         }
-                        if (!shouldConfigure) return@invokeLater
+                        if (!shouldConfigure) {
+                            finishNetworkAttempt(attempt)
+                            return@invokeLater
+                        }
                         log.d {
                             "attach created handle=$created source=${resolvedSource.toPlaybackLogKey()} " +
                                 "initialPositionMs=${pending.initialPositionMs}"
+                        }
+                        configureNative?.let { configure ->
+                            configure(created)
+                            return@invokeLater
                         }
                         DesktopPlayerPictureInPicture.onSurfaceCreated(this)
                         applyRememberedVolume()
@@ -458,9 +546,14 @@ internal class NativePlayerController(
                         applyPendingSubtitleSettings()
                     }
                 }.onFailure { error ->
-                    log.w(error) { "attach failed source=${pending.sourceUrl.toPlaybackLogKey()}" }
+                    log.w { "native create failed" }
                     SwingUtilities.invokeLater {
-                        if (!releaseRequested && pendingSource === pending) pending.onError(error.message)
+                        if (!retryNetworkDirect(attempt)) {
+                            finishNetworkAttempt(attempt)
+                            if (!releaseRequested && pendingSource === pending) {
+                                pending.onError(if (pending.networkEligible == true) mpvEndFileErrorMessage(-13, null) else error.message)
+                            }
+                        }
                     }
                 }
             } finally {
@@ -831,11 +924,16 @@ internal class NativePlayerController(
                 DesktopPlaybackUserAgent.rememberFallbackUserAgentHost(url)
             }
         }
+        val duration = NativePlayerBridge.durationMs(current)
+        if (!isLoading && !isEnded && videoSize.width > 0) {
+            networkAttempt?.takeIf { it.handle == current && it.pending === pendingSource }
+                ?.route?.onFrame(duration)
+        }
         PlayerPlaybackSnapshot(
             isLoading = isLoading,
             isPlaying = !NativePlayerBridge.isPaused(current) && !isLoading && !isEnded,
             isEnded = isEnded,
-            durationMs = NativePlayerBridge.durationMs(current),
+            durationMs = duration,
             positionMs = NativePlayerBridge.positionMs(current),
             bufferedPositionMs = NativePlayerBridge.bufferedPositionMs(current),
             playbackSpeed = NativePlayerBridge.speed(current),
@@ -967,25 +1065,39 @@ internal class NativePlayerController(
         }
     }
 
+    private fun finishNetworkAttempt(attempt: NetworkAttempt?) {
+        if (attempt == null) return
+        synchronized(lifecycleLock) {
+            if (networkAttempt === attempt) networkAttempt = null
+        }
+        attempt.route.close()
+    }
+
     fun dispose() {
         host.resetCursorVisibility()
+        var previous: NetworkAttempt? = null
         val accepted = synchronized(lifecycleLock) {
             if (releaseRequested) {
                 false
             } else {
                 pendingSource = null
+                previous = networkAttempt
+                networkAttempt = null
                 true
             }
         }
+        previous?.route?.close()
         if (!accepted) return
         host.onPeerReady = null
         disposePlayerHandle()
     }
 
     private fun cancelPendingAttachment() {
-        synchronized(lifecycleLock) {
+        val previous = synchronized(lifecycleLock) {
             pendingSource = null
+            networkAttempt.also { networkAttempt = null }
         }
+        previous?.route?.close()
         host.onPeerReady = null
     }
 
@@ -1130,6 +1242,7 @@ internal class NativePlayerController(
             nvidiaRtxSuperResolutionEnabled = pending.nvidiaRtxSuperResolutionEnabled,
             nvidiaRtxHdrEnabled = pending.nvidiaRtxHdrEnabled,
             disableAudio = true,
+            networkEligible = pending.networkEligible,
             onError = pending.onError,
         )
     }
@@ -1147,6 +1260,7 @@ internal class NativePlayerController(
             decoderPriority = pending.decoderPriority,
             nvidiaRtxSuperResolutionEnabled = pending.nvidiaRtxSuperResolutionEnabled,
             nvidiaRtxHdrEnabled = pending.nvidiaRtxHdrEnabled,
+            networkEligible = pending.networkEligible,
             onError = pending.onError,
         )
     }
@@ -1349,6 +1463,9 @@ internal class NativePlayerController(
 }
 
 private fun String.toPlaybackLogKey(): String {
+    // Network URLs can include private provider names or long-lived signatures.
+    // Avoid even a stable hash that correlates sessions.
+    if (startsWith("http://", true) || startsWith("https://", true)) return "network"
     val scheme = substringBefore(':', missingDelimiterValue = "unknown")
         .takeIf { it.isNotBlank() }
         ?: "unknown"
@@ -1466,6 +1583,8 @@ private data class PendingSource(
     val nvidiaRtxSuperResolutionEnabled: Boolean,
     val nvidiaRtxHdrEnabled: Boolean,
     val disableAudio: Boolean = false,
+    val networkEligible: Boolean? = null,
+    val bypassParallel: Boolean = false,
     val onError: (String?) -> Unit,
 )
 

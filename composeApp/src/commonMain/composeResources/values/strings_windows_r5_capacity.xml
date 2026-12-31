@@ -1,0 +1,16 @@
+<resources>
+    <string name="settings_desktop_buffers_manual">Manual target buffer</string>
+    <string name="settings_desktop_buffers_safe_limit">Safe buffer limit: %1$s</string>
+    <string name="settings_desktop_buffers_safe_unknown">Available RAM could not be measured. Your stored setting is unchanged.</string>
+    <string name="settings_desktop_buffers_safe_note">Estimate from total and available RAM. Tap to switch between automatic and manual. Rechecked when you open a video.</string>
+    <string name="settings_desktop_buffers_over_safe">Saved: %1$s. The player will currently use at most %2$s.</string>
+    <string name="settings_desktop_buffers_set_safe_limit">Select the only available safe limit.</string>
+    <string name="settings_desktop_buffers_rewind_variable">How much played data to keep. Duration varies with the video. At 0 MB the rewind buffer is off.</string>
+    <string name="settings_desktop_buffers_approx">about %1$s</string>
+    <string name="settings_desktop_buffers_safe_pressure">Not enough available RAM for a safe new target right now. Your stored setting is unchanged.</string>
+    <string name="settings_desktop_buffer_mode">Buffer mode</string>
+    <string name="settings_desktop_buffer_mode_custom">Custom</string>
+    <string name="settings_desktop_buffer_mode_default_description">Keep the original Windows buffer settings.</string>
+    <string name="settings_desktop_buffer_mode_auto_description">Choose the forward buffer based on available memory when playback begins.</string>
+    <string name="settings_desktop_buffer_mode_custom_description">Set the target buffer size manually, within the safe limit.</string>
+</resources>

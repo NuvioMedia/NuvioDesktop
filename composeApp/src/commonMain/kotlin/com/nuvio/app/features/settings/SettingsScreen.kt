@@ -132,14 +132,15 @@ private fun watchPartyRow(onClick: () -> Unit): (() -> Unit)? {
     return onClick.takeIf { available }
 }
 
-private fun SettingsPage.isEnabledByPolicy(): Boolean =
+private fun SettingsPage.isEnabledByPolicy(windowsBufferPageAvailable: Boolean, networkPage: DesktopNetworkPage?): Boolean =
     when (this) {
         SettingsPage.SupportersContributors -> AppFeaturePolicy.supportersContributorsPageEnabled
         SettingsPage.PlaybackP2p -> P2pSettingsRepository.isVisible
         SettingsPage.Usenet, SettingsPage.UsenetSorting, SettingsPage.UsenetDiagnostics, SettingsPage.UsenetStats ->
             UsenetRepository.isSupported
         SettingsPage.PlaybackPlayer -> playerSelectionAvailable
-        SettingsPage.PlaybackBuffer -> !isIos && !isDesktop
+        SettingsPage.PlaybackBuffer -> !isIos && (!isDesktop || windowsBufferPageAvailable)
+        SettingsPage.PlaybackNetwork -> isDesktop && networkPage != null
         SettingsPage.Notifications -> AppFeaturePolicy.notificationsEnabled
         else -> true
     }
@@ -287,19 +288,21 @@ fun SettingsScreen(
             HomeCatalogSettingsRepository.syncCollections(collections)
         }
 
-        val initialPage = remember(initialPageName) {
+        val windowsBufferPageAvailable = LocalWindowsPlaybackBufferPage.current != null
+        val networkPage = LocalDesktopNetworkPage.current
+        val initialPage = remember(initialPageName, windowsBufferPageAvailable, networkPage) {
             runCatching { SettingsPage.valueOf(initialPageName) }
                 .getOrDefault(SettingsPage.Root)
-                .takeIf { it.isEnabledByPolicy() }
+                .takeIf { it.isEnabledByPolicy(windowsBufferPageAvailable, networkPage) }
                 ?: SettingsPage.Root
         }
         var currentPage by rememberSaveable(initialPageName) { mutableStateOf(initialPage.name) }
         val scrollToTopRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
         val pageTitles = if (onNavigatePage != null) settingsPageTitles() else emptyMap()
-        val page = remember(currentPage) {
+        val page = remember(currentPage, windowsBufferPageAvailable, networkPage) {
             runCatching { SettingsPage.valueOf(currentPage) }
                 .getOrDefault(SettingsPage.Root)
-                .takeIf { it.isEnabledByPolicy() }
+                .takeIf { it.isEnabledByPolicy(windowsBufferPageAvailable, networkPage) }
                 ?: SettingsPage.Root
         }
         var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -324,7 +327,7 @@ fun SettingsScreen(
         }
 
         fun openPage(targetPage: SettingsPage) {
-            if (!targetPage.isEnabledByPolicy()) return
+            if (!targetPage.isEnabledByPolicy(windowsBufferPageAvailable, networkPage)) return
             val externalNavigator = onNavigatePage
             if (externalNavigator == null) {
                 if (searching && targetPage != SettingsPage.Root) searchResultPage = targetPage.name
@@ -421,7 +424,7 @@ fun SettingsScreen(
             if (!active || !rootActionsEnabled) return@ScreenActivityEffect
             val requestedPage = requestedPageName ?: return@ScreenActivityEffect
             val targetPage = runCatching { SettingsPage.valueOf(requestedPage) }.getOrNull()
-            if (targetPage == null || !targetPage.isEnabledByPolicy()) {
+            if (targetPage == null || !targetPage.isEnabledByPolicy(windowsBufferPageAvailable, networkPage)) {
                 onRequestedPageConsumed()
                 return@ScreenActivityEffect
             }
@@ -749,6 +752,7 @@ private fun MobileSettingsScreen(
                 SettingsPage.PlaybackSubtitles,
                 SettingsPage.PlaybackVideo,
                 SettingsPage.PlaybackBuffer,
+                SettingsPage.PlaybackNetwork,
                 SettingsPage.PlaybackP2p -> playbackSettingsContent(
                     isTablet = false,
                     page = page,
@@ -1069,10 +1073,12 @@ private fun TabletSettingsScreen(
             var rootSearchRevealAnimating by rememberSaveable { mutableStateOf(false) }
             val hapticFeedback = LocalHapticFeedback.current
             val hapticScope = rememberCoroutineScope()
+            val windowsBufferPageAvailable = LocalWindowsPlaybackBufferPage.current != null
+            val networkPage = LocalDesktopNetworkPage.current
             fun openSearchTarget(target: SettingsSearchTarget) {
                 when (target) {
                     is SettingsSearchTarget.Page -> {
-                        if (target.page.isEnabledByPolicy()) {
+                        if (target.page.isEnabledByPolicy(windowsBufferPageAvailable, networkPage)) {
                             openInlinePage(target.page)
                         }
                     }
@@ -1203,6 +1209,7 @@ private fun TabletSettingsScreen(
                         SettingsPage.PlaybackSubtitles,
                         SettingsPage.PlaybackVideo,
                         SettingsPage.PlaybackBuffer,
+                        SettingsPage.PlaybackNetwork,
                         SettingsPage.PlaybackP2p -> playbackSettingsContent(
                             isTablet = true,
                             page = page,
