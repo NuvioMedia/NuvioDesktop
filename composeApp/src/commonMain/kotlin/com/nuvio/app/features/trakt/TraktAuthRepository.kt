@@ -384,8 +384,9 @@ object TraktAuthRepository : TrackingAuthProvider {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Throwable) {
+                // No answer from Trakt says nothing about the code; the expiry check above ends the loop.
                 log.w { "Failed to poll Trakt device authorization: ${error.message}" }
-                TraktDeviceTokenResult.Failed(null)
+                continue
             }
 
             when (result) {
@@ -822,7 +823,7 @@ object TraktAuthRepository : TrackingAuthProvider {
     }
 
     private fun isDeviceAuthorizationExpired(state: TraktAuthState): Boolean {
-        val expiresAt = state.pendingDeviceExpiresAtMillis ?: return false
+        val expiresAt = state.pendingDeviceExpiresAtMillis ?: return true
         return TraktPlatformClock.nowEpochMs() >= expiresAt
     }
 
