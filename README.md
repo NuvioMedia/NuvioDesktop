@@ -20,6 +20,8 @@ Download the latest build from [GitHub Releases](https://github.com/NuvioMedia/N
 - macOS: DMG installer
 - Linux: DEB, RPM, Flatpak, or AppImage
 
+Not sure which Linux package to pick? Use the Flatpak: it brings everything the player needs. The DEB and RPM packages install the player libraries from your distribution. The AppImage does not include them, so `libmpv` and WebKitGTK 4.1 must already be installed on your system.
+
 ## Build from source
 
 ```bash
