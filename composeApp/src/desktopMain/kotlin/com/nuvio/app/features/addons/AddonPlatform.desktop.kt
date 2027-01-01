@@ -3,8 +3,13 @@ package com.nuvio.app.features.addons
 import com.nuvio.app.core.build.appUserAgent
 import com.nuvio.app.core.storage.DesktopStorage
 import com.nuvio.app.core.network.DesktopIPv4FirstDns
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -15,9 +20,11 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import okhttp3.ResponseBody
 import org.jetbrains.compose.resources.getString
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
 
@@ -60,6 +67,31 @@ internal val desktopHttpClient = OkHttpClient.Builder()
         }
     }
     .build()
+
+private suspend fun <T> OkHttpClient.executeCancellable(
+    request: Request,
+    block: suspend (Response) -> T,
+): T = coroutineScope {
+    val call = newCall(request)
+    val parent = this
+    val cancelWatcher = launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) {
+        try {
+            awaitCancellation()
+        } finally {
+            if (!parent.isActive) runCatching { call.cancel() }
+        }
+    }
+    withContext(Dispatchers.IO) {
+        try {
+            call.execute().use { response -> block(response) }
+        } catch (error: IOException) {
+            if (call.isCanceled()) throw CancellationException("Cancelled HTTP request", error)
+            throw error
+        } finally {
+            cancelWatcher.cancel()
+        }
+    }
+}
 
 private const val truncationSuffix = "\n...[truncated]"
 
@@ -114,7 +146,7 @@ actual suspend fun httpRequestRaw(
     followRedirects: Boolean,
     maxResponseBodyBytes: Int,
     bodyBytes: ByteArray?,
-): RawHttpResponse = withContext(Dispatchers.IO) {
+): RawHttpResponse {
     val client = if (followRedirects) {
         desktopHttpClient
     } else {
@@ -125,7 +157,7 @@ actual suspend fun httpRequestRaw(
     }
     val request = buildDesktopRequest(method, url, headers, body, bodyBytes)
 
-    client.newCall(request).execute().use { response ->
+    return client.executeCancellable(request) { response ->
         RawHttpResponse(
             status = response.code,
             statusText = response.message,
@@ -145,15 +177,15 @@ private suspend fun executeTextRequest(
     url: String,
     headers: Map<String, String> = emptyMap(),
     body: String = "",
-): String = withContext(Dispatchers.IO) {
+): String {
     val request = buildDesktopRequest(method, url, headers, body)
-    desktopHttpClient.newCall(request).execute().use { response ->
+    return desktopHttpClient.executeCancellable(request) { response ->
         val payload = readResponseBody(response.body)
         if (!response.isSuccessful) {
-            error(runBlocking { getString(Res.string.network_request_failed_http, response.code) })
+            error(getString(Res.string.network_request_failed_http, response.code))
         }
         if (payload.isBlank()) {
-            throw IllegalStateException(runBlocking { getString(Res.string.network_empty_response_body) })
+            throw IllegalStateException(getString(Res.string.network_empty_response_body))
         }
         payload
     }
