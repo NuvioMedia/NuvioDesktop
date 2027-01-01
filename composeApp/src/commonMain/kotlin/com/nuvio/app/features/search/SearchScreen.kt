@@ -286,7 +286,9 @@ fun SearchScreen(
                             if (screenActive && (isDesktop || searchFocusRequestCount > 0)) {
                                 val fresh = searchFocusRequestCount > handledFocusRequests
                                 handledFocusRequests = searchFocusRequestCount
-                                if (fresh || !ControllerManager.isNavigationActive.value) {
+                                // Focusing the pinned field scrolls the list to the top, so coming back to a
+                                // scrolled list leaves the focus alone.
+                                if (fresh || (!ControllerManager.isNavigationActive.value && !listState.canScrollBackward)) {
                                     focusRequester.requestFocus()
                                 }
                             }
