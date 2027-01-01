@@ -1,4 +1,5 @@
 #import <Cocoa/Cocoa.h>
+#import <CoreAudio/CoreAudio.h>
 #import <IOKit/IOKitLib.h>
 #import <IOKit/hidsystem/ev_keymap.h>
 #import <MediaPlayer/MediaPlayer.h>
@@ -47,6 +48,41 @@
 #endif
 
 static constexpr double kMaxVolumePercent = 200.0;
+
+static const AudioObjectPropertyAddress kDefaultOutputDeviceAddress = {
+    kAudioHardwarePropertyDefaultOutputDevice,
+    kAudioObjectPropertyScopeGlobal,
+    kAudioObjectPropertyElementMain
+};
+
+// Channel layout to ask mpv for on the current default output.
+// macOS crackles on loud passages when it folds 5.1/7.1 down to the Mac's own
+// speakers, so mpv does that downmix itself. Every other output keeps "auto",
+// which leaves multichannel audio to the system (HDMI surround, AirPods spatial).
+static const char *audioChannelsForDefaultOutput(void) {
+    AudioObjectPropertyAddress address = kDefaultOutputDeviceAddress;
+    AudioDeviceID device = kAudioObjectUnknown;
+    UInt32 size = sizeof(device);
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &address, 0, NULL, &size, &device) != noErr) {
+        return "auto";
+    }
+
+    address.mSelector = kAudioDevicePropertyTransportType;
+    UInt32 transport = 0;
+    size = sizeof(transport);
+    if (AudioObjectGetPropertyData(device, &address, 0, NULL, &size, &transport) != noErr ||
+        transport != kAudioDeviceTransportTypeBuiltIn) {
+        return "auto";
+    }
+
+    // The headphone jack is built in too; only the data source tells it apart.
+    address.mSelector = kAudioDevicePropertyDataSource;
+    address.mScope = kAudioDevicePropertyScopeOutput;
+    UInt32 dataSource = 0;
+    size = sizeof(dataSource);
+    OSStatus status = AudioObjectGetPropertyData(device, &address, 0, NULL, &size, &dataSource);
+    return status == noErr && dataSource == 'hdpn' ? "auto" : "stereo";
+}
 
 @class PlayerMetalView;
 @class MpvWebPlayer;
@@ -1145,6 +1181,8 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     // renderer volume (ao-volume) applies instantly.
     std::atomic_bool _aoIsAvfoundation;
     std::atomic<double> _requestedVolumePercent;
+    AudioObjectPropertyListenerBlock _audioRouteListener;
+    const char *_audioChannels;
     BOOL _didFocusControlsWebView;
     BOOL _controlsWebReady;
     BOOL _fullscreenTransitionActive;
@@ -1774,7 +1812,8 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     setMpvOptionString(_mpv, "volume-max", "200");
     setMpvOptionString(_mpv, "vo", "libmpv");
     setMpvOptionString(_mpv, "ao", "avfoundation,coreaudio,");
-    setMpvOptionString(_mpv, "audio-channels", "auto");
+    _audioChannels = audioChannelsForDefaultOutput();
+    setMpvOptionString(_mpv, "audio-channels", _audioChannels);
     setMpvOptionString(_mpv, "stop-playback-on-init-failure", "no");
     setMpvOptionString(_mpv, "hwdec", "auto");
     setMpvOptionString(_mpv, "gpu-hwdec-interop", "auto");
@@ -1827,6 +1866,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
         NSString *reason = renderError ?: @"mpv render context failed";
         @throw [NSException exceptionWithName:@"PlayerBridgeError" reason:reason userInfo:nil];
     }
+    [self startAudioRouteObserver];
 
     _audioErrorSeen = NO;
     std::vector<const char *> command = {"loadfile", sourceUrl.UTF8String};
@@ -2170,6 +2210,7 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
         _playerKeyMonitor = nil;
     }
     [self deactivateRemoteCommands];
+    [self stopAudioRouteObserver];
     _controlsWebReady = NO;
     _pendingControlsJson = nil;
     if (_mpvEventQueue) {
@@ -2265,6 +2306,40 @@ static void nuvioMpvWakeup(void *ctx) {
     [player scheduleMpvEventDrain];
 }
 
+- (void)startAudioRouteObserver {
+    __weak MpvWebPlayer *weakSelf = self;
+    _audioRouteListener = ^(UInt32, const AudioObjectPropertyAddress *) {
+        [weakSelf applyAudioChannelsForDefaultOutput];
+    };
+    AudioObjectAddPropertyListenerBlock(kAudioObjectSystemObject, &kDefaultOutputDeviceAddress,
+                                        dispatch_get_main_queue(), _audioRouteListener);
+}
+
+- (void)stopAudioRouteObserver {
+    if (!_audioRouteListener) return;
+    AudioObjectRemovePropertyListenerBlock(kAudioObjectSystemObject, &kDefaultOutputDeviceAddress,
+                                           dispatch_get_main_queue(), _audioRouteListener);
+    _audioRouteListener = nil;
+}
+
+- (void)applyAudioChannelsForDefaultOutput {
+    if (!_mpv) return;
+    const char *channels = audioChannelsForDefaultOutput();
+    if (strcmp(channels, _audioChannels) == 0) return;
+    _audioChannels = channels;
+    // Reloading the output drops the audio already queued, which skips a few
+    // seconds ahead, so seek back to where playback was.
+    double position = [self flagProperty:"seekable" fallback:NO]
+        ? [self doubleProperty:"time-pos" fallback:-1.0]
+        : -1.0;
+    mpv_set_property_async(_mpv, 0, "audio-channels", MPV_FORMAT_STRING, &channels);
+    if (position >= 0.0) {
+        std::string seconds = std::to_string(position);
+        const char *command[] = {"seek", seconds.c_str(), "absolute+exact", nullptr};
+        mpv_command_async(_mpv, 0, command);
+    }
+}
+
 - (void)startMpvEventDrain {
     mpv_handle *mpv = _mpv;
     if (!mpv) return;
@@ -2307,6 +2382,12 @@ static void nuvioMpvWakeup(void *ctx) {
                 }
                 break;
             }
+            case MPV_EVENT_AUDIO_RECONFIG:
+                // A reloaded audio output starts at full renderer volume.
+                if (_aoIsAvfoundation.load()) {
+                    [self applyVolumeSplit:_requestedVolumePercent.load()];
+                }
+                break;
             case MPV_EVENT_END_FILE: {
                 const auto *end = static_cast<const mpv_event_end_file *>(event->data);
                 if (end && end->reason == MPV_END_FILE_REASON_ERROR) {
