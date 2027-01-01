@@ -639,6 +639,10 @@ val missingMacosPlayerBridgeMessage = """
 val missingMacosPlayerBridgeShellMessage = missingMacosPlayerBridgeMessage.replace("'", "'\"'\"'")
 val macosPlayerBridgeSourceFile = macosPlayerBridgeSource.asFile
 val macosPlayerBridgeOutputFile = macosPlayerBridgeOutput.get().asFile
+val macosBackgroundSource = macosPlayerBridgeSourceFile.resolveSibling("subtitle_background.cpp")
+val macosBackgroundLibrary = macosPlayerBridgeOutputFile.resolveSibling("libnuvio_ass.dylib")
+val macosPackagedMpv = macosPlayerBridgeOutputFile.resolveSibling("libmpv.2.dylib")
+val macosLibass = File(bundledMacosLibmpvRuntimeDir, "libass.9.dylib")
 val macosPlayerBridgeJavaHome = providers.systemProperty("java.home").get()
 if (isMacHost) {
     macosPlayerBridgeOutputFile.parentFile.mkdirs()
@@ -659,6 +663,19 @@ val macosPlayerBridgeCommand = if (missingMacosPlayerBridgeInputs.isNotEmpty()) 
         SWIFTC="${'$'}(xcrun --toolchain XcodeDefault --find swiftc)"
         SWIFT_TOOLCHAIN="${'$'}{SWIFTC%/usr/bin/swiftc}"
         SWIFT_LIB="${'$'}{SWIFT_TOOLCHAIN}/usr/lib/swift/macosx"
+        # Only the staged mpv copy uses the background filter. Keep the LFS inputs intact.
+        xcrun clang++ -std=c++17 -dynamiclib -O2 -mmacosx-version-min=12.0 \
+          -arch ${shellQuote(macosPlayerBridgeArch)} \
+          ${shellQuote(macosBackgroundSource.absolutePath)} \
+          -I${shellQuote(macosLibmpvHeaders.asFile.absolutePath)} \
+          -Wl,-reexport_library,${shellQuote(macosLibass.absolutePath)} \
+          -Wl,-rpath,@loader_path -install_name @rpath/libnuvio_ass.dylib \
+          -compatibility_version 12.0 -current_version 12.2 \
+          -o ${shellQuote(macosBackgroundLibrary.absolutePath)}
+        cp ${shellQuote(bundledMacosLibmpvDylib.absolutePath)} ${shellQuote(macosPackagedMpv.absolutePath)}
+        xcrun install_name_tool -change @rpath/libass.9.dylib @rpath/libnuvio_ass.dylib \
+          ${shellQuote(macosPackagedMpv.absolutePath)}
+        codesign --force --sign - ${shellQuote(macosPackagedMpv.absolutePath)}
         exec xcrun clang++ \
           -std=c++17 \
           -dynamiclib \
@@ -688,7 +705,9 @@ val macosPlayerBridgeCommand = if (missingMacosPlayerBridgeInputs.isNotEmpty()) 
           -lswiftCompatibilityPacks \
           -lc++ \
           -Wl,-rpath,@loader_path \
-          ${shellQuote(bundledMacosLibmpvDylib.absolutePath)}
+          -L${shellQuote(bundledMacosLibmpvRuntimeDir.absolutePath)} \
+          ${shellQuote(macosBackgroundLibrary.absolutePath)} \
+          ${shellQuote(macosPackagedMpv.absolutePath)}
         """.trimIndent(),
     )
 }
@@ -696,6 +715,8 @@ val buildMacosPlayerBridge = tasks.register<Exec>("buildMacosPlayerBridge") {
     notCompatibleWithConfigurationCache("Builds a host-local player bridge against the bundled macOS libmpv runtime.")
     enabled = isMacHost
     inputs.file(macosPlayerBridgeSource)
+    inputs.files(macosBackgroundSource, macosLibass)
+    outputs.files(macosBackgroundLibrary, macosPackagedMpv)
     inputs.file(bundledMacosLibmpvDylib)
     inputs.dir(macosLibmpvHeaders)
     outputs.file(macosPlayerBridgeOutput)
@@ -1031,6 +1052,7 @@ abstract class DownloadUsenetEngineTask : DefaultTask() {
 val prepareMacosPlayerRuntime = tasks.register<Sync>("prepareMacosPlayerRuntime") {
     enabled = isMacHost
     from(bundledMacosLibmpvRuntimeDir) {
+        exclude("libmpv.2.dylib") // Already staged alongside the bridge.
         include("*.dylib")
     }
     into(macosPlayerRuntimeOutput)
@@ -1039,7 +1061,7 @@ val prepareMacosPlayerRuntime = tasks.register<Sync>("prepareMacosPlayerRuntime"
 val prepareMacosPlayerAppResources = tasks.register<Sync>("prepareMacosPlayerAppResources") {
     enabled = isMacHost
     dependsOn(buildMacosPlayerBridge, prepareMacosPlayerRuntime)
-    from(macosPlayerBridgeOutput)
+    from(macosPlayerBridgeOutput, macosBackgroundLibrary, macosPackagedMpv)
     from(macosPlayerRuntimeOutput) {
         include("*.dylib")
     }

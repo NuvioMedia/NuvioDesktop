@@ -183,3 +183,34 @@ test("the wheel leaves scrolling inside player menus alone", async t => {
   await page.dispatchEvent("#audioTrackList", "wheel", { deltaY: 100 });
   assert.deepEqual(await commands(page), []);
 });
+
+test("subtitle corner radius uses the localized label and respects opacity and limits", async t => {
+  const page = await player(t);
+  const update = (radius, color, label) => page.evaluate(({ radius, color, label }) => {
+    window.playerControls({
+      backgroundRoundnessLabel: label,
+      subtitleStyle: { backgroundRadius: radius, backgroundColor: color },
+    });
+    renderSubtitleStylePanel();
+  }, { radius, color, label });
+  const section = page.locator("#backgroundRadiusSection");
+  const minus = page.locator("#backgroundRadiusMinus");
+  const plus = page.locator("#backgroundRadiusPlus");
+  await update(6, "#80000000", "");
+  assert.equal(await section.evaluate(el => el.hidden), true);
+  await update(6, "#00000000", "Köşe yuvarlaklığı");
+  assert.equal(await section.evaluate(el => el.hidden), false);
+  assert.equal(await page.textContent("#backgroundRoundnessLabel"), "Köşe yuvarlaklığı");
+  assert.equal(await minus.isDisabled(), true);
+  assert.equal(await plus.isDisabled(), true);
+  await update(0, "#80000000", "استدارة الزوايا");
+  assert.equal(await minus.isDisabled(), true);
+  assert.equal(await plus.isEnabled(), true);
+  await plus.evaluate(el => el.click());
+  await update(24, "#80000000", "角の丸み");
+  assert.equal(await page.textContent("#backgroundRadiusValue"), "24");
+  assert.equal(await plus.isDisabled(), true);
+  await minus.evaluate(el => el.click());
+  assert.deepEqual(await page.evaluate(() => window.events
+    .filter(event => event.type === "subtitleBackgroundRadiusDelta").map(event => event.value)), [2, -2]);
+});

@@ -2481,4 +2481,5 @@
     <string name="stream_info_server">Poslužitelj</string>
     <string name="player_android_libmpv_output_gpu_next_desc">Moderan libmpv renderer s kvalitetnijom obradom.</string>
     <string name="player_android_libmpv_output_gpu_desc">Kompatibilnostni renderer za uređaje s problemima s GPU next.</string>
+    <string name="subtitle_background_roundness">Zaobljenost kutova</string>
 </resources>

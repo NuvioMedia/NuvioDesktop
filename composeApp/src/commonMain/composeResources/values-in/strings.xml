@@ -1500,4 +1500,5 @@
     <string name="stream_info_player_engine">Mesin Pemutar</string>
     <string name="player_android_libmpv_output_gpu_next_desc">Renderer libmpv modern dengan pemrosesan berkualitas lebih tinggi.</string>
     <string name="player_android_libmpv_output_gpu_desc">Renderer kompatibilitas untuk perangkat yang bermasalah dengan GPU next.</string>
+    <string name="subtitle_background_roundness">Kelengkungan sudut</string>
 </resources>

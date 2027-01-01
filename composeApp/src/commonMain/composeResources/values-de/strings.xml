@@ -1279,4 +1279,5 @@
     <string name="stream_info_player_engine">Player Engine</string>
     <string name="player_android_libmpv_output_gpu_next_desc">Moderner libmpv-Renderer mit hochwertigerer Verarbeitung.</string>
     <string name="player_android_libmpv_output_gpu_desc">Kompatibilitäts-Renderer für Geräte mit Problemen bei GPU next.</string>
+    <string name="subtitle_background_roundness">Eckenrundung</string>
 </resources>

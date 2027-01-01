@@ -222,6 +222,7 @@ data class PlayerControlsState(
     val fontLabel: String = "Font",
     val backgroundColorLabel: String = "Background Color",
     val backgroundOpacityLabel: String = "Background opacity",
+    val backgroundRoundnessLabel: String = "Corner roundness",
     val fontImportLabel: String = "Import font",
     val fontImportHint: String = "",
     val fontImportError: String = "",

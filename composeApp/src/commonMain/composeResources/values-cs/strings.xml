@@ -2301,4 +2301,5 @@
     <string name="stream_info_player_engine">Engine přehrávače</string>
     <string name="player_android_libmpv_output_gpu_next_desc">Moderní renderer libmpv s kvalitnějším zpracováním.</string>
     <string name="player_android_libmpv_output_gpu_desc">Kompatibilní renderer pro zařízení s problémy s GPU next.</string>
+    <string name="subtitle_background_roundness">Zaoblení rohů</string>
 </resources>
