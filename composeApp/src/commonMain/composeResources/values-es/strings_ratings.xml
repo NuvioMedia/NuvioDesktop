@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rating_rate">Valorar</string>
+    <string name="rating_your_rating">Tu valoración</string>
+    <string name="rating_rate_episode">Valorar episodio</string>
+    <string name="rating_rated">Valorado con %1$s/10</string>
+    <string name="rating_value">%1$s de 10</string>
+    <string name="rating_syncs_to">Se sincroniza con %1$s</string>
+    <string name="rating_saved">Valoración guardada</string>
+    <string name="rating_removed">Valoración eliminada</string>
+    <string name="rating_failed">No se ha podido actualizar tu valoración en %1$s</string>
+    <string name="settings_tracking_ratings">Valoraciones</string>
+    <string name="settings_tracking_ratings_description">Dónde se guardan y desde dónde se muestran tus valoraciones</string>
+    <string name="settings_tracking_ratings_picker_subtitle">Valora títulos desde su ficha. Tus valoraciones se guardan en el servicio que elijas y se muestran desde él.</string>
+    <string name="settings_tracking_ratings_off_description">Oculta el botón de valorar.</string>
+    <string name="settings_tracking_ratings_simkl_description">Valora películas y series. Si valoras un título que no está en tus listas de Simkl, se añade a ellas.</string>
+    <string name="settings_tracking_ratings_mdblist_description">Valora películas, series y episodios.</string>
+    <string name="settings_tracking_ratings_trakt_description">Valora películas, series y episodios.</string>
+</resources>

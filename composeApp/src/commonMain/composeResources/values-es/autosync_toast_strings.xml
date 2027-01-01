@@ -1,4 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="autosync_label_synced">Sincronizado automáticamente</string>
+    <string name="autosync_status_title">Estado de la sincronización automática</string>
+    <string name="autosync_status_synced">Sincronizados</string>
+    <string name="autosync_status_not_needed">No es necesaria</string>
+    <string name="autosync_status_in_progress">En curso</string>
+    <string name="autosync_status_no_fit">Puede que no coincidan</string>
+    <string name="autosync_status_no_reference">Sin subtítulos incrustados</string>
+    <string name="autosync_status_failed">Ha fallado</string>
+    <string name="autosync_status_disabled">Desactivada</string>
+    <string name="subtitle_sync_panel_title">Sincronización de subtítulos</string>
+    <string name="subtitle_sync_force_audio">Sincronizar con el audio</string>
+    <string name="subtitle_sync_force_audio_desc">Ignora los subtítulos incrustados y ajusta este subtítulo a los diálogos</string>
+    <string name="subtitle_sync_use_embedded">Sincronizar con los subtítulos incrustados</string>
+    <string name="subtitle_sync_use_embedded_desc">Vuelve a los tiempos ajustados con los subtítulos del vídeo</string>
+    <string name="subtitle_sync_disable">Desactivar sincronización automática</string>
+    <string name="subtitle_sync_disable_desc">Muestra este subtítulo con sus tiempos originales</string>
+    <string name="subtitle_sync_enable">Activar sincronización automática</string>
+    <string name="subtitle_sync_enable_desc">Vuelve a sincronizar este subtítulo</string>
+    <string name="subtitle_sync_stat_source">Sincronizado con</string>
+    <string name="subtitle_sync_source_embedded">Subtítulos incrustados</string>
+    <string name="subtitle_sync_source_audio">Audio</string>
+    <string name="subtitle_sync_stat_offset">Desplazamiento actual</string>
+    <string name="subtitle_sync_stat_offset_kept">Desplazamiento medido (no aplicado)</string>
+    <string name="subtitle_sync_stat_speed">Corrección de velocidad</string>
+    <string name="subtitle_sync_stat_segments">Partes con distinto desplazamiento</string>
+    <string name="subtitle_sync_stat_coverage">Líneas coincidentes</string>
+    <string name="subtitle_sync_stat_user_delay">Tu retardo</string>
+    <string name="player_subtitles_turned_on">Subtítulos activados</string>
+    <string name="player_subtitles_turned_off">Subtítulos desactivados</string>
 </resources>
