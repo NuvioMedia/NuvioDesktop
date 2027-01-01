@@ -1262,6 +1262,9 @@ tasks.withType<JavaExec>().matching { it.name == "desktopRun" }.configureEach {
 tasks.withType<org.gradle.api.tasks.testing.Test>().matching { it.name == "desktopTest" }.configureEach {
     javaLauncher.set(desktopLauncher)
     jvmArgs("--add-opens=java.desktop/java.awt.event=ALL-UNNAMED")
+    // Tests assert on English strings, so do not inherit the machine locale.
+    systemProperty("user.language", "en")
+    systemProperty("user.country", "US")
     doFirst {
         val profile = Files.createTempDirectory(temporaryDir.toPath(), "profile-").toFile()
         systemProperty("user.home", profile.absolutePath)
