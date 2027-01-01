@@ -31,6 +31,17 @@ function Assert-Preserved($Files) {
     }
 }
 
+function Assert-UrlHandlers($Expected) {
+    foreach ($scheme in 'nuvio', 'stremio') {
+        $class = "HKLM:\SOFTWARE\Classes\$scheme"
+        $command = if (Test-Path -LiteralPath $class) { (Get-Item -LiteralPath "$class\shell\open\command").GetValue('') }
+        if ($command -cne $Expected) { throw "Unexpected $scheme link handler: $command" }
+        if ($Expected -and (Get-Item -LiteralPath $class).GetValue('URL Protocol') -cne '') {
+            throw "$scheme is not registered as a URL protocol"
+        }
+    }
+}
+
 function Test-BlockedUpgrade($Version) {
     $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey(
         "$subkey\$Version",
@@ -124,6 +135,7 @@ foreach ($version in '1.1.1', '1.1.44') {
     if ((Test-Path "$previous\app\legacy.jar") -or !(Test-Path "$target\Nuvio.exe")) {
         throw 'Upgrade did not replace the previous application'
     }
+    Assert-UrlHandlers "`"$target\Nuvio.exe`" `"%1`""
     $shortcuts = @(Get-Shortcuts)
     if ($shortcuts.Count -ne 2) { throw "Expected 2 shortcuts after the upgrade, got $($shortcuts.Count)" }
     foreach ($path in $shortcuts) {
@@ -137,5 +149,6 @@ foreach ($version in '1.1.1', '1.1.44') {
     Invoke-Installer /x $Msi "remove-$version"
     Assert-Preserved ($files + $extra)
     if (Test-Path "$target\Nuvio.exe") { throw 'Uninstall left the application installed' }
+    Assert-UrlHandlers $null
     Write-Host "Upgrade and uninstall from $version preserved all unrelated files"
 }
