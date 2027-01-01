@@ -111,6 +111,13 @@ struct Player {
     int snapStill = 0;          // consecutive snapshots identical to the last pushed one
     int snapSkip = 0;           // composite ticks left before the next request while still
     bool overlayDirtyReported = false;
+    // The last dirty report said no transition or animation was running (see
+    // onOverlayDirty). wakeSeq counts wakes, snapWakeSeq is its value when the
+    // in-flight snapshot was requested: a snapshot requested after the last wake
+    // of a settled page is its final frame.
+    bool overlaySettled = false;
+    uint64_t wakeSeq = 0;
+    uint64_t snapWakeSeq = 0;
     std::string lastUpdateJs;
     // Controls-state payload buffering (macOS/Windows parity): the first
     // updateControls arrives before the page defines window.playerControls, so a
@@ -438,9 +445,11 @@ void onControlsEval(GObject *src, GAsyncResult *res, gpointer data) {
 // Deliver the pending controls payload, probing for window.playerControls so a
 // too-early push is detected and retried instead of silently short-circuited.
 // GTK thread only.
-void wakeSnapshots(Player *player) {
+void wakeSnapshots(Player *player, bool keepSettled = false) {
     player->snapStill = 0;
     player->snapSkip = 0;
+    player->wakeSeq++;
+    if (!keepSettled) player->overlaySettled = false;
 }
 
 void flushControlsJson(Player *player) {
@@ -566,7 +575,9 @@ void onPlayerMessage(WebKitUserContentManager *, WebKitJavascriptResult *js, gpo
     // chrome faded out; every other event (cursor/keep-visible/toggle/...) means
     // it is up. cursorActivity also arrives while hidden (mouse woke the UI) and
     // must re-activate compositing so the fade-in is actually shown.
-    if (type) wakeSnapshots(player);
+    // Whatever the message changes on the page arrives as its own dirty report,
+    // which says whether it has settled, so the message leaves that state alone.
+    if (type) wakeSnapshots(player, true);
     if (type) player->lastUpdateJs.clear();
     if (type) {
         if (strcmp(type, "setPlaybackState") == 0 ||
@@ -612,11 +623,15 @@ void onPlayerMessage(WebKitUserContentManager *, WebKitJavascriptResult *js, gpo
     if (valV) g_object_unref(valV);
 }
 
-void onOverlayDirty(WebKitUserContentManager *, WebKitJavascriptResult *, gpointer data) {
+void onOverlayDirty(WebKitUserContentManager *, WebKitJavascriptResult *js, gpointer data) {
     auto *player = static_cast<Player *>(data);
     if (!playerAlive(player)) return;
     player->overlayDirtyReported = true;
     wakeSnapshots(player);
+    // 1: no CSS transition or animation was running, so the next snapshot shows
+    // the final frame. 0 (or an older page): confirm still frames as before.
+    JSCValue *v = webkit_javascript_result_get_js_value(js);
+    player->overlaySettled = v && jsc_value_is_number(v) && jsc_value_to_int32(v) == 1;
 }
 
 // The overlay toplevel is a child of the AWT canvas at the X level, and player
@@ -764,6 +779,9 @@ void presentOverlaySurface(Player *player, cairo_surface_t *surf) {
         }
     }
     cairo_surface_flush(surf);
+    // Each snapshot repaints the whole page in the web process. Once a settled
+    // page's final frame is in, skip the identical frames that would confirm it.
+    const bool settled = player->overlaySettled && player->snapWakeSeq == player->wakeSeq;
     cairo_surface_t *cur = player->snapSurf;
     if (cur && player->overlayPushed &&
         cairo_image_surface_get_width(cur) == width &&
@@ -773,6 +791,7 @@ void presentOverlaySurface(Player *player, cairo_surface_t *surf) {
                (size_t)cairo_image_surface_get_stride(surf) * height) == 0) {
         cairo_surface_destroy(surf);
         if (player->snapStill < 1000) player->snapStill++;
+        if (settled) player->snapStill = std::max(player->snapStill, 3);
         if (player->snapStill >= 3) {
             player->snapSkip = player->overlayDirtyReported
                                    ? std::min(player->snapStill * 8, kDirtyReportedSnapSkipTicks)
@@ -815,6 +834,10 @@ void presentOverlaySurface(Player *player, cairo_surface_t *surf) {
     if (player->snapSurfPrev) cairo_surface_destroy(player->snapSurfPrev);
     player->snapSurfPrev = player->snapSurf;
     player->snapSurf = surf;
+    if (settled) {
+        player->snapStill = 3;
+        player->snapSkip = std::min(player->snapStill * 8, kDirtyReportedSnapSkipTicks);
+    }
 }
 
 // Snapshot the controls page (premultiplied BGRA with real alpha) and hand it
@@ -925,6 +948,7 @@ void compositeOverlay(Player *player) {
         } else {
             player->snapInFlight = true;
             player->snapWaitTicks = 0;
+            player->snapWakeSeq = player->wakeSeq;
             if (!player->snapCancel) player->snapCancel = g_cancellable_new();
             webkit_web_view_get_snapshot(player->webview, WEBKIT_SNAPSHOT_REGION_VISIBLE,
                                          WEBKIT_SNAPSHOT_OPTIONS_TRANSPARENT_BACKGROUND,

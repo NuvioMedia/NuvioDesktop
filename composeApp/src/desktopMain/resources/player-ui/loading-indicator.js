@@ -68,6 +68,9 @@
     document.addEventListener("visibilitychange", updateAnimation);
 
     return {
+      get animating() {
+        return animation !== null;
+      },
       setActive(value) {
         active = value;
         updateAnimation();

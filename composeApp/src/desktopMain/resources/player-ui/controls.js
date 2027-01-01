@@ -4647,12 +4647,19 @@ document.addEventListener("keydown", event => {
 const overlayDirtyBridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.overlayDirty;
 if (overlayDirtyBridge) {
   let overlayDirtyQueued = false;
+  // 1 when no CSS transition or animation is running and no canvas spinner is drawing:
+  // the next snapshot is then the final frame, and the bridge need not take more to
+  // confirm it. Each snapshot repaints the whole page in software.
+  const overlaySettled = () => typeof document.getAnimations === "function" &&
+    !openingLoadingIndicator.animating &&
+    !bufferingLoadingIndicator.animating &&
+    !document.getAnimations().some(animation => animation.playState === "running");
   const markOverlayDirty = () => {
     if (overlayDirtyQueued) return;
     overlayDirtyQueued = true;
     window.setTimeout(() => {
       overlayDirtyQueued = false;
-      overlayDirtyBridge.postMessage(0);
+      overlayDirtyBridge.postMessage(overlaySettled() ? 1 : 0);
     }, 0);
   };
   const isOverlayMutationVisible = record => {
