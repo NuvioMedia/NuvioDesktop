@@ -81,6 +81,9 @@ const chaptersButton = document.getElementById("chaptersButton");
 const chaptersLabel = document.getElementById("chaptersLabel");
 const chapterTitle = document.getElementById("chapterTitle");
 const chapterMarks = document.getElementById("chapterMarks");
+const seekPreview = document.getElementById("seekPreview");
+const seekPreviewImage = document.getElementById("seekPreviewImage");
+const seekPreviewTime = document.getElementById("seekPreviewTime");
 const chaptersModal = document.getElementById("chaptersModal");
 const streamInfoButton = document.getElementById("streamInfoButton");
 const streamInfoLabel = document.getElementById("streamInfoLabel");
@@ -3714,12 +3717,209 @@ const resetDismissedNextEpisodeCard = () => {
 nextEpisodeCard.addEventListener("pointerup", checkNextEpisodeCardClickType);
 nextEpisodeCard.addEventListener("pointercancel", checkNextEpisodeCardClickType);
 
+const seekPreviewCache = new Map();
+const seekPreviewMaxCachedEntries = 160;
+const seekPreviewBucketMs = 1000;
+const seekPreviewAnchorGapPx = 12;
+let seekPreviewVisible = false;
+let seekPreviewHovering = false;
+let seekPreviewPointerDown = false;
+let seekPreviewPointerType = "";
+let seekPreviewBucket = -1;
+let seekPreviewLastRequestedBucket = -1;
+
+const seekPreviewBucketFor = positionMs => {
+  if (!(positionMs > 0)) return 0;
+  return Math.floor(positionMs / seekPreviewBucketMs) * seekPreviewBucketMs;
+};
+
+const seekPreviewDurationMs = () => Math.max(0, Number(state.durationMs) || 0);
+
+const cacheSeekPreview = (bucket, image) => {
+  if (seekPreviewCache.has(bucket)) seekPreviewCache.delete(bucket);
+  seekPreviewCache.set(bucket, image);
+  while (seekPreviewCache.size > seekPreviewMaxCachedEntries) {
+    const oldest = seekPreviewCache.keys().next().value;
+    if (oldest === undefined) break;
+    seekPreviewCache.delete(oldest);
+  }
+};
+
+const applySeekPreviewBucket = (bucket, image) => {
+  if (!seekPreviewVisible || seekPreviewBucket !== bucket) return;
+  seekPreview.classList.remove("loading");
+  if (image) {
+    seekPreviewImage.src = image;
+    seekPreview.classList.add("has-image");
+  } else {
+    seekPreviewImage.removeAttribute("src");
+    seekPreview.classList.remove("has-image");
+  }
+};
+
+window.playerSeekPreview = preview => {
+  if (!preview || typeof preview !== "object") return;
+  const bucket = Number(preview.bucketMs);
+  if (!Number.isFinite(bucket)) return;
+  const image = typeof preview.image === "string" ? preview.image : "";
+  cacheSeekPreview(bucket, image);
+  if (seekPreviewVisible && seekPreviewBucket === bucket) {
+    applySeekPreviewBucket(bucket, image);
+  }
+};
+
+const positionSeekPreview = fraction => {
+  if (!seekPreviewVisible) return;
+  const container = seekPreview.parentElement;
+  if (!container) return;
+  const seekRect = seek.getBoundingClientRect();
+  const containerRect = container.getBoundingClientRect();
+  if (seekRect.width <= 0) return;
+  const clamped = Math.max(0, Math.min(1, fraction));
+  const anchorX = seekRect.left - containerRect.left + clamped * seekRect.width;
+  const previewWidth = seekPreview.offsetWidth || 160;
+  const previewHeight = seekPreview.offsetHeight || 120;
+  const maxLeft = Math.max(0, containerRect.width - previewWidth);
+  const left = Math.max(0, Math.min(maxLeft, anchorX - previewWidth / 2));
+  const seekTop = seekRect.top - containerRect.top;
+  const top = seekTop - previewHeight - seekPreviewAnchorGapPx;
+  seekPreview.style.left = `${Math.round(left)}px`;
+  seekPreview.style.top = `${Math.round(top)}px`;
+};
+
+const showSeekPreviewAt = (fraction, positionMs) => {
+  const durationMs = seekPreviewDurationMs();
+  if (durationMs <= 0) return;
+  const clampedFraction = Math.max(0, Math.min(1, fraction));
+  const clampedMs = Math.max(0, Math.min(durationMs, positionMs));
+  const bucket = seekPreviewBucketFor(clampedMs);
+  const bucketChanged = !seekPreviewVisible || seekPreviewBucket !== bucket;
+  seekPreviewVisible = true;
+  seekPreviewBucket = bucket;
+  seekPreview.classList.add("visible");
+  seekPreview.setAttribute("aria-hidden", "false");
+  positionSeekPreview(clampedFraction);
+  setText(seekPreviewTime, formatTime(clampedMs));
+  if (!bucketChanged) return;
+  if (seekPreviewCache.has(bucket)) {
+    applySeekPreviewBucket(bucket, seekPreviewCache.get(bucket));
+    return;
+  }
+  seekPreview.classList.add("loading");
+  seekPreviewImage.removeAttribute("src");
+  seekPreview.classList.remove("has-image");
+  if (seekPreviewLastRequestedBucket !== bucket) {
+    seekPreviewLastRequestedBucket = bucket;
+    send("scrubPreview", Math.round(clampedMs));
+  }
+};
+
+const hideSeekPreview = () => {
+  if (!seekPreviewVisible) {
+    seekPreview.classList.remove("visible", "loading");
+    return;
+  }
+  seekPreviewVisible = false;
+  seekPreviewBucket = -1;
+  seekPreview.classList.remove("visible", "loading");
+  seekPreview.setAttribute("aria-hidden", "true");
+};
+
+const seekPreviewFractionFromClientX = clientX => {
+  const rect = seek.getBoundingClientRect();
+  if (rect.width <= 0) return 0;
+  return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+};
+
+const seekPreviewPointerInsideSeek = event => {
+  if (!event || typeof event.clientX !== "number" || typeof event.clientY !== "number") return false;
+  const rect = seek.getBoundingClientRect();
+  if (rect.width <= 0) return false;
+  return event.clientX >= rect.left && event.clientX <= rect.right &&
+    event.clientY >= rect.top - 8 && event.clientY <= rect.bottom + 8;
+};
+
+const updateSeekPreviewFromPointer = event => {
+  const durationMs = seekPreviewDurationMs();
+  if (durationMs <= 0) return;
+  const fraction = seekPreviewFractionFromClientX(event.clientX);
+  showSeekPreviewAt(fraction, fraction * durationMs);
+};
+
+const updateSeekPreviewFromRange = () => {
+  const durationMs = seekPreviewDurationMs();
+  if (durationMs <= 0) return;
+  const fraction = Math.max(0, Math.min(1, Number(seek.value) / 1000));
+  showSeekPreviewAt(fraction, fraction * durationMs);
+};
+
+seek.addEventListener("pointerenter", event => {
+  if (event.pointerType === "touch") return;
+  seekPreviewHovering = true;
+  if (event.pointerType) seekPreviewPointerType = event.pointerType;
+  updateSeekPreviewFromPointer(event);
+});
+
+seek.addEventListener("pointermove", event => {
+  if (event.pointerType === "touch") {
+    if (seekPreviewPointerDown) updateSeekPreviewFromRange();
+    return;
+  }
+  seekPreviewHovering = !seekPreviewPointerDown || seekPreviewPointerInsideSeek(event);
+  if (event.pointerType) seekPreviewPointerType = event.pointerType;
+  updateSeekPreviewFromPointer(event);
+});
+
+seek.addEventListener("pointerdown", event => {
+  if (event.pointerType !== "touch" && event.button !== 0) return;
+  seekPreviewPointerDown = true;
+  seekPreviewPointerType = event.pointerType || "mouse";
+  if (seekPreviewPointerType === "touch") {
+    updateSeekPreviewFromRange();
+  } else {
+    seekPreviewHovering = true;
+    updateSeekPreviewFromPointer(event);
+  }
+});
+
+seek.addEventListener("pointerleave", event => {
+  if (event.pointerType === "touch") return;
+  seekPreviewHovering = false;
+  if (!seekPreviewPointerDown) hideSeekPreview();
+});
+
+seek.addEventListener("pointerup", event => {
+  if (!seekPreviewPointerDown) return;
+  seekPreviewPointerDown = false;
+  const isTouch = event.pointerType === "touch" || seekPreviewPointerType === "touch";
+  if (isTouch || !seekPreviewPointerInsideSeek(event)) {
+    seekPreviewHovering = false;
+    hideSeekPreview();
+  } else {
+    seekPreviewHovering = true;
+    updateSeekPreviewFromPointer(event);
+  }
+});
+
+seek.addEventListener("pointercancel", () => {
+  seekPreviewPointerDown = false;
+  seekPreviewHovering = false;
+  hideSeekPreview();
+});
+
+window.addEventListener("blur", () => {
+  seekPreviewPointerDown = false;
+  seekPreviewHovering = false;
+  hideSeekPreview();
+});
+
 seek.addEventListener("input", () => {
   noteChromeActivity();
   isScrubbing = true;
   scrubPositionMs = rangePositionMs();
   setProgress(scrubPositionMs, state.durationMs, state.bufferedPositionMs);
   send("scrubChange", scrubPositionMs);
+  if (seekPreviewPointerDown) updateSeekPreviewFromRange();
 });
 
 seek.addEventListener("change", () => {
@@ -3729,6 +3929,9 @@ seek.addEventListener("change", () => {
   send("scrubFinish", scrubPositionMs);
   state.positionMs = scrubPositionMs;
   render();
+  if (seekPreviewPointerDown && seekPreviewPointerType === "touch") {
+    hideSeekPreview();
+  }
 });
 
 volumeSlider.addEventListener("input", event => {

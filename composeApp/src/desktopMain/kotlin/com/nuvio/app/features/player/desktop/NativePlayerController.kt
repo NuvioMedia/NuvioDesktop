@@ -130,6 +130,11 @@ internal class NativePlayerController(
     private var pendingSubtitleStyle: SubtitleStyleState? = null
     private var pendingUseLibass: Boolean = false
     private var lastSentControlsStructureKey: NativeControlsStructureKey? = null
+    private val seekPreviewJson = Json
+    private val seekPreviewGenerator = DesktopSeekPreviewGenerator(::deliverSeekPreview)
+    private var seekPreviewEpoch: Long = 0L
+    private var seekPreviewSource: SeekThumbnailSource? = null
+    private var seekPreviewClosed: Boolean = false
     private var onAction: (PlayerControlsAction) -> Boolean = { false }
     private var onEvent: (String, Double) -> Boolean = { _, _ -> false }
     private var onScrubChange: (Long) -> Boolean = { false }
@@ -417,6 +422,17 @@ internal class NativePlayerController(
                     val accepted = synchronized(lifecycleLock) {
                         if (!releaseRequested && terminalReleaseFailure == null && pendingSource === pending) {
                             handle = created
+                            if (!seekPreviewClosed) {
+                                val nextPreviewEpoch = seekPreviewEpoch + 1L
+                                seekPreviewEpoch = nextPreviewEpoch
+                                seekPreviewSource = SeekThumbnailSource(
+                                    sourceUrl = resolvedSource,
+                                    headerLines = pending.headerLines,
+                                    lavfOptions = pending.lavfOptions,
+                                    decoderPriority = pending.decoderPriority,
+                                )
+                                seekPreviewGenerator.invalidate(nextPreviewEpoch)
+                            }
                             if (pending.disableAudio) {
                                 runCatching { NativePlayerBridge.selectAudioTrack(created, -1) }
                             }
@@ -451,6 +467,7 @@ internal class NativePlayerController(
                         DesktopPlayerPictureInPicture.onSurfaceCreated(this)
                         applyRememberedVolume()
                         updateControls(controlsState)
+                        prewarmSeekPreview(pending.initialPositionMs)
                         setResizeMode(rememberedResizeMode)
                         if (currentNowPlayingTitle.isNotEmpty() || currentArtworkUrl.isNotEmpty()) {
                             setNowPlayingMetadata(currentNowPlayingTitle, currentNowPlayingSubtitle, currentArtworkUrl)
@@ -676,6 +693,10 @@ internal class NativePlayerController(
                 if (!scrubHandled) {
                     seekTo(value.toLong())
                 }
+            }
+            "scrubPreview" -> {
+                requestSeekPreview(value.toLong())
+                return
             }
             "toggleFullscreen" -> {
                 if (onEvent(type, value)) 
@@ -980,6 +1001,10 @@ internal class NativePlayerController(
         if (!accepted) return
         host.onPeerReady = null
         disposePlayerHandle()
+        synchronized(lifecycleLock) {
+            invalidateSeekPreviewLocked()
+        }
+        seekPreviewGenerator.close()
     }
 
     private fun cancelPendingAttachment() {
@@ -996,6 +1021,73 @@ internal class NativePlayerController(
         onEvent = { _, _ -> false }
         onScrubChange = { false }
         onScrubFinished = { false }
+        synchronized(lifecycleLock) {
+            invalidateSeekPreviewLocked()
+        }
+        seekPreviewGenerator.close()
+    }
+
+    private fun invalidateSeekPreviewLocked() {
+        if (seekPreviewClosed) return
+        seekPreviewClosed = true
+        seekPreviewEpoch += 1L
+        seekPreviewSource = null
+        seekPreviewGenerator.invalidate(seekPreviewEpoch)
+    }
+
+    private fun clearSeekPreviewSourceLocked() {
+        if (seekPreviewClosed) return
+        seekPreviewEpoch += 1L
+        seekPreviewSource = null
+        seekPreviewGenerator.invalidate(seekPreviewEpoch)
+    }
+
+    private fun requestSeekPreview(positionMs: Long) {
+        if (positionMs < 0L || releaseRequested) return
+        val epoch: Long
+        val source: SeekThumbnailSource
+        synchronized(lifecycleLock) {
+            if (releaseRequested || seekPreviewClosed || handle == 0L) return
+            source = seekPreviewSource ?: return
+            epoch = seekPreviewEpoch
+        }
+        seekPreviewGenerator.submit(epoch, source, positionMs)
+    }
+
+    private fun prewarmSeekPreview(fallbackPositionMs: Long) {
+        if (releaseRequested) return
+        val epoch: Long
+        val source: SeekThumbnailSource
+        val positionMs: Long
+        synchronized(lifecycleLock) {
+            if (releaseRequested || seekPreviewClosed || handle == 0L) return
+            source = seekPreviewSource ?: return
+            epoch = seekPreviewEpoch
+            positionMs = controlsState.positionMs
+                .takeIf { it > 0L }
+                ?: fallbackPositionMs.coerceAtLeast(0L)
+        }
+        seekPreviewGenerator.prewarm(epoch, source, positionMs)
+    }
+
+    private fun deliverSeekPreview(epoch: Long, bucketMs: Long, timeMs: Long, image: String) {
+        if (releaseRequested) return
+        val payload = runCatching {
+            seekPreviewJson.encodeToString(
+                SeekPreviewPayload.serializer(),
+                SeekPreviewPayload(bucketMs = bucketMs, timeMs = timeMs, image = image),
+            )
+        }.getOrNull() ?: return
+        SwingUtilities.invokeLater {
+            if (releaseRequested) return@invokeLater
+            val current: Long
+            synchronized(lifecycleLock) {
+                if (epoch != seekPreviewEpoch || handle == 0L) return@invokeLater
+                current = handle
+            }
+            runCatching { NativePlayerBridge.sendSeekPreview(current, payload) }
+                .onFailure { error -> log.w(error) { "seek preview delivery failed handle=$current" } }
+        }
     }
 
     private fun awaitInFlightCreates() {
@@ -1047,6 +1139,7 @@ internal class NativePlayerController(
         val current = handle
         handle = 0L
         lastSentControlsStructureKey = null
+        clearSeekPreviewSourceLocked()
         current
     }
 
@@ -1081,6 +1174,7 @@ internal class NativePlayerController(
             if (current == 0L) return
             handle = 0L
             lastSentControlsStructureKey = null
+            clearSeekPreviewSourceLocked()
             // Register and start teardown atomically so terminal release cannot sample an empty
             // worker slot between detaching the handle and starting native disposal.
             startTrackedDisposeLocked(current)
@@ -1357,6 +1451,7 @@ private fun String.toPlaybackLogKey(): String {
 
 private fun String.shouldLogNativeControlEvent(): Boolean {
     val normalized = lowercase()
+    if (normalized == "scrubpreview") return false
     return normalized.contains("audio") ||
         normalized.contains("subtitle") ||
         normalized.contains("speed") ||

@@ -15,8 +15,10 @@
 #include <mpv/render_gl.h>
 
 #include <atomic>
+#include <chrono>
 #include <clocale>
 #include <cmath>
+#include <cstdio>
 #include <dlfcn.h>
 #include <mutex>
 #include <string>
@@ -143,6 +145,7 @@ static jstring javaStringFromNSString(JNIEnv *env, NSString *value) {
                         logMethod:(jmethodID)logMethod;
 - (void)shutdown;
 - (void)updateControlsJson:(NSString *)controlsJson;
+- (void)sendSeekPreviewJson:(NSString *)payloadJson;
 - (void)requestFocus;
 - (void)beginWindowDrag;
 - (void)reparentSurfaceToHostView:(NSView *)hostView;
@@ -1098,6 +1101,219 @@ static NSString *javaScriptStringLiteral(NSString *value) {
 
 static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *value) {
     mpv_set_option_string(mpv, name, value);
+}
+
+// ---- Seek-bar preview thumbnailer ---------------------------------------
+// A separate, headless libmpv instance renders one frame at a requested
+// timestamp through the software render API. The main playback player is never
+// seeked or paused for previews.
+
+struct SeekThumbnailer {
+    mpv_handle *mpv = nullptr;
+    mpv_render_context *renderContext = nullptr;
+    std::atomic<int> frameSequence{0};
+    std::vector<unsigned char> pixels;
+    bool loaded = false;
+};
+
+static void seekThumbnailerUpdateCallback(void *context) {
+    static_cast<SeekThumbnailer *>(context)->frameSequence.fetch_add(1, std::memory_order_relaxed);
+}
+
+static double seekThumbnailerNowMs() {
+    return std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now().time_since_epoch()
+    ).count();
+}
+
+static void seekThumbnailerDispose(SeekThumbnailer *thumbnailer) {
+    if (!thumbnailer) return;
+    if (thumbnailer->renderContext) {
+        mpv_render_context_free(thumbnailer->renderContext);
+        thumbnailer->renderContext = nullptr;
+    }
+    if (thumbnailer->mpv) {
+        mpv_terminate_destroy(thumbnailer->mpv);
+        thumbnailer->mpv = nullptr;
+    }
+    delete thumbnailer;
+}
+
+static SeekThumbnailer *seekThumbnailerCreate(
+    const std::string &sourceUrl,
+    const std::vector<std::string> &headerLines,
+    const std::string &lavfOptions
+) {
+    setlocale(LC_NUMERIC, "C");
+    auto *thumbnailer = new SeekThumbnailer();
+    thumbnailer->mpv = mpv_create();
+    if (!thumbnailer->mpv) {
+        delete thumbnailer;
+        return nullptr;
+    }
+    mpv_handle *mpv = thumbnailer->mpv;
+    setMpvOptionString(mpv, "config", "no");
+    setMpvOptionString(mpv, "osc", "no");
+    setMpvOptionString(mpv, "load-scripts", "no");
+    setMpvOptionString(mpv, "input-default-bindings", "no");
+    setMpvOptionString(mpv, "input-vo-keyboard", "no");
+    setMpvOptionString(mpv, "terminal", "no");
+    setMpvOptionString(mpv, "msg-level", "all=no");
+    setMpvOptionString(mpv, "vo", "libmpv");
+    setMpvOptionString(mpv, "ao", "null");
+    setMpvOptionString(mpv, "audio", "no");
+    setMpvOptionString(mpv, "sub", "no");
+    setMpvOptionString(mpv, "osd-level", "0");
+    setMpvOptionString(mpv, "pause", "yes");
+    setMpvOptionString(mpv, "keep-open", "always");
+    setMpvOptionString(mpv, "hr-seek", "yes");
+    setMpvOptionString(mpv, "idle", "yes");
+    setMpvOptionString(mpv, "hwdec", "no");
+    setMpvOptionString(mpv, "vd-lavc-threads", "2");
+    setMpvOptionString(mpv, "vd-lavc-skiploopfilter", "all");
+    setMpvOptionString(mpv, "vd-lavc-software-fallback", "yes");
+    setMpvOptionString(mpv, "demuxer-readahead-secs", "0");
+    setMpvOptionString(mpv, "demuxer-max-bytes", "8MiB");
+    setMpvOptionString(mpv, "demuxer-max-back-bytes", "4MiB");
+    setMpvOptionString(mpv, "autocreate-playlist", "no");
+    setMpvOptionString(mpv, "autoload-files", "no");
+    setMpvOptionString(mpv, "ytdl", "no");
+    setMpvOptionString(mpv, "video-timing-offset", "0");
+    setMpvOptionString(
+        mpv,
+        "stream-lavf-o",
+        "reconnect=1,reconnect_on_network_error=1,reconnect_on_http_error=%23%408,429,500,502,503,504,reconnect_delay_max=15"
+    );
+    if (!headerLines.empty()) {
+        std::string headers;
+        for (size_t index = 0; index < headerLines.size(); index++) {
+            if (index > 0) headers.push_back(',');
+            for (char c : headerLines[index]) {
+                if (c == '\\' || c == ',') headers.push_back('\\');
+                headers.push_back(c);
+            }
+        }
+        setMpvOptionString(mpv, "http-header-fields", headers.c_str());
+    }
+    if (!lavfOptions.empty()) {
+        setMpvOptionString(mpv, "demuxer-lavf-o", lavfOptions.c_str());
+    }
+    if (mpv_initialize(mpv) < 0) {
+        mpv_terminate_destroy(mpv);
+        delete thumbnailer;
+        return nullptr;
+    }
+    mpv_render_param createParams[] = {
+        {MPV_RENDER_PARAM_API_TYPE, (void *)MPV_RENDER_API_TYPE_SW},
+        {MPV_RENDER_PARAM_INVALID, nullptr},
+    };
+    if (mpv_render_context_create(&thumbnailer->renderContext, mpv, createParams) < 0) {
+        mpv_terminate_destroy(mpv);
+        delete thumbnailer;
+        return nullptr;
+    }
+    mpv_render_context_set_update_callback(
+        thumbnailer->renderContext,
+        seekThumbnailerUpdateCallback,
+        thumbnailer
+    );
+    const char *loadCommand[] = {"loadfile", sourceUrl.c_str(), "replace", nullptr};
+    if (mpv_command(mpv, loadCommand) < 0) {
+        seekThumbnailerDispose(thumbnailer);
+        return nullptr;
+    }
+    return thumbnailer;
+}
+
+static bool seekThumbnailerGrab(
+    SeekThumbnailer *thumbnailer,
+    long long positionMs,
+    int width,
+    int height,
+    bool exact
+) {
+    if (!thumbnailer || !thumbnailer->mpv || !thumbnailer->renderContext) return false;
+    if (width <= 0 || height <= 0 || width > 1024 || height > 1024) return false;
+    mpv_handle *mpv = thumbnailer->mpv;
+    if (!thumbnailer->loaded) {
+        double deadline = seekThumbnailerNowMs() + 15000.0;
+        while (seekThumbnailerNowMs() < deadline) {
+            mpv_event *event = mpv_wait_event(mpv, 0.02);
+            if (event->event_id == MPV_EVENT_FILE_LOADED) {
+                thumbnailer->loaded = true;
+                break;
+            }
+            if (event->event_id == MPV_EVENT_END_FILE || event->event_id == MPV_EVENT_SHUTDOWN) {
+                return false;
+            }
+        }
+        if (!thumbnailer->loaded) return false;
+    }
+    // Drop any events queued since the previous grab so an old restart cannot be mistaken for this seek's.
+    while (true) {
+        mpv_event *event = mpv_wait_event(mpv, 0.0);
+        if (event->event_id == MPV_EVENT_NONE) break;
+    }
+    char position[32];
+    double seconds = positionMs > 0 ? (double)positionMs / 1000.0 : 0.0;
+    snprintf(position, sizeof(position), "%.3f", seconds);
+    // Fast hovers seek to the nearest keyframe (much quicker on remote/P2P streams); once the
+    // pointer rests, the worker asks for an exact seek to refine the frame.
+    const char *seekCommand[] = {"seek", position, exact ? "absolute+exact" : "absolute+keyframes", nullptr};
+    if (mpv_command(mpv, seekCommand) < 0) return false;
+
+    bool restartSeen = false;
+    int sequenceAtRestart = 0;
+    int renderedWidth = 0;
+    int renderedHeight = 0;
+    double now = seekThumbnailerNowMs();
+    double deadline = now + 10000.0;
+    double restartFallbackAt = 0.0;
+    while (seekThumbnailerNowMs() < deadline) {
+        mpv_event *event = mpv_wait_event(mpv, 0.005);
+        if (event->event_id == MPV_EVENT_END_FILE || event->event_id == MPV_EVENT_SHUTDOWN) {
+            return false;
+        }
+        if (event->event_id == MPV_EVENT_PLAYBACK_RESTART && !restartSeen) {
+            restartSeen = true;
+            sequenceAtRestart = thumbnailer->frameSequence.load(std::memory_order_relaxed);
+            restartFallbackAt = seekThumbnailerNowMs() + 150.0;
+        }
+        if (!restartSeen) continue;
+        bool frameCallbackSeen = thumbnailer->frameSequence.load(std::memory_order_relaxed) > sequenceAtRestart;
+        bool renderFrame = false;
+        if (frameCallbackSeen) {
+            uint64_t flags = mpv_render_context_update(thumbnailer->renderContext);
+            renderFrame = (flags & MPV_RENDER_UPDATE_FRAME) != 0;
+        } else if (seekThumbnailerNowMs() >= restartFallbackAt) {
+            // Some seeks complete with the target frame already queued and no further update
+            // callback; render the current frame once the short callback grace period expires.
+            mpv_render_context_update(thumbnailer->renderContext);
+            renderFrame = true;
+        }
+        if (!renderFrame) continue;
+        size_t needed = (size_t)width * (size_t)height * 4;
+        if (thumbnailer->pixels.size() != needed) {
+            thumbnailer->pixels.assign(needed, 0);
+        }
+        size_t stride = (size_t)width * 4;
+        int renderSize[2] = {width, height};
+        char format[] = "bgra";
+        mpv_render_param renderParams[] = {
+            {MPV_RENDER_PARAM_SW_SIZE, renderSize},
+            {MPV_RENDER_PARAM_SW_FORMAT, format},
+            {MPV_RENDER_PARAM_SW_STRIDE, &stride},
+            {MPV_RENDER_PARAM_SW_POINTER, thumbnailer->pixels.data()},
+            {MPV_RENDER_PARAM_INVALID, nullptr},
+        };
+        if (mpv_render_context_render(thumbnailer->renderContext, renderParams) < 0) {
+            return false;
+        }
+        renderedWidth = width;
+        renderedHeight = height;
+        break;
+    }
+    return renderedWidth == width && renderedHeight == height;
 }
 
 @implementation MpvWebPlayer {
@@ -2124,6 +2340,22 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     }
     _pendingControlsJson = [controlsJson copy];
     [self flushPendingControlsJsonIfReady];
+}
+
+- (void)sendSeekPreviewJson:(NSString *)payloadJson {
+    if (!payloadJson) {
+        return;
+    }
+    NSString *literal = javaScriptStringLiteral(payloadJson);
+    NSString *script = [NSString stringWithFormat:
+        @"(function(){if(!window.playerSeekPreview)return 'missing';window.playerSeekPreview(JSON.parse(%@));return 'applied';})()",
+        literal];
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!self->_webView || !self->_controlsWebReady) {
+            return;
+        }
+        [self->_webView evaluateJavaScript:script completionHandler:nil];
+    });
 }
 
 - (void)flushPendingControlsJsonIfReady {
@@ -3529,6 +3761,83 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_updateControls(
     MpvWebPlayer *player = (__bridge MpvWebPlayer *)(void *)(intptr_t)handle;
     runOnMainAsync(^{
         [player updateControlsJson:[NSString stringWithUTF8String:controls.c_str()]];
+    });
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_createThumbnailer(
+    JNIEnv *env,
+    jobject /* bridge */,
+    jstring sourceUrl,
+    jobjectArray headerLines,
+    jstring lavfOptions,
+    jint /* decoderPriority */
+) {
+    std::string source = jstringToString(env, sourceUrl);
+    if (source.empty()) return 0;
+    std::string lavf = jstringToString(env, lavfOptions);
+    std::vector<std::string> headers;
+    if (headerLines) {
+        jsize count = env->GetArrayLength(headerLines);
+        headers.reserve((size_t)count);
+        for (jsize index = 0; index < count; index++) {
+            jstring line = (jstring)env->GetObjectArrayElement(headerLines, index);
+            std::string value = jstringToString(env, line);
+            if (!value.empty()) headers.push_back(value);
+            if (line) env->DeleteLocalRef(line);
+        }
+    }
+    SeekThumbnailer *thumbnailer = seekThumbnailerCreate(source, headers, lavf);
+    return (jlong)(intptr_t)thumbnailer;
+}
+
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_grabThumbnail(
+    JNIEnv *env,
+    jobject /* bridge */,
+    jlong handle,
+    jlong positionMs,
+    jint width,
+    jint height,
+    jboolean exact
+) {
+    if (handle == 0) return nullptr;
+    auto *thumbnailer = (SeekThumbnailer *)(intptr_t)handle;
+    if (!seekThumbnailerGrab(thumbnailer, positionMs, width, height, exact == JNI_TRUE)) {
+        return nullptr;
+    }
+    jsize size = (jsize)thumbnailer->pixels.size();
+    jbyteArray result = env->NewByteArray(size);
+    if (result && size > 0) {
+        env->SetByteArrayRegion(result, 0, size, reinterpret_cast<const jbyte *>(thumbnailer->pixels.data()));
+    }
+    return result;
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_disposeThumbnailer(
+    JNIEnv * /* env */,
+    jobject /* bridge */,
+    jlong handle
+) {
+    if (handle == 0) return;
+    auto *thumbnailer = (SeekThumbnailer *)(intptr_t)handle;
+    seekThumbnailerDispose(thumbnailer);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_sendSeekPreview(
+    JNIEnv *env,
+    jobject /* bridge */,
+    jlong handle,
+    jstring payloadJson
+) {
+    if (handle == 0 || !payloadJson) return;
+    std::string payload = jstringToString(env, payloadJson);
+    if (payload.empty()) return;
+    MpvWebPlayer *player = (__bridge MpvWebPlayer *)(void *)(intptr_t)handle;
+    runOnMainAsync(^{
+        [player sendSeekPreviewJson:[NSString stringWithUTF8String:payload.c_str()]];
     });
 }
 
