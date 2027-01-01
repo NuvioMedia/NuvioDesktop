@@ -15,16 +15,23 @@ before(async () => {
 
 after(() => browser?.close());
 
-async function player(t, options) {
+async function player(t, options, { linux = false } = {}) {
   const page = await browser.newPage(options);
   t.after(() => page.close());
   page.setDefaultTimeout(3000);
   await page.clock.install();
-  await page.addInitScript(() => {
+  await page.addInitScript(linux => {
     window.events = [];
-    window.chrome ??= {};
-    window.chrome.webview = { postMessage: message => window.events.push(message) };
-  });
+    const bridge = { postMessage: message => window.events.push(message) };
+    if (linux) {
+      // The Linux bridge snapshots the page and registers overlayDirty for it.
+      window.dirty = [];
+      window.webkit = { messageHandlers: { player: bridge, overlayDirty: { postMessage: value => window.dirty.push(value) } } };
+    } else {
+      window.chrome ??= {};
+      window.chrome.webview = bridge;
+    }
+  }, linux);
   await page.goto(controls);
   await page.evaluate(() => {
     window.playerControls({ controlsVisible: true, holdToSpeedEnabled: true });
@@ -182,4 +189,68 @@ test("the wheel leaves scrolling inside player menus alone", async t => {
   await commands(page);
   await page.dispatchEvent("#audioTrackList", "wheel", { deltaY: 100 });
   assert.deepEqual(await commands(page), []);
+});
+
+test("Linux keeps the hidden timeline still and catches up when the controls return", async t => {
+  const page = await player(t, undefined, { linux: true });
+  const time = () => page.locator("#timeLabel").textContent();
+  await page.clock.runFor(3600);
+  assert.equal(await hidden(page), true);
+  await page.evaluate(() => window.playerUpdate({ duration: 100, position: 42, bufferedPosition: 60, paused: false, volumeLevel: 0.5 }));
+  assert.equal(await time(), "00:30 / 01:40");
+  await page.mouse.move(600, 320);
+  assert.equal(await hidden(page), false);
+  assert.equal(await time(), "00:42 / 01:40");
+  assert.equal(await page.locator("#seek").evaluate(el => el.style.getPropertyValue("--bufferProgress")), "60%");
+});
+
+test("Linux still renders a hidden play-state change at once", async t => {
+  const page = await player(t, undefined, { linux: true });
+  await page.clock.runFor(3600);
+  await page.evaluate(() => window.playerUpdate({ duration: 100, position: 42, paused: true, volumeLevel: 0.5 }));
+  assert.equal(await page.locator("#timeLabel").textContent(), "00:42 / 01:40");
+});
+
+test("other platforms keep updating the hidden timeline", async t => {
+  const page = await player(t);
+  await page.clock.runFor(3600);
+  assert.equal(await hidden(page), true);
+  await page.evaluate(() => window.playerUpdate({ duration: 100, position: 42, paused: false, volumeLevel: 0.5 }));
+  assert.equal(await page.locator("#timeLabel").textContent(), "00:42 / 01:40");
+});
+
+test("Linux dirty reports say whether an animation or spinner is still running", async t => {
+  const page = await player(t, undefined, { linux: true });
+  // Ends whatever the first render started, so only the steps below animate.
+  const settle = () => page.evaluate(() => {
+    document.getAnimations().forEach(animation => animation.finish());
+    window.dirty.length = 0;
+  });
+  const update = position => page.evaluate(position => window.playerUpdate({
+    duration: 100, position, paused: false, volumeLevel: 0.5, loading: position > 60,
+  }), position);
+  // The bridge acts on the latest report.
+  const lastReport = async () => {
+    await page.clock.runFor(1);
+    return page.evaluate(() => window.dirty.splice(0).at(-1));
+  };
+  await page.clock.runFor(1);
+  await settle();
+  await update(42);
+  assert.equal(await lastReport(), 1);
+  await page.evaluate(() => {
+    window.fade = document.getElementById("timeLabel").animate([{ opacity: 1 }, { opacity: 0.5 }], 60000);
+  });
+  await update(43);
+  assert.equal(await lastReport(), 0);
+  await page.evaluate(() => window.fade.cancel());
+  await settle();
+  await update(44);
+  assert.equal(await lastReport(), 1);
+  // The buffering spinner is a canvas drawn every frame, which no animation list shows.
+  await update(70);
+  await page.clock.runFor(1);
+  await settle();
+  await update(71);
+  assert.equal(await lastReport(), 0);
 });

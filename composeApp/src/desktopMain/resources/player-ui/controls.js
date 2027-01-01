@@ -570,6 +570,14 @@ const send = (type, value = 0) => {
   if (webViewBridge) webViewBridge.postMessage({ type, value });
 };
 
+// Only the Linux bridge registers overlayDirty: it renders this page offscreen
+// and snapshots it over the video. There, on some drivers, every repaint grows
+// Xwayland's memory and never gives it back (#1423), so the hidden chrome must
+// not repaint just because the clock moved.
+const keepsHiddenTimelineStill = Boolean(
+  window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.overlayDirty,
+);
+
 const syncFullscreenButtons = () => {
   const isFullscreen = Boolean(state.isFullscreen);
   const icon = isFullscreen ? "#icon-fullscreen-exit" : "#icon-fullscreen";
@@ -3793,14 +3801,15 @@ window.playerUpdate = update => {
   }
   const nextIsPlaying = pendingIsPlaying === null ? nativeIsPlaying : pendingIsPlaying;
   const nextIsLoading = Boolean(update.loading || update.isLoading);
-  const unchanged = state.durationMs === durationMs &&
-    Math.floor(state.positionMs / 1000) === Math.floor(positionMs / 1000) &&
-    Math.floor(state.bufferedPositionMs / 1000) === Math.floor(bufferedPositionMs / 1000) &&
+  const onlyTimelineMoved = state.durationMs === durationMs &&
     state.isPlaying === nextIsPlaying &&
     state.isLoading === nextIsLoading &&
     state.volumeLevel === volumeLevel &&
     !audioTracksChanged &&
     !subtitleTracksChanged;
+  const unchanged = onlyTimelineMoved &&
+    Math.floor(state.positionMs / 1000) === Math.floor(positionMs / 1000) &&
+    Math.floor(state.bufferedPositionMs / 1000) === Math.floor(bufferedPositionMs / 1000);
   state = {
     ...state,
     durationMs,
@@ -3820,6 +3829,9 @@ window.playerUpdate = update => {
     preMuteVolumeLevel = volumeLevel;
   }
   if (unchanged) return;
+  // The position is kept in state; whatever shows the controls again renders it.
+  if (onlyTimelineMoved && keepsHiddenTimelineStill && !state.controlsVisible &&
+      !activeModal && !isScrubbing) return;
   renderChrome();
   if ((audioTracksChanged && activeModal === "audio") ||
       (nativeIsPlaying && activeModal === "chapters")) {
@@ -4635,12 +4647,19 @@ document.addEventListener("keydown", event => {
 const overlayDirtyBridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.overlayDirty;
 if (overlayDirtyBridge) {
   let overlayDirtyQueued = false;
+  // 1 when no CSS transition or animation is running and no canvas spinner is drawing:
+  // the next snapshot is then the final frame, and the bridge need not take more to
+  // confirm it. Each snapshot repaints the whole page in software.
+  const overlaySettled = () => typeof document.getAnimations === "function" &&
+    !openingLoadingIndicator.animating &&
+    !bufferingLoadingIndicator.animating &&
+    !document.getAnimations().some(animation => animation.playState === "running");
   const markOverlayDirty = () => {
     if (overlayDirtyQueued) return;
     overlayDirtyQueued = true;
     window.setTimeout(() => {
       overlayDirtyQueued = false;
-      overlayDirtyBridge.postMessage(0);
+      overlayDirtyBridge.postMessage(overlaySettled() ? 1 : 0);
     }, 0);
   };
   const isOverlayMutationVisible = record => {
