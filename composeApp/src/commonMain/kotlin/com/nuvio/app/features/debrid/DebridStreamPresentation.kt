@@ -194,7 +194,7 @@ internal object DebridStreamMetadata {
         DebridStreamLanguage.PT to listOf("portuguese", "portugues"),
         DebridStreamLanguage.PL to listOf("pol", "polish"),
         DebridStreamLanguage.CS to listOf("cze", "czech"),
-        DebridStreamLanguage.LA to listOf("latino"),
+        DebridStreamLanguage.LA to listOf("latino", "latinoamericano", "latam", "lat", "es-419"),
         DebridStreamLanguage.JA to listOf("jpn", "japanese"),
         DebridStreamLanguage.KO to listOf("kor", "korean"),
         DebridStreamLanguage.ZH to listOf("chinese"),
@@ -202,6 +202,7 @@ internal object DebridStreamMetadata {
     private val languageRegexes = DebridStreamLanguage.entries.map { language ->
         language to languageRegex(listOf(language.code) + languageAliases[language].orEmpty())
     }
+    private val castilianRegex by lazy { languageRegex(listOf("castellano", "castilian", "esp", "es-es")) }
     private val nonAlphanumericRunRegex = Regex("[^a-z0-9]+")
 
     fun effectivePreferences(settings: DebridSettings): DebridStreamPreferences {
@@ -296,7 +297,13 @@ internal object DebridStreamMetadata {
         val encode = streamEncode(parsed?.codec, searchText)
         val languages = parsed?.languages.orEmpty().mapNotNull { languageFor(it) }.ifEmpty {
             val languageText = languageSearchText(stream)
-            languageRegexes.filter { (_, regex) -> regex.containsMatchIn(languageText) }.map { it.first }
+            val found = languageRegexes.filter { (_, regex) -> regex.containsMatchIn(languageText) }.map { it.first }
+            // "Spanish Latino" and "es-419" name one language: keep Spain only when it is named too.
+            if (DebridStreamLanguage.LA in found && !castilianRegex.containsMatchIn(languageText)) {
+                found - DebridStreamLanguage.ES
+            } else {
+                found
+            }
         }
         val releaseGroup = parsed?.group?.takeIf { it.isNotBlank() } ?: releaseGroupFromText(searchText)
         return DebridStreamFacts(
