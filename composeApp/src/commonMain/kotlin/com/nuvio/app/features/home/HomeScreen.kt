@@ -112,6 +112,7 @@ import com.nuvio.app.features.watching.domain.isReleasedBy
 import com.nuvio.app.features.collection.CollectionRepository
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.home.components.HomeCollectionRowSection
+import com.nuvio.app.features.home.components.desktopPosterPrefetch
 import com.nuvio.app.features.home.components.prefetchDesktopPosterItems
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -1067,9 +1068,7 @@ fun HomeScreen(
         val posterCardStyle = rememberPosterCardStyleUiState()
         if (isDesktop && sectionsMap.isNotEmpty()) {
             val platformContext = coil3.compose.LocalPlatformContext.current
-            val isLandscapeMode = posterCardStyle.catalogLandscapeModeEnabled
-            val alwaysShowLandscapeClearlogo = posterCardStyle.alwaysShowLandscapeClearlogo
-            val animatedPrefetch = posterCardStyle.animatedArtworkMode != com.nuvio.app.core.ui.AnimatedArtworkMode.Off
+            val prefetch = desktopPosterPrefetch(posterCardStyle)
             val orderedHomeRows = remember(keyedEnabledHomeItems, sectionsMap, collectionsMap) {
                 keyedEnabledHomeItems.mapNotNull { keyedItem ->
                     val settingsItem = keyedItem.value
@@ -1089,9 +1088,7 @@ fun HomeScreen(
             LaunchedEffect(
                 homeListState,
                 orderedHomeRows,
-                isLandscapeMode,
-                alwaysShowLandscapeClearlogo,
-                animatedPrefetch,
+                prefetch,
             ) {
                 snapshotFlow {
                     homeListState.layoutInfo.visibleItemsInfo
@@ -1112,9 +1109,7 @@ fun HomeScreen(
                                 items = section.items,
                                 startIndex = 0,
                                 endIndexExclusive = minOf(8, section.items.size),
-                                isLandscapeMode = isLandscapeMode,
-                                alwaysShowLandscapeClearlogo = alwaysShowLandscapeClearlogo,
-                                animated = animatedPrefetch,
+                                options = prefetch,
                             )
                         }
                     }

@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import com.nuvio.app.core.ui.AnimatedArtworkMode
 import com.nuvio.app.core.ui.NuvioBackButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -82,6 +81,7 @@ import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
 import com.nuvio.app.features.home.components.HomePosterHoverPreview
 import com.nuvio.app.features.home.components.HomePosterCard
+import com.nuvio.app.features.home.components.desktopPosterPrefetch
 import com.nuvio.app.features.home.components.prefetchDesktopPosterItems
 import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.features.watched.WatchedRepository
@@ -225,9 +225,7 @@ fun CatalogScreen(
         }
         if (isDesktop && uiState.items.isNotEmpty()) {
             val platformContext = coil3.compose.LocalPlatformContext.current
-            val isLandscapeMode = posterCardStyle.catalogLandscapeModeEnabled
-            val alwaysShowLandscapeClearlogo = posterCardStyle.alwaysShowLandscapeClearlogo
-            val animatedPrefetch = posterCardStyle.animatedArtworkMode != AnimatedArtworkMode.Off
+            val prefetch = desktopPosterPrefetch(posterCardStyle)
             val prefetchAheadCount = (effectiveColumns * 3).coerceAtLeast(18)
             val prefetchBehindCount = effectiveColumns.coerceAtLeast(6)
             LaunchedEffect(
@@ -235,9 +233,7 @@ fun CatalogScreen(
                 uiState.items,
                 prefetchAheadCount,
                 prefetchBehindCount,
-                isLandscapeMode,
-                alwaysShowLandscapeClearlogo,
-                animatedPrefetch,
+                prefetch,
             ) {
                 snapshotFlow {
                     val visible = gridState.layoutInfo.visibleItemsInfo
@@ -255,9 +251,7 @@ fun CatalogScreen(
                             items = uiState.items,
                             startIndex = lastVisible + 1,
                             endIndexExclusive = lastVisible + prefetchAheadCount + 1,
-                            isLandscapeMode = isLandscapeMode,
-                            alwaysShowLandscapeClearlogo = alwaysShowLandscapeClearlogo,
-                            animated = animatedPrefetch,
+                            options = prefetch,
                         )
                         if (firstVisible > 0) {
                             prefetchDesktopPosterItems(
@@ -265,9 +259,7 @@ fun CatalogScreen(
                                 items = uiState.items,
                                 startIndex = firstVisible - prefetchBehindCount,
                                 endIndexExclusive = firstVisible,
-                                isLandscapeMode = isLandscapeMode,
-                                alwaysShowLandscapeClearlogo = alwaysShowLandscapeClearlogo,
-                                animated = animatedPrefetch,
+                                options = prefetch,
                             )
                         }
                     }

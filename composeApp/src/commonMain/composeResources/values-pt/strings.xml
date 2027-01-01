@@ -777,6 +777,10 @@
     <string name="settings_poster_card_radius">Raio dos cantos</string>
     <string name="settings_poster_card_style">ESTILO DO CARTÃO DE CARTAZ</string>
     <string name="settings_poster_card_width">Largura</string>
+    <string name="settings_poster_resolution">Resolução dos cartazes do catálogo</string>
+    <string name="settings_poster_resolution_auto">Automática</string>
+    <string name="settings_poster_resolution_original">Original (640 px)</string>
+    <string name="settings_poster_resolution_description">A resolução automática poupa memória ao ajustar-se ao tamanho dos cartazes e à escala do ecrã neste dispositivo.</string>
     <string name="settings_poster_custom">Personalizado</string>
     <string name="settings_poster_description">Ajustar a largura do cartão e o raio dos cantos.</string>
     <string name="settings_poster_hide_labels">Ocultar legendas</string>

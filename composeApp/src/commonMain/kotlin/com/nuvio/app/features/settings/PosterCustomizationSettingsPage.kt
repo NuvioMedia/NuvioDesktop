@@ -69,7 +69,9 @@ import com.nuvio.app.core.ui.NuvioModalBottomSheet
 import com.nuvio.app.core.ui.AnimatedArtworkMode
 import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.PosterCardStyleUiState
+import com.nuvio.app.core.ui.automaticPosterResolution
 import com.nuvio.app.core.ui.cardDepthVisual
+import com.nuvio.app.isDesktop
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_reset
 import nuvio.composeapp.generated.resources.settings_card_depth_apply_to
@@ -106,6 +108,10 @@ import nuvio.composeapp.generated.resources.settings_card_depth_title
 import nuvio.composeapp.generated.resources.settings_poster_card_radius
 import nuvio.composeapp.generated.resources.settings_poster_card_style
 import nuvio.composeapp.generated.resources.settings_poster_card_width
+import nuvio.composeapp.generated.resources.settings_poster_resolution
+import nuvio.composeapp.generated.resources.settings_poster_resolution_auto
+import nuvio.composeapp.generated.resources.settings_poster_resolution_description
+import nuvio.composeapp.generated.resources.settings_poster_resolution_original
 import nuvio.composeapp.generated.resources.settings_poster_custom
 import nuvio.composeapp.generated.resources.settings_poster_description
 import nuvio.composeapp.generated.resources.settings_poster_animated_artwork
@@ -158,7 +164,10 @@ internal fun LazyListScope.posterCustomizationSettingsContent(
             actions = {
                 NuvioActionLabel(
                     text = stringResource(Res.string.action_reset),
-                    onClick = PosterCardStyleRepository::resetToDefaults,
+                    onClick = {
+                        PosterCardStyleRepository.resetToDefaults()
+                        if (isDesktop) automaticPosterResolution = true
+                    },
                 )
             },
         ) {
@@ -783,6 +792,22 @@ private fun PosterCardStyleControls(
             options = widthOptions,
             onSelected = onWidthSelected,
         )
+        if (isDesktop) {
+            PosterStyleOptionRow(
+                title = stringResource(Res.string.settings_poster_resolution),
+                selectedValue = if (automaticPosterResolution) 0 else 1,
+                options = listOf(
+                    PresetOption(stringResource(Res.string.settings_poster_resolution_auto), 0),
+                    PresetOption(stringResource(Res.string.settings_poster_resolution_original), 1),
+                ),
+                onSelected = { automaticPosterResolution = it == 0 },
+            )
+            Text(
+                text = stringResource(Res.string.settings_poster_resolution_description),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         PosterStyleOptionRow(
             title = stringResource(Res.string.settings_poster_card_radius),
             selectedValue = cornerRadiusDp,

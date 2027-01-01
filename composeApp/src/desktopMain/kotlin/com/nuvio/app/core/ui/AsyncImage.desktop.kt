@@ -21,13 +21,10 @@ import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.NullRequestDataException
-import coil3.size.Precision
-import coil3.size.Scale
 
 private val AlwaysPlaying: () -> Boolean = { true }
 private val NeverPlaying: () -> Boolean = { false }
 private val NeverHovered: State<Boolean> = mutableStateOf(false)
-private const val DesktopHeroMaxDecodeSizePx = 2048
 
 @Composable
 internal actual fun NuvioAsyncImage(
@@ -151,27 +148,5 @@ private fun Any?.withDesktopImageOptions(
     } else {
         ImageRequest.Builder(context).data(this)
     }
-    builder.apply {
-        // Use Scale.FIT so the target bounds the LONG edge (640px for cards, max 2048px for
-        // backdrops/Auto, unresized when Disabled) instead of Scale.FILL exploding card RAM or
-        // uploading uncompressed 4K 33MB textures on scroll.
-        when (desktopImageScaling) {
-            NuvioDesktopImageScaling.Card -> {
-                size(DesktopCardDecodeSizePx)
-                scale(Scale.FIT)
-                precision(Precision.INEXACT)
-            }
-            NuvioDesktopImageScaling.Auto -> {
-                size(DesktopHeroMaxDecodeSizePx)
-                scale(Scale.FIT)
-                precision(Precision.INEXACT)
-            }
-            NuvioDesktopImageScaling.Disabled -> Unit
-        }
-        if (animated) {
-            extras[NuvioAnimatedImageKey] = true
-            memoryCacheKeyExtra("nuvio.animated", "true")
-        }
-    }
-    return builder.build()
+    return builder.applyDesktopImageOptions(desktopImageScaling, animated).build()
 }
