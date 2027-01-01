@@ -27,7 +27,7 @@ internal object DesktopCache {
         resources.forEach { (relativePath, url) ->
             val target = resolveTarget(directory, relativePath)
             if (!Files.exists(target)) {
-                url.openStream().use { input ->
+                url.openConnection().apply { useCaches = false }.getInputStream().use { input ->
                     writeAtomically(target) { pending -> Files.copy(input, pending, StandardCopyOption.REPLACE_EXISTING) }
                 }
             }
@@ -70,9 +70,18 @@ internal object DesktopCache {
     }
 
     private fun resourceStamp(url: URL): String =
-        when (val connection = url.openConnection()) {
-            is JarURLConnection -> connection.jarEntry.let { entry -> "${entry.size}:${entry.crc}" }
-            else -> "${connection.contentLengthLong}:${connection.lastModified}"
+        url.openConnection().let { connection ->
+            // Left open, the jar or file stays locked on Windows.
+            connection.useCaches = false
+            if (connection is JarURLConnection) {
+                connection.jarFile.use {
+                    connection.jarEntry.let { entry -> "${entry.size}:${entry.crc}" }
+                }
+            } else {
+                connection.getInputStream().use {
+                    "${connection.contentLengthLong}:${connection.lastModified}"
+                }
+            }
         }
 
     private fun writeIfChanged(target: Path, bytes: ByteArray) {
