@@ -1,5 +1,6 @@
 package com.nuvio.app.core.ui
 
+import com.nuvio.app.core.network.DesktopIPv4FirstDns
 import coil3.ComponentRegistry
 import coil3.ImageLoader
 import coil3.disk.DiskCache
@@ -39,8 +40,9 @@ private const val ImageDiskCacheBytes = 512L * 1024 * 1024
 
 internal actual val platformProvidesImageLoader: Boolean = false
 
-private val DesktopImageOkHttpClient: OkHttpClient by lazy {
+internal val DesktopImageOkHttpClient: OkHttpClient by lazy {
     OkHttpClient.Builder()
+        .dns(DesktopIPv4FirstDns())
         .dispatcher(
             Dispatcher().apply {
                 maxRequests = 64
