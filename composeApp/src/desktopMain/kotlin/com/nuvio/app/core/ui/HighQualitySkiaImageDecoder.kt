@@ -15,20 +15,18 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import org.jetbrains.skia.Bitmap
 import org.jetbrains.skia.Canvas
-import org.jetbrains.skia.FilterMipmap
-import org.jetbrains.skia.FilterMode
 import org.jetbrains.skia.Image as SkiaImage
-import org.jetbrains.skia.MipmapMode
 import org.jetbrains.skia.Rect as SkiaRect
+import org.jetbrains.skia.SamplingMode
 
-// Cap concurrent CPU raster decodes + mipmap builds while leaving 2 cores free for UI/GPU rendering.
+// Cap concurrent CPU raster decodes + downscales while leaving 2 cores free for UI/GPU rendering.
 @OptIn(ExperimentalCoroutinesApi::class)
 private val DesktopSkiaDecodeDispatcher = Dispatchers.IO.limitedParallelism(
     (Runtime.getRuntime().availableProcessors() - 2).coerceIn(2, 8),
 )
 
 /**
- * Background-thread Skia raster decoder that downscales with trilinear mipmap filtering
+ * Background-thread Skia raster decoder that averages source pixels when downscaling
  * instead of Coil's default [org.jetbrains.skia.SamplingMode.DEFAULT], keeping posters sharp
  * without doing synchronous CPU rescaling on the UI draw thread.
  */
@@ -71,31 +69,8 @@ internal class HighQualitySkiaImageDecoder(
             val dstHeight = (multiplier * srcHeight).toInt().coerceAtLeast(1)
             val isDownscaled = dstWidth < srcWidth || dstHeight < srcHeight
 
-            val bitmap = Bitmap()
-            try {
-                bitmap.allocN32Pixels(dstWidth, dstHeight)
-                Canvas(bitmap).use { canvas ->
-                    canvas.drawImageRect(
-                        image = skiaImage,
-                        src = SkiaRect.makeWH(srcWidth.toFloat(), srcHeight.toFloat()),
-                        dst = SkiaRect.makeWH(dstWidth.toFloat(), dstHeight.toFloat()),
-                        samplingMode = if (isDownscaled) {
-                            FilterMipmap(FilterMode.LINEAR, MipmapMode.LINEAR)
-                        } else {
-                            FilterMipmap(FilterMode.LINEAR, MipmapMode.NONE)
-                        },
-                        paint = null,
-                        strict = true,
-                    )
-                }
-                bitmap.setImmutable()
-            } catch (t: Throwable) {
-                bitmap.close()
-                throw t
-            }
-
             DecodeResult(
-                image = bitmap.asImage(),
+                image = skiaImage.scaledTo(dstWidth, dstHeight).asImage(),
                 isSampled = isDownscaled,
             )
         } finally {
@@ -113,6 +88,66 @@ internal class HighQualitySkiaImageDecoder(
             return HighQualitySkiaImageDecoder(result.source, options)
         }
     }
+}
+
+/** Largest first step of [scaledTo], about 8 MB. Larger ones cost too much memory and time per decode. */
+private const val MaxHalvingPixels = 2_000_000L
+
+/**
+ * Bilinear sampling reads at most 2x2 source pixels, so shrinking by more than 2x in one draw skips some.
+ * This resizes to a power-of-two multiple of the target and then halves, where each 2x2 read covers every
+ * pixel. Skia's mipmaps would also average, but they come out softer and [Canvas.drawImageRect] ignores them
+ * when it is strict.
+ */
+private fun SkiaImage.scaledTo(dstWidth: Int, dstHeight: Int): Bitmap {
+    var halvingsX = halvingsBetween(width, dstWidth)
+    var halvingsY = halvingsBetween(height, dstHeight)
+    if ((dstWidth.toLong() shl halvingsX) * (dstHeight.toLong() shl halvingsY) > MaxHalvingPixels) {
+        halvingsX = 0
+        halvingsY = 0
+    }
+
+    var bitmap = drawnAt(dstWidth shl halvingsX, dstHeight shl halvingsY)
+    while (halvingsX > 0 || halvingsY > 0) {
+        halvingsX = (halvingsX - 1).coerceAtLeast(0)
+        halvingsY = (halvingsY - 1).coerceAtLeast(0)
+        val larger = bitmap
+        bitmap = try {
+            SkiaImage.makeFromBitmap(larger).use { it.drawnAt(dstWidth shl halvingsX, dstHeight shl halvingsY) }
+        } finally {
+            larger.close()
+        }
+    }
+    return bitmap
+}
+
+/** How often [dst] can be doubled before it is within 2x of [src]. An exact 2x shrink needs no extra step. */
+private fun halvingsBetween(src: Int, dst: Int): Int {
+    var halvings = 0
+    while (dst.toLong() shl (halvings + 1) < src) halvings++
+    return halvings
+}
+
+private fun SkiaImage.drawnAt(dstWidth: Int, dstHeight: Int): Bitmap {
+    val bitmap = Bitmap()
+    try {
+        check(bitmap.allocN32Pixels(dstWidth, dstHeight)) { "Could not allocate ${dstWidth}x$dstHeight pixels" }
+        Canvas(bitmap).use { canvas ->
+            canvas.drawImageRect(
+                image = this,
+                src = SkiaRect.makeWH(width.toFloat(), height.toFloat()),
+                dst = SkiaRect.makeWH(dstWidth.toFloat(), dstHeight.toFloat()),
+                samplingMode = SamplingMode.LINEAR,
+                paint = null,
+                strict = true,
+            )
+        }
+        bitmap.setImmutable()
+    } catch (t: Throwable) {
+        bitmap.close()
+        throw t
+    }
+    return bitmap
 }
 
 private fun isSvgSource(result: SourceFetchResult): Boolean {
