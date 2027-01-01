@@ -72,6 +72,19 @@ internal object NativePlayerBridge {
     external fun dispose(handle: Long)
     external fun updateControls(handle: Long, controlsJson: String)
 
+    /** Independent headless mpv thumbnailer used for seek-bar preview frames. */
+    external fun createThumbnailer(
+        sourceUrl: String,
+        headerLines: Array<String>,
+        lavfOptions: String,
+        decoderPriority: Int,
+    ): Long
+    external fun grabThumbnail(handle: Long, positionMs: Long, width: Int, height: Int, exact: Boolean): ByteArray?
+    external fun disposeThumbnailer(handle: Long)
+
+    /** Pushes a seek-preview result payload (JSON) to the controls page. */
+    external fun sendSeekPreview(handle: Long, payloadJson: String)
+
     /** macOS only: title, episode line, and poster for the system now-playing widget (Control Center). */
     external fun setNowPlayingMetadata(handle: Long, title: String, subtitle: String, artworkUrl: String)
     external fun requestFocus(handle: Long)
