@@ -60,4 +60,15 @@ class WindowsAppIconTest {
             assertEquals(0xff000000.toInt(), frame.getRGB(82, 128))
         }
     }
+
+    @Test
+    fun everyAppIconHasADesktopPng() {
+        for (icon in AppIconOption.entries) {
+            for (os in listOf(DesktopHostOs.MACOS, DesktopHostOs.LINUX)) {
+                val frame = icon.windowIcons(os).single()
+                assertEquals(256, frame.width, "${icon.key} on $os")
+                assertEquals(256, frame.height, "${icon.key} on $os")
+            }
+        }
+    }
 }
