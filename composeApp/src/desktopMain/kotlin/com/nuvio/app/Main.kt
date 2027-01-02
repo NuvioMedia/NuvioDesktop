@@ -56,6 +56,7 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.settings.AppIconRepository
 import com.nuvio.app.features.settings.DesktopTraySettings
 import com.nuvio.app.features.settings.LocalAppIconPreview
+import com.nuvio.app.features.settings.LinuxAppIconUpdater
 import com.nuvio.app.features.settings.MacAppIconUpdater
 import com.nuvio.app.features.settings.WindowsAppShortcutIconUpdater
 import com.nuvio.app.features.settings.applyDesktopRendererPreference
@@ -183,6 +184,7 @@ fun main(args: Array<String>) {
                 val images = appIconState.selected.windowIcons()
                 if (images.isNotEmpty()) window.iconImages = images
                 WindowsAppShortcutIconUpdater.refreshCachedIcon(appIconState.selected)
+                LinuxAppIconUpdater.refresh(appIconState.selected)
             }
             LaunchedEffect(Unit) { MacAppIconUpdater.restoreAfterUpdate(appIconState.selected) }
 
