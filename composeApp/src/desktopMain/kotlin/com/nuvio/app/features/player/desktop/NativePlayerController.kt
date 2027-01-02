@@ -75,6 +75,7 @@ internal class NativePlayerController(
     private val createWaitTimeoutMs: Long = 5_000L,
     private val releaseTimeoutMs: Long = 10_000L,
     private val onCreateWaitCompleted: () -> Unit = {},
+    private val nativeUpdateControls: (Long, String) -> Unit = NativePlayerBridge::updateControls,
 ) : PlayerEngineController {
     private companion object {
         val json = Json { ignoreUnknownKeys = true }
@@ -112,6 +113,9 @@ internal class NativePlayerController(
     private var pendingSource: PendingSource? = null
     @Volatile
     private var fallbackUserAgentHostToRemember: String? = null
+    /** Position read by the latest [snapshot], sent with structural controls updates. */
+    @Volatile
+    private var lastPositionSample: NativePlayerPositionSample? = null
     @Volatile
     private var releaseRequested: Boolean = false
     val isReleasing: Boolean
@@ -416,6 +420,9 @@ internal class NativePlayerController(
                 }.onSuccess { created ->
                     val accepted = synchronized(lifecycleLock) {
                         if (!releaseRequested && terminalReleaseFailure == null && pendingSource === pending) {
+                            // A new player may reuse a disposed one's address. Clear before publishing
+                            // so a snapshot of the new handle cannot be wiped.
+                            lastPositionSample = null
                             handle = created
                             if (pending.disableAudio) {
                                 runCatching { NativePlayerBridge.selectAudioTrack(created, -1) }
@@ -550,13 +557,22 @@ internal class NativePlayerController(
         )
         if (structureKey == lastSentControlsStructureKey) return
         lastSentControlsStructureKey = structureKey
+        // The controls state is no longer rebuilt on every playback tick, so it carries no position.
+        // Send the position the latest off-thread snapshot read from mpv, so the timeline does not
+        // jump to 0:00 until the next playerUpdate. Reading mpv here would block the UI thread.
+        val sentState = lastPositionSample?.takeIf { it.handle == current }?.let { sample ->
+            stateWithVolume.copy(
+                positionMs = sample.positionMs,
+                bufferedPositionMs = sample.bufferedPositionMs.coerceAtLeast(0L),
+            )
+        } ?: stateWithVolume
         log.d {
-            "updateControls handle=$current title=${stateWithVolume.title.take(40)} " +
-                "pos=${stateWithVolume.positionMs} duration=${stateWithVolume.durationMs} " +
-                "speed=${stateWithVolume.playbackSpeedLabel} audioLabel=${stateWithVolume.audioLabel} " +
-                "subsLabel=${stateWithVolume.subtitlesLabel} fullscreen=$isFullscreen"
+            "updateControls handle=$current title=${sentState.title.take(40)} " +
+                "pos=${sentState.positionMs} duration=${sentState.durationMs} " +
+                "speed=${sentState.playbackSpeedLabel} audioLabel=${sentState.audioLabel} " +
+                "subsLabel=${sentState.subtitlesLabel} fullscreen=$isFullscreen"
         }
-        NativePlayerBridge.updateControls(current, stateWithVolume.toControlsJson(isFullscreen, ::refreshControlsForImage))
+        nativeUpdateControls(current, sentState.toControlsJson(isFullscreen, ::refreshControlsForImage))
     }
 
     private fun refreshControlsForImage() {
@@ -841,7 +857,9 @@ internal class NativePlayerController(
             playbackSpeed = NativePlayerBridge.speed(current),
             videoWidth = videoSize.width,
             videoHeight = videoSize.height,
-        )
+        ).also { snapshot ->
+            lastPositionSample = NativePlayerPositionSample(current, snapshot.positionMs, snapshot.bufferedPositionMs)
+        }
     }
 
     private inline fun <T> readState(fallback: T, read: (Long) -> T): T = synchronized(stateReadLock) {
@@ -1450,6 +1468,12 @@ private fun Int.toHexByte(): String {
         append(digits[value % 16])
     }
 }
+
+internal data class NativePlayerPositionSample(
+    val handle: Long,
+    val positionMs: Long,
+    val bufferedPositionMs: Long,
+)
 
 private data class PendingSource(
     val sourceUrl: String,
